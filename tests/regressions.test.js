@@ -48,8 +48,8 @@ found('Tail Blade vs Garrison enables Annihilate; Rex Claws alone does not',()=>
 found('Tail Blade vs Unit enables Annihilate as soon as the attack is committed',()=>{
  const c=harness();c.load('resolveAttack','consumeCriticalOverdrive');const a=c.unit('barbatos-lupus-rex',0,0),d=c.unit('zaku-enforcer',0,2);c.state.activeUnitId=a.id;c.beginPullToward=()=>true;c.resolveAttack(a,d,a.weapons[1]);assert.equal(a.attackedWithTailBlade,true);assert.equal(c.state.activation.actionUsed,true);
 });
-found('Push collects Energy at its destination',()=>{
- const c=harness();c.load('beginPushDirection','afterUnitMove','resolveMovementResponses');const a=c.unit('hero-gundam',0,0),d=c.unit('zaku-line',0,1);const option=E.pushDirectionOptions(c.state,a,d).find(o=>E.forcedPushStep(c.state,d,o.direction).type==='move');assert(option);c.state.energy=[{q:option.q,r:option.r}];c.beginPushDirection(a,d,1);c.mode.callback(option);assert.equal(d.energy,1);assert.equal(c.state.energy.length,0);assert.equal(d.q,option.q);assert.equal(d.r,option.r);
+found('Push does not collect Energy at its destination (p38: movement action only)',()=>{
+ const c=harness();c.load('beginPushDirection','afterUnitMove','resolveMovementResponses');const a=c.unit('hero-gundam',0,0),d=c.unit('zaku-line',0,1);const option=E.pushDirectionOptions(c.state,a,d).find(o=>E.forcedPushStep(c.state,d,o.direction).type==='move');assert(option);c.state.energy=[{q:option.q,r:option.r}];c.beginPushDirection(a,d,1);c.mode.callback(option);assert.equal(d.energy,0);assert.equal(c.state.energy.length,1);assert.equal(d.q,option.q);assert.equal(d.r,option.r);
 });
 found('Drive Them Back stops damage after Collision defeats the target',()=>{
  const c=harness({fed:'zeon',zeon:'fed'});c.load('useCommandTactic','beginPushDirection','damageUnit');const a=c.unit('zaku-enforcer',0,0),d=c.unit('gundam',0,1,2);c.state.activeUnitId=a.id;const option=E.pushDirectionOptions(c.state,a,d)[0];c.unit('guncannon',option.q,option.r);c.startMove=(n,t,l,cb)=>cb(true);c.afterUnitMove=(u,t,cb)=>cb?.();c.selectEnemy=(u,r,l,cb)=>{cb(d);return true;};c.useCommandTactic({id:'drive-them-back'});c.mode.callback(option);assert.equal(d.zone,'reserve');assert.equal(d.hp,d.maxHp);assert.equal(c.state.vp.fed,d.vp);
@@ -98,16 +98,16 @@ found('Char Kick against a Garrison precedes movement Responses and runs its fol
  const c=harness({fed:'rival',zeon:'zeon'});c.load('commitMovementDraft','resolveCharKickGarrisonTarget','afterUnitMove','damageGarrison');const a=c.unit('red-comet-zaku',0,1);c.state.activeUnitId=a.id;const g={id:'enemy-garrison',team:'zeon',q:0,r:2,hp:1};c.state.garrisons=[g];let continued=0;const events=[];c.movementDraft={unitId:a.id,origin:{q:0,r:0,zone:'board'},cost:0,label:'Critical Dash',movementType:'dash',primaryAction:false,charDash:true,afterEffects:()=>{continued++;events.push('follow-up');}};const before=a.nextAt;c.resolveMovementResponses=(u,t,cb)=>{assert.equal(c.state.garrisons.length,0);events.push('response');cb();};c.resolveCharKickGarrisonTarget(a,g);assert.equal(c.state.vp.fed,2);assert.equal(a.nextAt,before);assert.equal(c.state.activation.actionUsed,false);assert.equal(continued,1);assert.deepEqual(events,['response','follow-up']);
 });
 
-found('Pull collects a Shield Upgrade before its movement Response',()=>{
- const c=harness();c.load('beginPullToward','afterUnitMove','resolveMovementResponses');const a=c.unit('hero-gundam',0,0),d=c.unit('zaku-line',0,2);const o=E.pullDirectionOptions(c.state,a,d)[0];assert(o);c.state.upgrades=[{q:o.q,r:o.r,type:'shield'}];let count=0;c.resolveMovementResponses=(u,t,cb)=>{assert.equal(u.upgrades.shield,1);count++;cb?.();};c.beginPullToward(a,d,()=>{});c.mode.callback(o);assert.equal(d.upgrades.shield,1);assert.equal(c.state.upgrades.length,0);assert.equal(count,1);
+found('Pull does not collect a Shield Upgrade but still triggers its movement Response',()=>{
+ const c=harness();c.load('beginPullToward','afterUnitMove','resolveMovementResponses');const a=c.unit('hero-gundam',0,0),d=c.unit('zaku-line',0,2);const o=E.pullDirectionOptions(c.state,a,d)[0];assert(o);c.state.upgrades=[{q:o.q,r:o.r,type:'shield'}];let count=0;c.resolveMovementResponses=(u,t,cb)=>{assert.equal(u.upgrades.shield,0);count++;cb?.();};c.beginPullToward(a,d,()=>{});c.mode.callback(o);assert.equal(d.upgrades.shield,0);assert.equal(c.state.upgrades.length,1);assert.equal(count,1);
 });
 
 found('Push 0 and Pull 0 do not collect items or trigger movement Responses',()=>{
  for(const kind of ['push','pull']){const c=harness();c.load('beginPushDirection','beginPullToward','afterUnitMove');const a=c.unit('hero-gundam',0,0),d=c.unit('zaku-line',0,2);c.state.energy=[{q:d.q,r:d.r}];c.resolveMovementResponses=()=>{throw Error('zero movement triggered Response');};if(kind==='push')c.beginPushDirection(a,d,2);else c.beginPullToward(a,d);c.mode.stopCallback();assert.equal(d.energy,0);assert.equal(c.state.energy.length,1);}
 });
 
-found('Push collects only at the final hex, not a hex passed through',()=>{
- const c=harness();c.load('beginPushDirection','afterUnitMove','resolveMovementResponses');const a=c.unit('hero-gundam',0,0),d=c.unit('zaku-line',0,1);c.state.energy=[{q:0,r:2}];c.state.upgrades=[{q:0,r:3,type:'strength'}];c.beginPushDirection(a,d,2);c.mode.callback(c.mode.pushOptions.find(o=>o.q===0&&o.r===2));assert.equal(d.energy,0);c.mode.callback(c.mode.pushOptions.find(o=>o.q===0&&o.r===3));assert.equal(d.energy,0);assert.equal(c.state.energy.length,1);assert.equal(d.upgrades.strength,1);
+found('Push collects nothing at the final hex or a hex passed through',()=>{
+ const c=harness();c.load('beginPushDirection','afterUnitMove','resolveMovementResponses');const a=c.unit('hero-gundam',0,0),d=c.unit('zaku-line',0,1);c.state.energy=[{q:0,r:2}];c.state.upgrades=[{q:0,r:3,type:'strength'}];c.beginPushDirection(a,d,2);c.mode.callback(c.mode.pushOptions.find(o=>o.q===0&&o.r===2));assert.equal(d.energy,0);c.mode.callback(c.mode.pushOptions.find(o=>o.q===0&&o.r===3));assert.equal(d.energy,0);assert.equal(c.state.energy.length,1);assert.equal(d.upgrades.strength,0);
 });
 
 found('Drive Them Back still deals its extra damage if Collision is survived',()=>{

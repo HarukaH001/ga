@@ -3102,9 +3102,7 @@
 
   function afterUnitMove(unit, movementType, afterEffects=null, movementOccurred=true, options={}) {
     if(movementOccurred&&unit.zone==="board"&&!unit.entityType){E.syncObjective(state,unit);if(["reposition","swap"].includes(movementType)){E.pickupObjective(state,unit);playPickupFeedback(unit,E.pickupAt(state,unit));}}
-    if(movementOccurred&&unit.zone==="board"&&["push","pull"].includes(movementType)){
-      playPickupFeedback(unit,E.pickupAt(state,unit));
-    }
+    // p38: Upgrades and Energy are collected only at the end of a movement action; Push/Pull are not actions.
     if((unit?.originalId||unit?.id)==="red-gundam"&&movementType==="dash"&&!options.skipShujiKick&&!uniCombatBlocked(unit.team)){
       if(offerShujiKick(unit,afterEffects,movementOccurred))return;
       return;
