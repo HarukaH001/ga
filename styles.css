@@ -3081,3 +3081,4 @@ html[lang=en] .modal-card p,html[lang=en] .rules-list li{overflow-wrap:anywhere;
 .permet-source-icon { width:76px; height:76px; flex:0 0 76px; object-fit:contain; border:1px solid #6fdcff; border-radius:50%; background:#102536; }
 .permet-source h2,.permet-source p { margin:4px 0; }
 @media(max-width:480px){.permet-source-icon{width:56px;height:56px;flex-basis:56px;}.permet-source{gap:10px;}}
+.ct-filters>.ct-legal{flex:none;display:flex;align-items:center;gap:6px;font-size:.78rem;color:#cfe2f0;cursor:pointer;white-space:nowrap}.custom-team-editor .ct-legal input{min-height:0;width:18px;height:18px;padding:0;margin:0}
