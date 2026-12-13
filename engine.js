@@ -700,8 +700,9 @@
   function resolveDisarmAttack(state, attacker, defender, weapon, result, rng = Math.random) {
     if(!result?.disarmedPending||!attacker?.statuses?.disarm)return result;
     const rerolled=[];
+    // p28: any die of four or greater is a hit, so Disarm re-rolls Criticals too.
     result.results.forEach((classification,index)=>{
-      if(classification!=="hit")return;
+      if(classification==="miss")return;
       rerolled.push({index,from:result.dice[index]});
       result.dice[index]=Math.floor(rng()*10)+1;
       result.results[index]=classifyAttackDie(result.dice[index],result.accuracy,result.critFloor);
@@ -724,10 +725,9 @@
     const rerolled=[];
     result.dice.forEach((die,index)=>{
       const classifications=accuracies.map(accuracy=>classifyAttackDie(die,accuracy,critFloor));
-      // A shared AoE die is rerolled when it is an ordinary Hit for at least one
-      // affected target. Criticals are never rerolled by Disarm. This makes the
-      // result independent of which AoE target happens to be first in the array.
-      if(classifications.includes("critical")||!classifications.includes("hit"))return;
+      // A shared AoE die is rerolled when it is a Hit or Critical for at least one
+      // affected target, independent of which AoE target is first in the array.
+      if(classifications.every(c=>c==="miss"))return;
       rerolled.push({index,from:die});
       result.dice[index]=Math.floor(rng()*10)+1;
     });

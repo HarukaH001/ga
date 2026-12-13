@@ -938,3 +938,8 @@ found('A deployed unit is on the board at its Base, can act, but cannot end its 
  c.state.activeUnitId=u.id;c.state.status='playing';c.state.activation.actionUsed=true;c.endActivation();assert.equal(c.state.activeUnitId,u.id);
  const n=E.neighbors(u.q,u.r).find(([q,r])=>E.unitLandingHex(c.state,q,r));u.q=n[0];u.r=n[1];assert(!c.onBase(u));
 });
+found('Disarm re-rolls Criticals as well as Hits, single and shared (p28: four or greater is a hit)',()=>{
+ const c=harness(),a=c.unit('hero-gundam',0,0),d=c.unit('zaku-line',0,1),w=a.weapons[0];
+ for(const shared of [false,true]){a.statuses.disarm=true;const r=E.rollAttack(c.state,a,d,w,()=>.95);r.dice=[10,5,1];r.results=['critical','hit','miss'];r.disarmedPending=true;
+  const out=shared?E.resolveSharedDisarmAttack(c.state,a,[d],w,r,()=>.15):E.resolveDisarmAttack(c.state,a,d,w,r,()=>.15);assert.deepEqual(out.disarmRerolled,[0,1]);assert.deepEqual(out.dice,[2,2,1]);}
+});

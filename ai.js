@@ -206,17 +206,16 @@
 
     const disarmed=!!unit.statuses?.disarm;
     if(disarmed){
-      // Disarm rerolls every Hit after attacker After-Attack-Roll effects have resolved.
-      // Existing Criticals stay, while each Hit is independently rerolled with the same
-      // accuracy/critical thresholds. Critical effects are disabled for this attack below.
+      // Disarm rerolls every Hit and Critical after attacker After-Attack-Roll effects have
+      // resolved, with the same accuracy/critical thresholds. Critical effects are disabled below.
       const resolved=new Map();
       const addResolved=(h,c,p)=>{const key=`${h},${c}`;resolved.set(key,(resolved.get(key)||0)+p);};
       for(const [key,probability] of distribution){
         const [hits,criticals]=key.split(",").map(Number);
-        const reroll=rollDistribution(hits);
+        const reroll=rollDistribution(hits+criticals);
         for(const [rerollKey,rerollProbability] of reroll){
           const [rerolledHits,rerolledCriticals]=rerollKey.split(",").map(Number);
-          addResolved(rerolledHits,criticals+rerolledCriticals,probability*rerollProbability);
+          addResolved(rerolledHits,rerolledCriticals,probability*rerollProbability);
         }
       }
       distribution=resolved;
