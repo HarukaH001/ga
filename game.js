@@ -1600,11 +1600,14 @@
     startActivation();
   }
 
+  // p12: a deployed unit starts on its Base and may act normally, but must move off it before ending its activation.
+  function onBase(unit){return unit?.zone==="board"&&!!E.baseAt(unit.q,unit.r);}
+
   function endActivation() {
     if (!state.activeUnitId || state.status !== "playing") return;
     if(movementDraft){commitMovementDraft(()=>endActivation());return;}
     const unit = activeUnit();
-    if (unit.zone === "deploying") { addLog("ต้อง Advance ออกจาก Base ก่อนจบ Activation"); renderAll(); return; }
+    if (onBase(unit)) { addLog("ต้องเคลื่อนที่ออกจาก Base ก่อนจบ Activation"); renderAll(); return; }
     if (!state.activation.actionUsed) { addLog("ต้องเลือก Primary Action ก่อนจบ Activation"); renderAll(); return; }
     clearAdvanceUndo(unit);
     const objectiveResults=E.contestObjectives(state,unit);
@@ -1960,7 +1963,7 @@
       </g>`;
     }
     let units = "";
-    for (const unit of state.units.filter(u=>u.zone==="board"||u.zone==="deploying")) {
+    for (const unit of state.units.filter(u=>u.zone==="board")) {
       const cx=x0+unit.q*dx, cy=y0+(unit.r+(unit.q&1)*.5)*dy;
       const clip=`clip-${unit.id}`;
       defs += `<clipPath id="${clip}"><circle cx="${cx}" cy="${cy-2}" r="17"></circle></clipPath>`;
@@ -2174,7 +2177,7 @@
       return;
     }
     const a=state.activation;
-    const deploying=unit.zone==="deploying";
+    const deploying=onBase(unit);
     const annihilateUnavailable=(unit?.originalId||unit?.id)==="barbatos-lupus-rex"&&unit.command?.id==="annihilate"&&(!unit.attackedWithTailBlade||!unit.weapons?.some(weapon=>weapon.id==="rex-claws"&&E.legalWeaponTargets(state,unit,weapon).length));
     const moveDistance=D.rules.advance.distance+unit.upgrades.speed+(unit.movementBonus||0);
     const dashDistance=D.rules.dash.distance+dashBonus(unit);
@@ -2201,11 +2204,7 @@
     const moveAvailable=adjustingMove||unit.statuses.slow||E.reachable(state,unit,moveDistance).size>0;
     const dashAvailable=adjustingDash||E.reachable(state,unit,["chars-zaku","red-comet-zaku"].includes((unit?.originalId||unit?.id))?D.rules.dash.distance+1:dashDistance).size>0;
     const undoItem=adjustingMove&&movementDraft.placed?item("↶ Undo Move","RETURN TO START","cancel-advance",false,"undo-move command-nav"):canUndoAdvance(unit)?item("↶ Undo Move","ADVANCE ONLY · RETURN TO START","undo-move",false,"undo-move command-nav"):"";
-    const main=(deploying?[
-      item("เคลื่อนที่ตอน Deploy",unit.statuses.slow?"CLEAR SLOW":`${moveDistance} HEX`,"advance",false),
-      item("Unit Card","INFO","info"),
-      item("Wait","LEAVE BASE FIRST","end",true,"danger")
-    ]:[
+    const main=([
       undoItem,
       item(adjustingMove?"ปรับตำแหน่งเดิน":"Move",adjustingMove?"เลือกใหม่ในพื้นที่เดิม":unit.statuses.slow?"CLEAR SLOW":!moveAvailable?"NO LEGAL HEX":`${moveDistance} HEX`,"advance",(a.advanced&&!adjustingMove)||!moveAvailable),
       item("Attack","WEAPON","attack-menu",a.actionUsed),
@@ -2217,7 +2216,7 @@
       unit.command2?item(unit.command2.name,attackPrepCommandExpired(unit,unit.command2)?"NO ATTACK LEFT":commandEnergyLabel(unit,unit.command2),"ability2",!canUseCommandAbilityFromMenu(unit,unit.command2)):"",
       item("Tactic",`${state.hands[unit.team].filter(id=>!isUsed(id,unit.team)).length} CARDS`,"tactics"),
       item("Unit Card","INFO","info"),
-      item("Wait",a.actionUsed?"END":"PRIMARY ACTION REQUIRED","end",!a.actionUsed,"danger")
+      item("Wait",deploying?"LEAVE BASE FIRST":a.actionUsed?"END":"PRIMARY ACTION REQUIRED","end",deploying||!a.actionUsed,"danger")
     ]).join("");
     const weapons=item("‹ Back","COMMAND","back",false,"command-nav")+unit.weapons.map((weapon,index)=>item(weapon.name,`R${weapon.range}${weapon.ignoreLos?" · IGNORE LOS":""} · S${weapon.strength} · TL${weapon.timeline}`,`weapon-${index}`,a.actionUsed)).join("");
     const energizeMenu=item("‹ Back","COMMAND","back",false,"command-nav")+item("Confirm Energize","+1 ENERGY · TL2","confirm-energize");
@@ -2677,7 +2676,7 @@
   }
 
   function resolveBlockedDeployment(unit) {
-    if(!unit||unit.zone!=="deploying")return false;
+    if(!unit||!onBase(unit))return false;
     unit.zone="reserve";unit.q=null;unit.r=null;
     unit.energy+=1;
     payTimeline(unit,2);
@@ -2699,7 +2698,7 @@
     const hasHover=E.hasHover(unit);
     const waterPenalty=!hasHover&&E.terrainAt(state,unit.q,unit.r)==="water"?1:0;
     const reachable=E.reachable(state,unit,allowance);
-    const wasDeploying=unit.zone==="deploying";
+    const wasDeploying=onBase(unit);
     if(!reachable.size){
       if(wasDeploying){resolveBlockedDeployment(unit);return false;}
       menuOpen=true;menuView="main";
@@ -2769,10 +2768,10 @@
     const unit=state.units.find(candidate=>candidate.id===draft.unitId);
     movementDraft=null;
     if(!unit){onComplete();return;}
-    const moved=unit.q!==draft.origin.q||unit.r!==draft.origin.r||draft.origin.zone==="deploying";
+    const moved=unit.q!==draft.origin.q||unit.r!==draft.origin.r;
     unit.lastMovePath=draft.path||null;
     const undoCandidate=moved?captureAdvanceUndo(unit,draft):null;
-    if(!moved&&draft.origin.zone!=="deploying"){
+    if(!moved){
       unit.q=draft.origin.q;unit.r=draft.origin.r;unit.zone=draft.origin.zone;
       if(draft.primaryAction)state.activation.actionUsed=false;
       if(draft.movementType==="advance")state.activation.advanced=false;
@@ -2813,7 +2812,7 @@
     const effectiveAllowance=Math.max(0,allowance-(engaged.length?1:0)-waterPenalty);
     const reachable=E.reachable(state,unit,allowance,{ignoreElevation:!!options.ignoreElevation||(unit?.originalId||unit?.id)==="wing-zero-ew"||(unit?.originalId||unit?.id)==="gundam-epyon",ignoreEngagement:!!options.ignoreEngagement,ignoreWater:!!options.ignoreWater});
     if(options.destinationFilter){for(const target of [...reachable.keys()]){const [q,r]=E.fromKey(target);if(!options.destinationFilter({q,r}))reachable.delete(target);}}
-    if(!reachable.size&&unit.zone==="deploying"){
+    if(!reachable.size&&onBase(unit)){
       resolveBlockedDeployment(unit);return false;
     }
     // Once a Move/Dash is chosen it must end in another hex (p.14). Optional
@@ -2934,7 +2933,7 @@
 
   function completeMove(q,r) {
     const unit=state.units.find(candidate=>candidate.id===mode?.unitId);if(!unit||mode?.type!=="move")return;
-    const adjustableMovement=!!mode.adjustableMovement;const primaryAction=mode.primaryAction;const wasDeploying=unit.zone==="deploying";const callback=mode.afterMove;const label=mode.label;const cost=mode.cost;
+    const adjustableMovement=!!mode.adjustableMovement;const primaryAction=mode.primaryAction;const wasDeploying=onBase(unit);const callback=mode.afterMove;const label=mode.label;const cost=mode.cost;
     const moved=unit.q!==q||unit.r!==r;
     const staying=!moved;
     // Never trust a stale highlighted target: validate the destination again against
@@ -4842,10 +4841,10 @@
     if(unit.statuses.slow){handleAction("advance");scheduleAiCallback(onComplete,AI_PACE.between);return;}
     const allowance=D.rules.advance.distance+(unit.upgrades.speed||0)+(unit.movementBonus||0);
     const reachable=E.reachable(state,unit,allowance);
-    let choice=A.chooseMove(state,unit,reachable.keys(),D,E,unit.zone!=="deploying");
+    let choice=A.chooseMove(state,unit,reachable.keys(),D,E,!onBase(unit));
     if((unit.originalId||unit.id)==="delta-plus"&&unit.energy>0&&!uniCombatBlocked(unit.team)&&reachable.size){const path=E.bestMovementPath(state,unit,allowance,{},null,E.allEnemies(state,unit),h=>A.positionScore(state,unit,h.q,h.r,D,E)*.3);if(path){const h=path.at(-1),targets=E.pathAdjacentTargets(path,E.allEnemies(state,unit));if(targets.length){const candidate={...h,score:A.positionScore(state,unit,h.q,h.r,D,E)+targets.length*24};if(state.aiMode!=="hard"||(!E.carriedObjective(state,unit)||A.strategicContext(state,unit.team,E).posture!=="defend")&&candidate.score>(choice?.score??-Infinity))choice=candidate;}}}
     const currentScore=unit.zone==="board"?A.positionScore(state,unit,unit.q,unit.r,D,E):-Infinity;
-    const mustMove=unit.zone==="deploying";
+    const mustMove=onBase(unit);
     if(!choice&&mustMove){resolveBlockedDeployment(unit);return;}
     if(!choice||(!mustMove&&choice.q===unit.q&&choice.r===unit.r)||(!mustMove&&choice.score<currentScore+4)){
       onComplete();return;
@@ -5120,7 +5119,7 @@
   function renderLosButton() {
     const button=$("#los-btn");if(!button)return;
     const unit=activeUnit();
-    const available=state?.status==="playing"&&unit&&(unit.zone==="board"||unit.zone==="deploying");
+    const available=state?.status==="playing"&&unit&&unit.zone==="board";
     document.body.classList.toggle("los-inspection-active",!!available&&losInspection.enabled);
     button.disabled=!available;
     button.setAttribute("aria-pressed",String(!!available&&losInspection.enabled));

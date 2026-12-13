@@ -104,7 +104,7 @@
   function deployedRws(state,team=null){return (state.rws||[]).filter(x=>x.zone==="board"&&(team===null||x.team===team));}
   function ownRws(state,unit){return (state.rws||[]).find(x=>x.ownerId===unit.id&&x.team===unit.team)||null;}
   // Unit landing hexes may contain collectibles; RWS Empty Hex may not contain any token.
-  function unitLandingHex(state,q,r){return inBounds(q,r)&&!unitAt(state,q,r)&&!garrisonAt(state,q,r)&&!baseAt(q,r)&&!rwsAt(state,q,r)&&!state.units.some(u=>u.zone==="deploying"&&u.q===q&&u.r===r);}
+  function unitLandingHex(state,q,r){return inBounds(q,r)&&!unitAt(state,q,r)&&!garrisonAt(state,q,r)&&!baseAt(q,r)&&!rwsAt(state,q,r);}
   function featureTokenAt(state,q,r){return [...(state.objectives||[]).filter(o=>!o.carrierId),...(state.energy||[]),...(state.upgrades||[])].some(t=>t.q===q&&t.r===r);}
   function emptyHex(state,q,r){return unitLandingHex(state,q,r)&&!featureTokenAt(state,q,r);}
   function rwsDestinations(state,owner,rws=ownRws(state,owner),global=false){
@@ -884,7 +884,7 @@
 
   function beginDeploy(state, unit) {
     const base = DATA.map.featureCoordinates.bases.find(item => item.team === unit.team);
-    unit.zone = "deploying";
+    unit.zone = "board";
     unit.q = base.q;
     unit.r = base.r;
     unit.hasDeployed = true;

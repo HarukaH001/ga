@@ -33,7 +33,7 @@ function harness(factions={fed:'white-devil',zeon:'zeon'}){
  };
  vm.createContext(c);
  c.load=(...names)=>{for(const name of names){const start=src.indexOf('  function '+name+'(');assert(start>=0,name);let end=src.indexOf('\n  function ',start+1);const asyncEnd=src.indexOf('\n  async function ',start+1);if(asyncEnd>=0&&asyncEnd<end)end=asyncEnd;vm.runInContext(src.slice(start,end),c);}};
- c.load("uniCombatBlocked","uniScopedOptions","uniType","uniInRange","uniTargets","uniReacquisition","uniOfferSynchrony","exPermet","exOfferChallenge","exLockdown","offerBeforeAttackRollTacticsCore","offerWeaponAfterRollEffectCore");
+ c.load("uniCombatBlocked","uniScopedOptions","uniType","uniInRange","uniTargets","uniReacquisition","uniOfferSynchrony","exPermet","exOfferChallenge","exLockdown","offerBeforeAttackRollTacticsCore","offerWeaponAfterRollEffectCore","onBase");
  c.unit=(id,q,r,hp)=>{const u=state.units.find(u=>u.id===id);assert(u,id);Object.assign(u,{q,r,zone:'board',hp:hp??u.maxHp});return u;};return c;
 }
 function found(name,run){try{run();console.log('✓ '+name);}catch(e){console.error('✗ '+name+'\n'+e.stack);process.exitCode=1;}}
@@ -932,4 +932,9 @@ found('Char Kick: Back after an adjacent preview can select a non-adjacent hex a
 });
 found('Newtype Destroyer lock remains until resolution ends even if AoE target list changes; allied Response remains allowed',()=>{
  const c=harness({fed:'witch',zeon:'unicorn'}),a=c.unit('aerial',3,3),u=c.unit('unicorn-gundam',3,4),d=c.unit('delta-plus',4,4);const targets=[u,d];const scoped=c.uniScopedOptions(a,targets,{});assert(c.uniCombatBlocked('fed'));assert(!c.uniCombatBlocked('zeon'));targets.shift();assert(c.uniCombatBlocked('fed'));scoped.onComplete();assert(!c.uniCombatBlocked('fed'));
+});
+found('A deployed unit is on the board at its Base, can act, but cannot end its activation there (p12)',()=>{
+ const c=harness();c.load('endActivation');const u=c.state.units.find(x=>x.team==='fed');E.beginDeploy(c.state,u);assert.equal(u.zone,'board');assert(c.onBase(u));
+ c.state.activeUnitId=u.id;c.state.status='playing';c.state.activation.actionUsed=true;c.endActivation();assert.equal(c.state.activeUnitId,u.id);
+ const n=E.neighbors(u.q,u.r).find(([q,r])=>E.unitLandingHex(c.state,q,r));u.q=n[0];u.r=n[1];assert(!c.onBase(u));
 });
