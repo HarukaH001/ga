@@ -11,7 +11,7 @@ const sig={'protective-shot':'pa-gundam','all-in':'pa-guncannon','bulwark-siege'
 const trait={};
 for(const id of ['formative-strength','saylas-encouragement','built-to-last','return-fire','rookies-momentum','lock-down','shield-recovery','federation-shield'])trait[id]='Earth Federation';
 for(const id of ['logistics-relay','exploited-chaos','shattered-formation','drive-them-back','sudden-pressure','breaking-line'])trait[id]='Zeon';
-for(const id of ['dismantle','drone-assault','interference-pattern','bit-shield'])trait[id]='Asticassia';
+for(const id of ['dismantle','drone-assault','interference-pattern','bit-shield','linked-strike'])trait[id]='Asticassia';
 for(const id of ['full-system-burn','on-site-integration','salvage-systems','special-ops','target-reacquisition'])trait[id]='Londo Bell';
 const units=D.units.filter(u=>Object.hasOwn(tags,u.id));
 const tactics=D.tactics.filter(c=>!['secret','gqx'].includes(c.team));

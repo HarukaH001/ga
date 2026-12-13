@@ -359,7 +359,7 @@
     }
   }
   function exOfferChallenge(attacker,targets,done){
-    const side=targets[0]?.team;if(!side||E.responsesBlocked(attacker,targets,side)){done();return;}
+    const side=targets[0]?.team;if(!side||uniCombatBlocked(side)||E.responsesBlocked(attacker,targets,side)){done();return;}
     const native=E.challengePairs(state,targets,side,true);
     const usePair=(pair,next)=>{
       const a={q:pair.unit.q,r:pair.unit.r},b={q:pair.defender.q,r:pair.defender.r};E.swapChallenge(pair.unit,pair.defender);E.syncObjective(state,pair.unit);E.syncObjective(state,pair.defender);pair.unit.lastMovePath=[a,b];pair.defender.lastMovePath=[b,a];targets[targets.indexOf(pair.defender)]=pair.unit;
