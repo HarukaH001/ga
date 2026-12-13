@@ -1757,7 +1757,7 @@
     }
     if (unit.tempStrength > 0) effects.push({ type:"temp-strength", kind:"temporary", icon:assetPath("assets/tokens/strength.png"), count:`+${unit.tempStrength}`, title:`Strength ชั่วคราว +${unit.tempStrength}` });
     if (unit.tempAccuracy > 0) effects.push({ type:"temp-accuracy", kind:"temporary", text:`ACC+${unit.tempAccuracy}`, title:`Accuracy ชั่วคราว +${unit.tempAccuracy}` });
-    if (unit.destroyUpgradeAfterAttack) effects.push({ type:"checkmate", kind:"temporary", text:"UPG−1", title:"Checkmate — หลังโจมตีทำลาย Upgrade 1 ชิ้นบนเป้าหมาย" });
+    if (unit.destroyUpgradeAfterAttack) effects.push({ type:"checkmate", kind:"temporary", text:"UPG−1", title:"Checkmate — After Attack Roll ทำลาย Upgrade 1 ชิ้นบนเป้าหมาย" });
     if (Number.isFinite(unit.critFloorOverride)) {
       const critFloorSource=(unit?.originalId||unit?.id)==="gfred"?"Nyaan Focus":(unit?.originalId||unit?.id)==="mazinger-z"?"Mazin Power":"Critical Threshold";
       effects.push({ type:"crit-floor", kind:"temporary", text:`C${unit.critFloorOverride}+`, title:`${critFloorSource} — ผลทอย ${unit.critFloorOverride} ขึ้นไปเป็น Critical ใน Activation นี้` });
@@ -3679,9 +3679,9 @@
         pendingAttack={attacker,defender,weapon,result,reductions:{...(weapon.neutralizeReductionByTarget||{})},continuation:options.onComplete||null};
         addLog(`${attacker.name} ใช้ ${weapon.name}: ${result.hits} Hit · ${result.criticals} Critical`);
         renderAll();
-        showAttackDiceRoll(result,weapon,weapon.name,()=>offerAnotherTimeline(attacker,defender,weapon,result,()=>offerNewtypeReroll(attacker,defender,weapon,result,()=>offerWeaponAfterRollEffect(attacker,defender,weapon,()=>resolveDisarmReroll(attacker,defender,weapon,result,()=>{
+        showAttackDiceRoll(result,weapon,weapon.name,()=>offerAnotherTimeline(attacker,defender,weapon,result,()=>offerNewtypeReroll(attacker,defender,weapon,result,()=>offerWeaponAfterRollEffect(attacker,defender,weapon,()=>resolveDisarmReroll(attacker,defender,weapon,result,()=>offerCheckmateUpgrade(attacker,defender,()=>{
           offerAfterAttackRollTactics(attacker,defender,weapon,result,pendingAttack.reductions,finishAttack);
-        })))));
+        }))))));
       });
     }});
   }
@@ -3697,7 +3697,7 @@
       apply(choices.includes(selected)?selected:choices[0]);return;
     }
     const modal=ensureModal();
-    modal.innerHTML=`<div class="modal-card"><span class="eyebrow">CHECKMATE // AFTER ATTACK</span><h2>เลือก Upgrade ที่จะทำลาย</h2><p>${defender.name} — Checkmate ทำลาย Upgrade 1 ชิ้นบนเป้าหมาย</p><div class="modal-actions">${choices.map(type=>`<button class="primary-btn" data-checkmate-upgrade="${type}">${type.toUpperCase()} · ${defender.upgrades[type]}</button>`).join("")}</div></div>`;
+    modal.innerHTML=`<div class="modal-card"><span class="eyebrow">CHECKMATE // AFTER ATTACK ROLL</span><h2>เลือก Upgrade ที่จะทำลาย</h2><p>${defender.name} — Checkmate ทำลาย Upgrade 1 ชิ้นบนเป้าหมาย</p><div class="modal-actions">${choices.map(type=>`<button class="primary-btn" data-checkmate-upgrade="${type}">${type.toUpperCase()} · ${defender.upgrades[type]}</button>`).join("")}</div></div>`;
     modal.classList.add("show");lockResolutionModal(modal);
     modal.querySelectorAll("[data-checkmate-upgrade]").forEach(button=>button.addEventListener("click",()=>apply(button.dataset.checkmateUpgrade)));
   }
@@ -3743,8 +3743,7 @@
               });
             });
           };
-          if(!defeated)offerCheckmateUpgrade(attacker,defender,continueAfterCheckmate);
-          else continueAfterCheckmate();
+          continueAfterCheckmate();
         },attacker,splashPlan?.penaltyOrder);
       };
       if(defender.zone==="board"){
@@ -3779,6 +3778,11 @@
     exLockdown(attacker,defender,()=>resolveAfterCombatCriticalCore(attacker,defender,weapon,result,onComplete));
   }
   function resolveAfterCombatCriticalCore(attacker,defender,weapon,result,onComplete=()=>{}) {
+    // Zaku Bazooka Effect (not a Critical): "[After Combat Damage] Make an additional Dash at [Timeline 0]."
+    if(weapon.effect==="dashTimeline0"&&result&&!result.effectDashDone&&attacker.zone==="board"){
+      result.effectDashDone=true;
+      offerCharFreeDash(attacker,weapon.name,()=>resolveAfterCombatCriticalCore(attacker,defender,weapon,result,onComplete));return;
+    }
     if(criticalEffectsActive(result)&&weapon.critical==="aerialRepeat"&&attacker.zone==="board"){
       const repeat={...attacker.weapons.find(w=>w.id===weapon.id),critical:null,criticalTiming:null,timeline:0};
       const started=beginAttackFor(attacker,repeat,{free:true,required:true,attackAgainPrompt:true,onComplete});
@@ -3802,7 +3806,7 @@
     }
     if(weapon.critical==="repeatAtTimeline0"&&!attacker.handgunRepeatUsed){
       attacker.handgunRepeatUsed=true;
-      addLog("Handgun Critical: โจมตีด้วย Handgun เพิ่มอีก 1 ครั้งที่ Timeline 0");
+      addLog("Handguns Critical: โจมตีด้วย Handguns เพิ่มอีก 1 ครั้งที่ Timeline 0");
       const started=beginAttack(weapon,{free:true,required:true,attackAgainPrompt:true,onComplete});
       if(!started)onComplete();
       else if(isAiTeam(attacker.team))scheduleAiResolveMode();
@@ -3897,20 +3901,22 @@
     next();return {units:adjacentUnits,garrisons:adjacentGarrisons,rws:adjacentRemote};
   }
 
+  function offerCharFreeDash(attacker,label,onComplete=()=>{}) {
+    addLog(`${label}: Char’s Zaku II สามารถ Dash โดยใช้ Timeline 0`);
+    if(!isAiTeam(attacker.team)){
+      const started=beginAdjustableCharDash(attacker,0,`${label} Dash`,onComplete,{primaryAction:false,onCancel:onComplete});
+      if(!started)onComplete();
+      return;
+    }
+    const started=startMoveFor(attacker,D.rules.dash.distance+1,0,`${label} Dash`,moved=>afterUnitMove(attacker,"dash",onComplete,moved),{allowStay:true,returnMenu:"main",onCancel:onComplete});
+    if(started)scheduleAiResolveMode();
+    if(!started)onComplete();
+  }
+
   function offerWeaponCriticalFollowUp(attacker,weapon,result,onComplete=()=>{}) {
     if(!criticalEffectsActive(result)||attacker.zone!=="board"){onComplete();return;}
     if(["chars-zaku","red-comet-zaku"].includes((attacker?.originalId||attacker?.id))&&weapon.critical==="dashTimeline0"){
-      const criticalLabel=`${weapon.name} Critical`;
-      addLog(`${criticalLabel}: Char’s Zaku II สามารถ Dash โดยใช้ Timeline 0`);
-      if(!isAiTeam(attacker.team)){
-        const started=beginAdjustableCharDash(attacker,0,`${criticalLabel} Dash`,onComplete,{primaryAction:false,onCancel:onComplete});
-        if(!started)onComplete();
-        return;
-      }
-      const started=startMoveFor(attacker,D.rules.dash.distance+1,0,`${criticalLabel} Dash`,moved=>afterUnitMove(attacker,"dash",onComplete,moved),{allowStay:true,returnMenu:"main",onCancel:onComplete});
-      if(started)scheduleAiResolveMode();
-      if(!started)onComplete();
-      return;
+      offerCharFreeDash(attacker,`${weapon.name} Critical`,onComplete);return;
     }
     if((attacker?.originalId||attacker?.id)==="guncannon"&&weapon.critical==="dashRescueTimeline0"){
       addLog("240mm Critical: Guncannon สามารถ Dash โดยใช้ Timeline 0 แล้ว Rescue ใน Range 1");
@@ -4198,7 +4204,7 @@
       if(!started){menuOpen=true;renderAll();return;}
     }
     else if((unit?.originalId||unit?.id)==="red-comet-zaku"){
-      spend();unit.tempAccuracy=2;unit.destroyUpgradeAfterAttack=true;addLog("Checkmate: Accuracy +2 และจะทำลาย Upgrade หลังการโจมตี");
+      spend();unit.tempAccuracy=2;unit.destroyUpgradeAfterAttack=true;addLog("Checkmate: Accuracy +2 และทำลาย Upgrade 1 ชิ้นบนเป้าหมายหลัง Attack Roll");
     }
     else if((unit?.originalId||unit?.id)==="gundam-epyon"){
       const started=selectEnemy(unit,2,"No Escape: เลือก Unit ศัตรูภายใน Range 2 และ Line of Sight",target=>{spend();applyDebuff(target,"slow");addLog(`${target.name} ติด Slow`);renderAll();},()=>true,{required:true});

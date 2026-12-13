@@ -82,12 +82,12 @@
       ongoing2: { name: "Hover", text: "ไม่สนใจผลของภูมิประเทศระหว่างการเคลื่อนที่" }
     },
     {
-      id: "gundam-vidar", team: "rival", name: "Gundam Vidar", model: "ASW-G-XX", role: "Hunter of the Guilty",
+      id: "gundam-vidar", team: "rival", name: "Gundam Vidar", model: "ASW-G-XX", role: "Cold Justice",
       hp: 13, vp: 7, tl: 1, card: "assets/cards/units/st01/unit-gundam-vidar.jpg", portrait: "right",
       icon: "assets/icons/icon-gundam-vidar.png",
       weapons: [
-        { id: "vidar-handgun", name: "Handgun", timeline: 3, range: 2, strength: 3, critical: "repeatAtTimeline0", criticalTiming: "afterCombatDamage" },
-        { id: "buret-saber", name: "Buret Saber", timeline: 4, range: 1, strength: 8, critical: "damage2" }
+        { id: "vidar-handgun", name: "Handguns", timeline: 3, range: 2, strength: 3, critical: "repeatAtTimeline0", criticalTiming: "afterCombatDamage" },
+        { id: "buret-saber", name: "Burst Saber", timeline: 4, range: 1, strength: 8, critical: "damage2" }
       ],
       command: { id: "hunters-edge", name: "Hunter’s Edge", energy: 1, text: "ผลัก Unit ศัตรูที่อยู่ติดกันได้สูงสุด 2 ช่อง แล้วสร้าง Damage 1 ให้ Unit นั้น" },
       command2: { id: "alaya-type-e", name: "Alaya-Vijnana Type E System", energy: 0, text: "หากควบคุม Objective อย่างน้อย 2 จุด ได้ Move +2 และ Strength +1 ใน Activation นี้" }
@@ -109,22 +109,22 @@
       hp: 15, vp: 8, tl: 2, card: "assets/cards/units/st01/unit-hero-gundam.jpg", portrait: "right",
       icon: "assets/icons/icon-hero-gundam.png",
       weapons: [
-        { id: "hero-vulcan", name: "Vulcan Cannons", timeline: 2, range: 2, strength: 3, critical: "extraDice2" },
+        { id: "hero-vulcan", name: "Vulcan Guns", timeline: 2, range: 2, strength: 3, critical: "extraDice2" },
         { id: "hero-beam-saber", name: "Beam Saber", timeline: 3, range: 1, strength: 6, effect: "disableAllShields", critical: "damage2" }
       ],
       command: { id: "frenzied-charge", name: "Frenzied Charge", energy: 1, text: "เคลื่อนที่ 2 ช่อง; Beam Saber ได้ Strength +1 ใน Activation นี้ ต่อ Garrison ทุก 1 อันที่ฝ่ายเราช่วยเหลือไว้" },
       response: { name: "Escape from Side 7", text: "หลังช่วยเหลือ Garrison สำเร็จ ได้รับ Energy 1" }
     },
     {
-      id: "red-comet-zaku", team: "rival", name: "Char’s Zaku II [Red Comet]", model: "MS-06S", role: "The Red Comet",
+      id: "red-comet-zaku", team: "rival", name: "Char’s Zaku II [Red Comet]", model: "MS-06S", role: "Fast Encounter",
       hp: 12, vp: 7, tl: 2, card: "assets/cards/units/st01/unit-red-comet-zaku.jpg", portrait: "right", weaponBadge: "BZK",
       icon: "assets/icons/icon-red-comet-zaku.png",
       weapons: [
         { id: "red-comet-heat-hawk", name: "Heat Hawk", timeline: 2, range: 1, strength: 4, critical: "fracture", criticalTiming: "afterCombatDamage" },
-        { id: "red-comet-bazooka", name: "Bazooka", timeline: 4, range: 4, strength: 7, critical: "dashTimeline0", criticalTiming: "afterCombatDamage" }
+        { id: "red-comet-bazooka", name: "Zaku Bazooka", timeline: 4, range: 4, strength: 7, effect: "dashTimeline0", critical: "damage2" }
       ],
-      command: { id: "checkmate", name: "Checkmate", energy: 1, text: "ได้รับ Accuracy +2 ใน Activation นี้; หลังโจมตีทำลาย Upgrade 1 ชิ้นบนเป้าหมาย" },
-      ongoing: { name: "Three Times Faster", text: "เมื่อ Dash สามารถเคลื่อนที่เพิ่มได้อีก 1 ช่อง" },
+      command: { id: "checkmate", name: "Checkmate", energy: 1, text: "การโจมตีของยูนิตนี้ได้ Accuracy +2 และ \"[After Attack Roll] ทำลาย Upgrade 1 ชิ้นบนเป้าหมาย\" ใน Activation นี้" },
+      ongoing: { name: "Three-Times Faster", text: "เมื่อ Dash สามารถเคลื่อนที่เพิ่มได้อีก 1 ช่อง" },
       response: { name: "Char Kick", text: "หลัง Dash สร้าง Damage 1 แก่ศัตรูที่อยู่ติดกัน (Unit, Garrison หรือ RWS)" }
     },
     {
@@ -133,7 +133,7 @@
       icon: "assets/icons/icon-gundam-epyon.png",
       weapons: [
         { id: "epyon-heat-rod", name: "Heat Rod", timeline: 2, range: 2, strength: 3, preAttack: "pull1", critical: "disarm" },
-        { id: "epyon-beam-sword", name: "Beam Sword", timeline: 3, range: 1, strength: 7, critical: "damage2" }
+        { id: "epyon-beam-sword", name: "Beam Sword", timeline: 3, range: 1, strength: 7, critical: "damage1" }
       ],
       command: { id: "no-escape", name: "No Escape", energy: 1, text: "เลือก Unit ศัตรูภายใน Range 2 ให้ติด Slow" },
       ongoing: { name: "Exploit Weakness", text: "ได้ Strength +2 เมื่อโจมตี Unit ศัตรูที่มีสถานะผิดปกติ" },
@@ -268,12 +268,12 @@
     "chars-zaku": ["Make an additional Heat Hawk attack at TL 0.", "When Dashing, you may move 1 additional hex.", "After Dashing, deal Damage 1 to an adjacent enemy (Unit, Garrison or RWS)."],
     "zaku-line": ["Move up to 5 hexes toward a damaged enemy unit, ignoring terrain penalties.", "After this unit Rescues a Garrison, you may repair 2 damage on 1 allied unit."],
     "zaku-enforcer": ["Immediately capture an Objective on or adjacent to this unit's hex.", "Gain Strength +1 when attacking a damaged enemy unit."],
-    "wing-zero-ew": ["Gain Strength +3 until the end of this activation.", "Rolls of 7 and 8 also count as Critical Hits.", "Ignore terrain and elevation penalties while moving."],
-    "gundam-vidar": ["Push an adjacent enemy unit up to 2 hexes, then deal 1 damage to that unit.", "If you control at least 2 Objectives, gain Move +2 and Strength +1 for this activation."],
-    "barbatos-lupus-rex": ["If this unit made a Tail Blade attack this activation, it makes an additional Rex Claws attack at Timeline 0.", "Deal 3 damage to this unit to move 2 hexes.", "While this unit has taken at least 6 damage, gain Strength +1. At 12 or more damage, gain another Strength +1."],
-    "hero-gundam": ["Move 2 hexes. For this activation, Beam Saber gains Strength +1 for each Garrison your side has Rescued.", "After this unit Rescues a Garrison, gain 1 Energy."],
-    "red-comet-zaku": ["Gain Accuracy +2 for this activation. After attacking, destroy 1 Upgrade on the target.", "When Dashing, you may move 1 additional hex.", "After Dashing, deal Damage 1 to an adjacent enemy (Unit, Garrison or RWS)."],
-    "gundam-epyon": ["Apply Slow to an enemy unit within Range 2.", "Gain Strength +2 when attacking an enemy unit with a status effect.", "Ignore terrain and elevation penalties while moving."],
+    "wing-zero-ew": ["This unit gains [Strength +3] this activation.", "This unit's attacks count 7's and 8's as [Crit].", "This unit ignores terrain movement penalties."],
+    "gundam-vidar": ["Push 2 an adjacent enemy and deal [Damage 1] to it.", "If you control 2 or more Objectives, Move 2 and this unit gains [Strength +1] this activation."],
+    "barbatos-lupus-rex": ["If this unit made a Tail Blade attack this activation, it makes an additional Rex Claws attack at [Timeline 0].", "Deal [Damage 3] to this unit. Move 2.", "While this unit has: 6 or more [Damage]: Its attacks gain [Strength +1]. 12 or more [Damage]: Its attacks gain an additional [Strength +1]."],
+    "hero-gundam": ["Move 2. Beam Saber gains [Strength +1] this activation for each Garrison you've Rescued.", "After this unit Rescues a Garrison: Gain [Energy 1]."],
+    "red-comet-zaku": ["This unit's attacks gain [Accuracy +2] and \"[After Attack Roll] Destroy 1 Upgrade on the target.\" this activation.", "This unit Moves 1 additional hex when Dashing.", "After this unit Dashes: It deals [Damage 1] to an adjacent enemy."],
+    "gundam-epyon": ["[Slow] an enemy unit within [Range 2].", "This unit's attacks gain [Strength +2] against enemies with status effects.", "This unit ignores terrain movement penalties."],
     "eva-01": ["If this unit has no Shield Upgrades, gain 1 Shield Upgrade.", "This unit ignores Engagement."],
     "mazinger-z": ["Rolls of 6, 7 and 8 also count as Critical Hits for this activation.", "Each time this unit deploys from a Base, gain 1 Shield Upgrade."],
     "mechazawa": ["Move up to 2 additional hexes, even if this unit has already moved or Dashed.", "Whenever this unit destroys an enemy Garrison or Rescues an allied Garrison, repair 1 damage on 1 allied unit per Garrison."],

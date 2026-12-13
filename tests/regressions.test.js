@@ -947,3 +947,14 @@ found('Corax Hold In Position Accuracy +1 applies to every AoE target if any tar
  const c=witchHarness(),p=c.unit('pharact',3,3),near=c.unit('zaku-line',5,5),far=c.unit('chars-zaku',8,8);assert(E.placeRws(c.state,E.ownRws(c.state,p),5,6));
  const w={...p.weapons[0]};assert.equal(E.attackAccuracy(c.state,p,far,w),0);w.aoeTargets=[near,far];assert.equal(E.attackAccuracy(c.state,p,far,w),1);assert.equal(E.attackResultFromDice(c.state,p,far,w,[3]).results[0],'hit');
 });
+found('Real ST01 cards: Zaku Bazooka Dash is an Effect on every attack, Critical Damage +2; Epyon Beam Sword Critical Damage +1',()=>{
+ const c=harness({fed:'rival',zeon:'zeon'});c.load('resolveAfterCombatCriticalCore','offerCharFreeDash','criticalEffectsActive');const a=c.unit('red-comet-zaku',3,3),d=c.unit('zaku-line',3,4);const w=a.weapons.find(x=>x.id==='red-comet-bazooka');
+ assert.equal(w.name,'Zaku Bazooka');assert.equal(w.critical,'damage2');let dashes=0,done=0;c.beginAdjustableCharDash=(u,cost,label,cb)=>{assert.equal(cost,0);dashes++;cb();return true;};
+ c.resolveAfterCombatCriticalCore(a,d,w,{criticals:0,hits:3,damage:3},()=>done++);assert.equal(dashes,1);assert.equal(done,1);
+ assert.equal(E.attackResultFromDice(c.state,a,d,w,[10,1]).damage,3);
+ const e=c.state.units.find(u=>u.id==='gundam-epyon');assert.equal(e.weapons.find(x=>x.id==='epyon-beam-sword').critical,'damage1');
+});
+found('Checkmate destroys the Upgrade at After Attack Roll, before damage, not after',()=>{
+ const body=name=>{const s=src.indexOf('  function '+name+'(');return src.slice(s,src.indexOf('\n  function ',s+1));};
+ assert(/resolveDisarmReroll\(attacker,defender,weapon,result,\(\)=>offerCheckmateUpgrade\(/.test(body('resolveAttack')));assert(!/offerCheckmateUpgrade/.test(body('finishAttack')));
+});
