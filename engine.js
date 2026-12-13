@@ -651,12 +651,17 @@
       ((attacker?.originalId||attacker?.id)==="zaku-enforcer"&&defenderIsDamaged?1:0);
   }
 
-  function attackAccuracy(state,attacker,defender){
+  // p27: an Accuracy modifier from an ability that applies to some AoE targets applies to all targeted units.
+  function coraxAccuracy(state,attacker,defender,weapon){
+    const targets=weapon?.aoeTargets?.length?weapon.aoeTargets:[defender];
+    return Math.max(...targets.map(target=>adjacentRws(state,attacker.team,target,"corax").length));
+  }
+  function attackAccuracy(state,attacker,defender,weapon=null){
     const elevationMod=Math.sign(elevationAt(state,attacker.q,attacker.r)-elevationAt(state,defender.q,defender.r));
     const targeted=(attacker?.originalId||attacker?.id)==="guntank"&&Object.values(attacker.upgrades).reduce((a,b)=>a+b,0)>=2?1:0;
     // Apply the Water Accuracy modifier independently at both endpoints.
     const waterMod=-Number(terrainAt(state,attacker.q,attacker.r)==="water")-Number(terrainAt(state,defender.q,defender.r)==="water");
-    return elevationMod+waterMod+targeted+(attacker.tempAccuracy||0)+adjacentRws(state,attacker.team,defender,"corax").length;
+    return elevationMod+waterMod+targeted+(attacker.tempAccuracy||0)+coraxAccuracy(state,attacker,defender,weapon);
   }
 
   function attackCritFloor(attacker){
@@ -667,23 +672,23 @@
   function rollAttack(state, attacker, defender, weapon, rng = Math.random) {
     const strengthBonus=attackStrengthBonus(state,attacker,defender,weapon);
     const count = Math.max(1, weapon.strength + strengthBonus);
-    const accuracy=attackAccuracy(state,attacker,defender);
+    const accuracy=attackAccuracy(state,attacker,defender,weapon);
     const dice = Array.from({ length: count }, () => Math.floor(rng() * 10) + 1);
     const critFloor=attackCritFloor(attacker);
     const results = dice.map(die=>classifyAttackDie(die,accuracy,critFloor));
     const disarmedPending=!!attacker.statuses.disarm;
     return summarizeAttackResult(state,attacker,defender,weapon,{
-      dice, results, accuracy, critFloor, coraxAccuracy:adjacentRws(state,attacker.team,defender,"corax").length,
+      dice, results, accuracy, critFloor, coraxAccuracy:coraxAccuracy(state,attacker,defender,weapon),
       rerollEligible:(attacker?.originalId||attacker?.id)==="gundam",
       disarmed:false, disarmedPending, disarmRerolled:[], criticalEffectsDisabled:false
     });
   }
 
   function attackResultFromDice(state,attacker,defender,weapon,dice,options={}) {
-    const accuracy=attackAccuracy(state,attacker,defender);
+    const accuracy=attackAccuracy(state,attacker,defender,weapon);
     const critFloor=attackCritFloor(attacker);
     const results=dice.map(die=>classifyAttackDie(die,accuracy,critFloor));
-    return summarizeAttackResult(state,attacker,defender,weapon,{dice:[...dice],results,accuracy,critFloor,coraxAccuracy:adjacentRws(state,attacker.team,defender,"corax").length,rerollEligible:false,disarmed:false,disarmedPending:false,disarmRerolled:[],criticalEffectsDisabled:!!options.criticalEffectsDisabled});
+    return summarizeAttackResult(state,attacker,defender,weapon,{dice:[...dice],results,accuracy,critFloor,coraxAccuracy:coraxAccuracy(state,attacker,defender,weapon),rerollEligible:false,disarmed:false,disarmedPending:false,disarmRerolled:[],criticalEffectsDisabled:!!options.criticalEffectsDisabled});
   }
 
   function rerollAttackPool(state,attacker,defender,weapon,result,rng=Math.random){
@@ -721,7 +726,7 @@
     const targets=(defenders||[]).filter(Boolean);
     if(!targets.length)return resolveDisarmAttack(state,attacker,defenders?.[0]||attacker,weapon,result,rng);
     const critFloor=attackCritFloor(attacker);
-    const accuracies=targets.map(defender=>attackAccuracy(state,attacker,defender));
+    const accuracies=targets.map(defender=>attackAccuracy(state,attacker,defender,weapon));
     const rerolled=[];
     result.dice.forEach((die,index)=>{
       const classifications=accuracies.map(accuracy=>classifyAttackDie(die,accuracy,critFloor));
@@ -732,7 +737,7 @@
       result.dice[index]=Math.floor(rng()*10)+1;
     });
     const reference=targets[0];
-    result.accuracy=attackAccuracy(state,attacker,reference);
+    result.accuracy=attackAccuracy(state,attacker,reference,weapon);
     result.critFloor=critFloor;
     result.results=result.dice.map(die=>classifyAttackDie(die,result.accuracy,critFloor));
     attacker.statuses.disarm=false;

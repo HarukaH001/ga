@@ -3270,6 +3270,7 @@
     const targets=twinBusterTargets(attacker,rotation,weapon);
     if(!targets.length){addLog(`${weapon.name}: ทิศทางนี้ไม่มีเป้าหมายที่โจมตีได้`);beginTwinBusterAttack(attacker,weapon,options);return;}
     weapon=consumeCriticalOverdrive(attacker,weapon);
+    weapon.aoeTargets=targets;
     options=uniScopedOptions(attacker,targets,options);
     clearAdvanceUndo(attacker);
     if(options.onDeclare)options.onDeclare();

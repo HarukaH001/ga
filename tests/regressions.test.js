@@ -943,3 +943,7 @@ found('Disarm re-rolls Criticals as well as Hits, single and shared (p28: four o
  for(const shared of [false,true]){a.statuses.disarm=true;const r=E.rollAttack(c.state,a,d,w,()=>.95);r.dice=[10,5,1];r.results=['critical','hit','miss'];r.disarmedPending=true;
   const out=shared?E.resolveSharedDisarmAttack(c.state,a,[d],w,r,()=>.15):E.resolveDisarmAttack(c.state,a,d,w,r,()=>.15);assert.deepEqual(out.disarmRerolled,[0,1]);assert.deepEqual(out.dice,[2,2,1]);}
 });
+found('Corax Hold In Position Accuracy +1 applies to every AoE target if any target is adjacent (p27)',()=>{
+ const c=witchHarness(),p=c.unit('pharact',3,3),near=c.unit('zaku-line',5,5),far=c.unit('chars-zaku',8,8);assert(E.placeRws(c.state,E.ownRws(c.state,p),5,6));
+ const w={...p.weapons[0]};assert.equal(E.attackAccuracy(c.state,p,far,w),0);w.aoeTargets=[near,far];assert.equal(E.attackAccuracy(c.state,p,far,w),1);assert.equal(E.attackResultFromDice(c.state,p,far,w,[3]).results[0],'hit');
+});
