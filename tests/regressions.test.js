@@ -33,7 +33,7 @@ function harness(factions={fed:'white-devil',zeon:'zeon'}){
  };
  vm.createContext(c);
  c.load=(...names)=>{for(const name of names){const start=src.indexOf('  function '+name+'(');assert(start>=0,name);let end=src.indexOf('\n  function ',start+1);const asyncEnd=src.indexOf('\n  async function ',start+1);if(asyncEnd>=0&&asyncEnd<end)end=asyncEnd;vm.runInContext(src.slice(start,end),c);}};
- c.load("uniCombatBlocked","uniScopedOptions","uniType","uniInRange","uniTargets","uniReacquisition","uniOfferSynchrony","exPermet","exOfferChallenge","exLockdown","offerBeforeAttackRollTacticsCore","offerWeaponAfterRollEffectCore","onBase");
+ c.load("uniCombatBlocked","uniScopedOptions","uniType","uniInRange","uniTargets","uniReacquisition","uniOfferSynchrony","exPermet","exOfferChallenge","exLockdown","offerBeforeAttackRollTacticsCore","offerWeaponAfterRollEffectCore","onBase","exUnitId","paIs","paTossAway","paInspiringPresence","paCoordinatedPayload","paFormativeReady","paSystematicReady","paInterference","paAfterCombat","paSayla","paProtectiveShot","paCommandIssue","paUseTactic");
  c.unit=(id,q,r,hp)=>{const u=state.units.find(u=>u.id===id);assert(u,id);Object.assign(u,{q,r,zone:'board',hp:hp??u.maxHp});return u;};return c;
 }
 function found(name,run){try{run();console.log('✓ '+name);}catch(e){console.error('✗ '+name+'\n'+e.stack);process.exitCode=1;}}
@@ -564,8 +564,8 @@ found('AI Command selection falls back to the next eligible card instead of aban
  const c=harness({fed:'white-devil',zeon:'rival'});const a=c.unit('hero-gundam',0,0,2);c.unit('gundam-vidar',0,1);c.state.activeUnitId=a.id;c.state.hands.fed=['field-engineers','armor-upgrade','limiter-release'];
  assert.equal(AI.chooseCommandTactic(c.state,a,D,E).id,'field-engineers');assert.equal(AI.chooseCommandTactic(c.state,a,D,E,card=>card.id!=='field-engineers').id,'armor-upgrade');assert.equal(AI.chooseCommandTactic(c.state,a,D,E,()=>false),null);
 });
-found('All 86 unit, tactic and RWS card paths and their unit/RWS icons resolve after asset reorganization',()=>{
- const cards=[...D.units,...D.tactics,...Object.values(D.rwsTypes)];assert.equal(cards.length,86);assert.equal(new Set(cards.map(c=>c.card)).size,86);
+found('All 98 unit, tactic and RWS card paths and their unit/RWS icons resolve after asset reorganization',()=>{
+ const cards=[...D.units,...D.tactics,...Object.values(D.rwsTypes)];assert.equal(cards.length,98);assert.equal(new Set(cards.map(c=>c.card)).size,98);
  for(const card of cards){assert(fs.existsSync(base+card.card),card.card);if(card.icon)assert(fs.existsSync(base+card.icon),card.icon);}
  for(const side of ['red','blue'])for(const kind of ['base','garrison'])assert(fs.existsSync(base+`assets/tokens/${kind}-${side}.png`));
  for(const kind of ['shield','speed','strength','fracture','slow','disarm','energy','mystery'])assert(fs.existsSync(base+`assets/tokens/${kind}.png`));
@@ -573,12 +573,12 @@ found('All 86 unit, tactic and RWS card paths and their unit/RWS icons resolve a
 found('Every supported ordered team matchup initializes on both maps with valid decks, unique unit ids and side-owned RWS',()=>{
  const original=D.map;let count=0;
  try{for(const map of Object.values(D.maps)){D.map=map;for(const fed of Object.keys(D.teams))for(const zeon of Object.keys(D.teams)){
-  if(fed===zeon&&!['witch','unicorn'].includes(fed))continue;
+  if(fed===zeon&&!['witch','unicorn','pa01'].includes(fed))continue;
   const s=E.setupGame(st01Rng(++count),{fed,zeon});assert.equal(s.units.length,6);assert.equal(new Set(s.units.map(u=>u.id)).size,6);
   for(const side of ['fed','zeon']){const faction=s.factions[side],deck=st01FullDeck(s,side);assert.equal(deck.length,E.tacticDeckSize(faction));assert.equal(new Set(deck).size,deck.length);assert(deck.every(id=>E.tacticCardIds(faction).includes(id)));assert.equal(s.hands[side].length,3);assert.equal(s.units.filter(u=>u.team===side).length,3);}
   for(const rws of s.rws)assert(s.units.some(u=>u.id===rws.ownerId&&u.team===rws.team));
   assert(s.garrisons.every(g=>E.inBounds(g.q,g.r)));assert(s.objectives.every(o=>E.inBounds(o.q,o.r)));
- }}}finally{D.map=original;}assert.equal(count,116);
+ }}}finally{D.map=original;}assert.equal(count,150);
 });
 
 // Beta15.3: scenario-specific objectives, action timing, and download archive.
@@ -735,7 +735,7 @@ found('Isvara Assault lands on and collects Energy or Upgrade tokens despite RWS
  for(const kind of ['energy','upgrades']){const c=witchHarness(),d=c.unit('darilbalde',3,3),r=E.ownRws(c.state,d);c.state.objectives=[];assert(E.placeRws(c.state,r,4,4));const [q,x]=E.neighbors(r.q,r.r).find(([q,r])=>E.unitLandingHex(c.state,q,r));c.state[kind]=[{q,r:x,type:'strength'}];c.exSelectHex=(actor,cells,label,choose)=>{assert(cells.some(h=>h.q===q&&h.r===x));choose({q,r:x});};c.exUseTactic({id:'isvara-assault',name:'Isvara Assault'},d);assert.equal(c.state[kind].length,0);assert.equal(kind==='energy'?d.energy:d.upgrades.strength,1);assert.equal(d.tempDamage,2);}
 });
 found('Breast Fire five-hex pattern matches the printed custom diagram in all six rotations and AI',()=>{
- const c=harness({fed:'secret',zeon:'fed'}),u=c.unit('mazinger-z',5,5);c.load('twinBusterRawPattern');const w=u.weapons[1];for(let rotation=0;rotation<6;rotation++){const pattern=c.twinBusterRawPattern(u,rotation,w);assert.equal(pattern.length,5);assert.equal(new Set(pattern.map(h=>E.key(h.q,h.r))).size,5);assert.equal(pattern.filter(h=>E.distance(u,h)===1).length,2);}assert(/\["warEdge","breastFire"\]\.includes\(weapon\?\.aoe\)/.test(fs.readFileSync(base+'ai.js','utf8')));
+ const c=harness({fed:'secret',zeon:'fed'}),u=c.unit('mazinger-z',5,5);c.load('twinBusterRawPattern');const w=u.weapons[1];for(let rotation=0;rotation<6;rotation++){const pattern=c.twinBusterRawPattern(u,rotation,w);assert.equal(pattern.length,5);assert.equal(new Set(pattern.map(h=>E.key(h.q,h.r))).size,5);assert.equal(pattern.filter(h=>E.distance(u,h)===1).length,2);}assert(/engine\.aoeRawPattern\(/.test(fs.readFileSync(base+'ai.js','utf8')));
 });
 
 // Beta15.6.3: SP ignores pieces, not elevation or enemy Bases (Core pp.20,25).
@@ -957,4 +957,24 @@ found('Real ST01 cards: Zaku Bazooka Dash is an Effect on every attack, Critical
 found('Checkmate destroys the Upgrade at After Attack Roll, before damage, not after',()=>{
  const body=name=>{const s=src.indexOf('  function '+name+'(');return src.slice(s,src.indexOf('\n  function ',s+1));};
  assert(/resolveDisarmReroll\(attacker,defender,weapon,result,\(\)=>offerCheckmateUpgrade\(/.test(body('resolveAttack')));assert(!/offerCheckmateUpgrade/.test(body('finishAttack')));
+});
+found('PA01 SP footprints match the printed cards and Twin Buster is unchanged',()=>{
+ const u={q:5,r:5},k=(w,rot=0)=>E.aoeRawPattern(u,rot,{aoe:w}).map(h=>E.key(h.q,h.r));
+ assert.equal(k('paCannon').length,4);assert.equal(k('bopMissile').length,7);assert.equal(k('twinBuster').length,9);assert.equal(k('warEdge').length,5);
+ for(let r=0;r<6;r++){assert.equal(E.distance(u,E.aoeRawPattern(u,r,{aoe:'paCannon'})[0]),1);assert.equal(new Set(k('bopMissile',r)).size,7);}
+ assert.equal(E.aoeRawPattern(u,0,{aoe:'paCannon'}).filter(h=>E.distance(u,h)===1).length,1);
+});
+found('PA01 Guncannon Firing Line: Accuracy +1 and Strength +1 until it moves this activation',()=>{
+ const c=harness({fed:'pa01',zeon:'zeon'}),g=c.unit('pa-guncannon',3,3),d=c.unit('zaku-line',3,5),w=g.weapons[1];c.state.activationSerial=4;
+ assert.equal(E.attackAccuracy(c.state,g,d,w),1);assert.equal(E.attackStrengthBonus(c.state,g,d,w),1);
+ g.movedSerial=4;assert.equal(E.attackAccuracy(c.state,g,d,w),0);assert.equal(E.attackStrengthBonus(c.state,g,d,w),0);
+});
+found('PA01 Guncannon Beam Rifle also targets each enemy adjacent to the target in one shared attack',()=>{
+ const c=harness({fed:'pa01',zeon:'zeon'});c.load('resolveAttack');const g=c.unit('pa-guncannon',3,3),d=c.unit('zaku-line',3,6),n=c.unit('zaku-enforcer',3,7),far=c.unit('chars-zaku',9,9);let got=null;
+ c.resolveTwinBusterAttack=(a,w,rot,o)=>{got=o.fixedTargets;};c.resolveAttack(g,d,g.weapons[1]);assert.deepEqual(got.map(t=>t.id),[d.id,n.id]);
+});
+found('PA01 Stunning Shot moves each unit target up 1 Timeline for Energy 1; Interference gives Accuracy -2',()=>{
+ const c=harness({fed:'pa01',zeon:'zeon'});c.exChoose=(o,opts,l,choose)=>choose(opts[0]);const g=c.unit('pa-guncannon',3,3),d=c.unit('zaku-line',3,5);g.energy=1;const before=d.nextAt;
+ let done=0;c.paAfterCombat(g,[d],g.weapons[1],{criticals:0},0,()=>done++);assert.equal(done,1);assert.equal(g.energy,0);assert.notEqual(d.nextAt,before);
+ const w={...g.weapons[1]};const acc=E.attackAccuracy(c.state,d,g,w);w.tacticAccuracyBonus=-2;assert.equal(E.attackAccuracy(c.state,d,g,w),acc-2);
 });

@@ -359,7 +359,7 @@
     }
   }
   function exOfferChallenge(attacker,targets,done){
-    const side=targets[0]?.team;if(!side||(state.factions?.[side]!=="witch"&&!state.factions?.[side]?.startsWith("custom-"))||uniCombatBlocked(side)||E.responsesBlocked(attacker,targets,side)){done();return;}
+    const side=targets[0]?.team;if(!side||E.responsesBlocked(attacker,targets,side)){done();return;}
     const native=E.challengePairs(state,targets,side,true);
     const usePair=(pair,next)=>{
       const a={q:pair.unit.q,r:pair.unit.r},b={q:pair.defender.q,r:pair.defender.r};E.swapChallenge(pair.unit,pair.defender);E.syncObjective(state,pair.unit);E.syncObjective(state,pair.defender);pair.unit.lastMovePath=[a,b];pair.defender.lastMovePath=[b,a];targets[targets.indexOf(pair.defender)]=pair.unit;
@@ -369,7 +369,7 @@
       afterUnitMove(pair.unit,"swap",()=>{if(pair.defender.weapons)afterUnitMove(pair.defender,"swap",next,true);else next();},true);
     };
     const tactic=()=>{
-      const pairs=E.challengePairs(state,targets,side).filter(p=>p.unit.rwsType!=="bit-stave");
+      const pairs=E.challengePairs(state,targets,side).filter(p=>!p.unit.challenge);
       if(!pairs.length||!responseCardReady(side,"interception")){done();return;}
       const card=getTactic("interception",side);openResponse([card],()=>{closeModal();exChoose(side,pairs,"Interception",pair=>{useResponse(card);usePair(pair,done);},done,p=>`${p.unit.name} → ${p.defender.name||"Garrison"}`,p=>p.unit.hp-p.defender.hp);},done,{attacker,defenders:targets,inspectUnits:pairs.map(p=>p.unit),challengeGain:Math.max(...pairs.map(p=>p.unit.hp-p.defender.hp))});
     };
@@ -403,6 +403,124 @@
     const apply=()=>{attacker.energy--;clearAdvanceUndo(attacker);applyDebuff(defender,"slow");addLog(`Lockdown: ${defender.name} ติด Slow`);renderAll();done();};
     if(isAiTeam(attacker.team)){if(!defender.statuses.slow)apply();else done();return;}
     exChoose(attacker.team,[defender],"Lockdown · Energy 1",apply,done,t=>`${t.name} → Slow`,undefined,"Skip Ability");
+  }
+  // ---- PA01 (Promotional Pack 01) abilities and Tactics. Text quoted from the printed cards. ----
+  function paIs(unit,id){return exUnitId(unit)===id;}
+  // Toss Away: "[After Attack Roll] If this unit is attacking, it Pushes 2 the target." Cost [Energy 1].
+  function paTossAway(attacker,defender,done){
+    if(!paIs(attacker,"pa-gundam")||attacker.energy<1||attacker.zone!=="board"||!defender||E.responsesBlocked(attacker,[defender],attacker.team)){done();return;}
+    const present=defender.entityType==="rws"||defender.weapons?defender.zone==="board":state.garrisons.some(g=>g.id===defender.id);
+    if(!present||!E.pushDirectionOptions(state,attacker,defender).length){done();return;}
+    exChoose(attacker.team,[defender],"Toss Away · Energy 1",target=>{attacker.energy--;clearAdvanceUndo(attacker);addLog("Toss Away: Push 2");beginPushDirection(attacker,target,2,()=>{renderAll();done();},"Toss Away");if(isAiTeam(attacker.team))scheduleAiResolveMode();},done,t=>`Push 2 · ${t.name||"Garrison"}`);
+  }
+  // Inspiring Presence: "[After Attack Roll] If an another allied unit within [Range 2] is attacking, reroll up to 3 misses."
+  function paInspiringPresence(attacker,defender,weapon,result,done){
+    if(!result||result.inspiringOffered){done();return;}result.inspiringOffered=true;
+    const targets=result.sharedThreshold?(attacker.lastAoeTargets||[defender]):[defender];
+    const source=state.units.find(u=>paIs(u,"pa-gundam")&&u!==attacker&&u.team===attacker.team&&u.zone==="board"&&uniInRange(u,attacker,2));
+    if(!source||E.responsesBlocked(attacker,targets,attacker.team)){done();return;}
+    const classifications=targets.map(t=>E.attackResultFromDice(state,attacker,t.weapons?t:{...t,upgrades:{shield:0,speed:0,strength:0},statuses:{}},weapon,result.dice).results);
+    const misses=result.dice.map((d,i)=>i).filter(i=>classifications.every(r=>r[i]==="miss"));
+    if(!misses.length){done();return;}
+    const apply=indices=>{
+      indices=indices.slice(0,3);if(!indices.length){done();return;}
+      const dice=[...result.dice];indices.forEach(i=>dice[i]=Math.floor(Math.random()*10)+1);
+      const fresh=E.attackResultFromDice(state,attacker,defender,weapon,dice,{criticalEffectsDisabled:result.criticalEffectsDisabled});
+      Object.assign(result,{dice:fresh.dice,results:fresh.results,hits:fresh.hits,criticals:fresh.criticals,damage:fresh.damage,criticalBonusDamage:fresh.criticalBonusDamage});
+      if(result.sharedThreshold)result.aoeDisplay=sharedAoeDiceDisplay(attacker,weapon,result.dice,targets);
+      lastDice=result;addLog(`Inspiring Presence: ${source.name} ให้ทอยใหม่ ${indices.length} ลูก`);renderAll();
+      showDiceRoll(result,"INSPIRING PRESENCE",done,{sharedThreshold:!!result.sharedThreshold,aoeDisplay:result.aoeDisplay,manualClose:!isAiTeam(attacker.team),aiRoll:isAiTeam(attacker.team)});
+    };
+    if(isAiTeam(attacker.team)){apply(misses);return;}
+    const selected=new Set(misses.slice(0,3)),modal=ensureModal();
+    const render=()=>{modal.innerHTML=`<div class="modal-card newtype-modal"><h2>Inspiring Presence</h2><p>เลือก Miss ที่ต้องการทอยใหม่ (สูงสุด 3 ลูก)</p><div class="reroll-picker">${misses.map(i=>`<button class="${selected.has(i)?"selected":""}" data-inspire="${i}"><span class="die miss">${result.dice[i]}</span><small>Die ${i+1}</small></button>`).join("")}</div><div class="modal-actions"><button class="primary-btn" data-inspire-confirm>Reroll ${selected.size}</button><button class="action-btn" data-inspire-skip>Skip</button></div></div>`;
+      modal.classList.add("show");lockResolutionModal(modal);
+      modal.querySelectorAll("[data-inspire]").forEach(b=>b.onclick=()=>{const i=Number(b.dataset.inspire);if(selected.has(i))selected.delete(i);else if(selected.size<3)selected.add(i);render();});
+      modal.querySelector("[data-inspire-confirm]").onclick=()=>{closeModal();apply([...selected]);};
+      modal.querySelector("[data-inspire-skip]").onclick=()=>{closeModal();done();};};
+    render();
+  }
+  // Coordinated Payload: "[Before Attack Roll] If this unit is attacking, it gains [Strength +2] this attack for each other allied unit within [Range 3]." Cost [Energy 1].
+  function paCoordinatedPayload(attacker,targets,weapon,done){
+    if(!paIs(attacker,"pa-guntank")||attacker.energy<1||E.responsesBlocked(attacker,targets,attacker.team)){done();return;}
+    const allies=state.units.filter(u=>u!==attacker&&u.team===attacker.team&&u.zone==="board"&&uniInRange(attacker,u,3)).length;
+    if(!allies){done();return;}
+    exChoose(attacker.team,[{name:`Strength +${allies*2}`}],"Coordinated Payload · Energy 1",()=>{attacker.energy--;clearAdvanceUndo(attacker);weapon.tacticStrengthBonus=(weapon.tacticStrengthBonus||0)+allies*2;addLog(`Coordinated Payload: Strength +${allies*2}`);renderAll();done();},done);
+  }
+  function paFormativeReady(attacker){return state.units.some(u=>u!==attacker&&u.team===attacker.team&&u.zone==="board"&&uniInRange(attacker,u,3));}
+  function paSystematicReady(attacker){return attacker.id===state.activeUnitId&&(state.destroyedGarrisons?.[attacker.team]||0)>=3;}
+  // Interference (defender side): "[Before Attack Roll] The attacker gets [Accuracy -2] this attack."
+  function paInterference(attacker,targets,weapon,done){
+    const side=targets.find(t=>t?.team&&t.team!==attacker.team)?.team;
+    if(!side||!responseCardReady(side,"interference")){done();return;}
+    const card=getTactic("interference",side);
+    openResponse([card],()=>{useResponse(card);closeModal();weapon.tacticAccuracyBonus=(weapon.tacticAccuracyBonus||0)-2;addLog(`Interference: ${attacker.name} Accuracy -2 ในการโจมตีนี้`);renderAll();done();},done,{interferenceDice:Number(weapon.strength)||0});
+  }
+  // After Combat Damage effects of the attacker (240mm Critical, Stunning Shot, Crowd Control), then Sayla's Encouragement.
+  function paAfterCombat(attacker,targets,weapon,result,damagedEnemies,done){
+    const steps=[];
+    if(result?.sharedThreshold&&weapon.critical==="fracture"&&weapon.criticalTiming==="afterCombatDamage"&&criticalEffectsActive(result))
+      steps.push(next=>{targets.filter(t=>t.weapons&&t.zone==="board").forEach(t=>applyDebuff(t,"fracture"));addLog(`${weapon.name} Critical: Fracture เป้าหมาย`);next();});
+    if(paIs(attacker,"pa-guncannon")&&attacker.zone==="board"&&attacker.energy>=1&&!E.responsesBlocked(attacker,targets,attacker.team)&&targets.some(t=>t.weapons))
+      steps.push(next=>exChoose(attacker.team,[{name:"Each target +1 Timeline"}],"Stunning Shot · Energy 1",()=>{attacker.energy--;targets.filter(t=>t.weapons).forEach(t=>E.advanceUnitTimeline(state,t,1));addLog("Stunning Shot: เป้าหมายทุกตัว Timeline +1");renderAll();next();},next));
+    if(paIs(attacker,"pa-guntank")&&damagedEnemies>=2&&!E.responsesBlocked(attacker,targets,attacker.team))
+      steps.push(next=>{if(state.tacticDecks?.[attacker.team]?.length){state.hands[attacker.team].push(state.tacticDecks[attacker.team].shift());addLog("Crowd Control: จั่วการ์ด 1 ใบ");}renderAll();next();});
+    steps.push(next=>paSayla(next));
+    const run=()=>{const step=steps.shift();if(step)step(run);else done();};run();
+  }
+  // Sayla's Encouragement: "After an allied unit is dealt [Damage]: It gains [Energy 2]."
+  function paSayla(done){
+    const damaged=state.units.filter(u=>u.damagedFlag);damaged.forEach(u=>{u.damagedFlag=false;});
+    if(!damaged.length||!Object.values(state.hands||{}).some(hand=>hand?.includes?.("saylas-encouragement"))){done();return;}
+    const ready=["fed","zeon"].find(team=>responseCardReady(team,"saylas-encouragement")&&!uniCombatBlocked(team)&&damaged.some(u=>u.team===team&&u.zone==="board"));
+    if(!ready){done();return;}
+    const card=getTactic("saylas-encouragement",ready),eligible=damaged.filter(u=>u.team===ready&&u.zone==="board");
+    openResponse([card],()=>{closeModal();exChoose(ready,eligible,card.name,u=>{useResponse(card);u.energy+=2;addLog(`Sayla’s Encouragement: ${u.name} ได้ Energy 2`);renderAll();done();},done,u=>`${u.name} +Energy 2`,u=>-u.energy);},done,{});
+  }
+  // Protective Shot: "After an enemy ends its movement within [Range 3] of this unit: Gundam immediately makes a Beam Rifle attack at [Timeline 1] against it."
+  function paProtectiveShot(unit,done){
+    if(pendingAttack||unit?.zone!=="board"||!unit.weapons){done();return;}
+    const gundam=state.units.find(u=>paIs(u,"pa-gundam")&&u.team!==unit.team&&u.zone==="board"&&E.distance(u,unit)<=3);
+    if(!gundam||uniCombatBlocked(gundam.team)||!responseCardReady(gundam.team,"protective-shot")){done();return;}
+    const rifle=gundam.weapons.find(w=>w.id==="pa-gundam-beam-rifle");
+    if(!rifle||!E.legalWeaponTargets(state,gundam,rifle).some(t=>t.id===unit.id)){done();return;}
+    clearAdvanceUndo(unit);
+    openResponse([getTactic("protective-shot",gundam.team)],card=>{
+      useResponse(card);closeModal();E.advanceUnitTimeline(state,gundam,1);
+      addLog(`Protective Shot: ${gundam.name} ยิง Beam Rifle ใส่ ${unit.name} (Timeline 1)`);
+      resolveAttack(gundam,unit,{...rifle,timeline:1},{free:true,onComplete:()=>{if(unit.zone!=="board"&&finishDefeatedActiveActivation(unit,"Protective Shot"))return;done();}});
+    },done,{});
+  }
+  function paCommandIssue(card,unit){
+    if(card.id==="systematic-elimination")return "ใช้ตอน Before Attack Roll ของการโจมตี";
+    if(card.id==="all-in"&&!unit.weapons.some(w=>w.id==="pa-240mm"))return "ใช้ได้เมื่อ Guncannon กำลังทำงาน";
+    if(card.id==="bulwark-siege"&&!E.reachable(state,unit,2).size)return "ไม่มีช่องที่เคลื่อนที่ได้";
+    if(card.id==="breaker-sweep"&&!E.livingEnemies(state,unit).some(t=>totalUpgrades(t)>0&&uniInRange(unit,t,2)))return "ไม่มี Unit ศัตรูที่มี Upgrade ภายใน Range 2";
+    return "";
+  }
+  function paUseTactic(card,unit){
+    const issue=paCommandIssue(card,unit);if(issue){showCard(card,issue);return;}
+    if(card.id==="all-in"){
+      markCommand(card);const cannon=unit.weapons.find(w=>w.id==="pa-240mm");
+      addLog("All In: 240mm Low-Recoil Cannon · Timeline 0");
+      const started=beginAttack(cannon,{free:true,required:true,attackAgainPrompt:true});
+      if(!started){addLog("All In: ไม่มีเป้าหมายที่ถูกกติกา");mode=null;menuOpen=true;menuView="main";}
+      else if(isAiTeam(unit.team))scheduleAiResolveMode();
+      renderAll();return;
+    }
+    if(card.id==="bulwark-siege"){
+      const started=startMove(2,0,card.name,moved=>{markCommand(card);afterUnitMove(unit,"tactic",()=>{
+        if(unit.zone==="board")E.livingEnemies(state,unit).filter(t=>uniInRange(unit,t,2)).forEach(t=>applyDebuff(t,"fracture"));
+        addLog("Bulwark Siege: Fracture Unit ศัตรูภายใน Range 2");renderAll();
+      },moved);},{returnMenu:"main",allowStay:true});
+      if(!started)addLog("Bulwark Siege: ไม่มีช่องที่เคลื่อนที่ได้");
+      else if(isAiTeam(unit.team))scheduleAiResolveMode();
+      renderAll();return;
+    }
+    if(card.id==="breaker-sweep"){
+      const targets=E.livingEnemies(state,unit).filter(t=>totalUpgrades(t)>0&&uniInRange(unit,t,2));
+      exChoose(unit.team,targets,card.name,t=>{markCommand(card);chooseUpgradeForTactic(unit.team,t,card.name,first=>{if(!first||!totalUpgrades(t)){renderAll();return;}chooseUpgradeForTactic(unit.team,t,card.name,()=>renderAll());});},()=>renderAll(),t=>`${t.name} · ${totalUpgrades(t)} Upgrades`,totalUpgrades);
+    }
   }
   function showRwsCard(rws){
     const modal=ensureModal();modal.innerHTML=`<div class="modal-card unit-card-modal"><button class="modal-close" aria-label="ปิด">×</button><img class="modal-card-image unit-sheet" src="${globalThis.GA_I18N?.cardPath(rws.card)||rws.card}" alt="${rws.name}"><div class="unit-card-summary"><span class="eyebrow">REMOTE WEAPON SYSTEM · HP 1 · VP 2</span><h2>${rws.name}</h2><p>${globalThis.GA_I18N?.language === "en" ? (rws.textEn || rws.text) : rws.text}${englishCardText(rws)}</p><p>RWS Return: กลับ Supply เมื่อ RWS หรือ Unit เจ้าของถูกทำลาย<small class="card-translation" lang="en">Return this RWS to its owner's supply when this RWS or its owner is defeated.</small></p></div></div>`;modal.classList.add("show");lockResolutionModal(modal,".modal-close");modal.querySelector(".modal-close").addEventListener("click",closeModal);
@@ -450,6 +568,7 @@
       if(attacker.zone!=="board"){onComplete(false);return;}
       const defenders=targets.filter(target=>target?.weapons&&target.zone==="board");
       const defendingTeam=defenders[0]?.team;
+      if(defendingTeam&&responseCardReady(defendingTeam,"interference")){paInterference(attacker,targets,weapon,next);return;}
       if(!defendingTeam||!responseCardReady(defendingTeam,"neutralize")){next();return;}
       const card=getTactic("neutralize",defendingTeam);
       openResponse([card],played=>{
@@ -480,8 +599,8 @@
     if(!targets.some(t=>!t.weapons||t.zone==="board")){finishWindow();return;}
     if(E.responsesBlocked(attacker,targets,attacker.team)){afterAttacker();return;}
     const afterSynchrony=()=>{
-    const attackerCards=["breaking-blow","limiter-release","linked-strike"]
-      .filter(id=>responseCardReady(attacker.team,id)).map(id=>getTactic(id,attacker.team));
+    const attackerCards=["breaking-blow","limiter-release","linked-strike","formative-strength","systematic-elimination"]
+      .filter(id=>responseCardReady(attacker.team,id)&&(id!=="formative-strength"||paFormativeReady(attacker))&&(id!=="systematic-elimination"||paSystematicReady(attacker))).map(id=>getTactic(id,attacker.team));
     if(!attackerCards.length){afterAttacker();return;}
     openResponse(attackerCards,card=>{
       useResponse(card);closeModal();
@@ -489,6 +608,14 @@
         const nearby=E.deployedRws(state,attacker.team).filter(r=>targets.some(t=>E.distance(r,t)===1)).length;
         weapon.tacticStrengthBonus=(weapon.tacticStrengthBonus||0)+3+nearby;
         addLog(`Linked Strike: Strength +${3+nearby}`);renderAll();afterAttacker();return;
+      }
+      if(card.id==="formative-strength"){
+        weapon.tacticStrengthBonus=(weapon.tacticStrengthBonus||0)+2;weapon.tacticAccuracyBonus=(weapon.tacticAccuracyBonus||0)+2;
+        addLog(`Formative Strength: ${attacker.name} ได้ Accuracy +2 และ Strength +2`);renderAll();afterAttacker();return;
+      }
+      if(card.id==="systematic-elimination"){
+        weapon.tacticStrengthBonus=(weapon.tacticStrengthBonus||0)+4;
+        addLog(`Systematic Elimination: ${attacker.name} ได้ Strength +4`);renderAll();afterAttacker();return;
       }
       if(card.id==="limiter-release"){
         weapon.tacticStrengthBonus=(weapon.tacticStrengthBonus||0)+3;
@@ -499,7 +626,8 @@
       renderAll();destroyBreakingBlowUpgrades(attacker.team,targets,afterAttacker);
     },afterAttacker,{attacker,defenders:targets,targets:targets.length,targetUpgrades:targets.filter(t=>t?.weapons&&t.zone==="board").reduce((sum,t)=>sum+totalUpgrades(t),0),attackBoostValue:isAiTeam(attacker.team)&&Number.isFinite(weapon.strength)&&A.attackBoostValue?A.attackBoostValue(state,attacker,targets,weapon,E,3):undefined,breakingBlowValue:isAiTeam(attacker.team)&&Number.isFinite(weapon.strength)&&A.attackBoostValue?A.attackBoostValue(state,attacker,targets,weapon,E,2):undefined});
     };
-    if(state.factions?.[attacker.team]==="unicorn"||state.factions?.[attacker.team]?.startsWith("custom-"))uniOfferSynchrony(attacker,targets,weapon,afterSynchrony);else afterSynchrony();
+    const afterPayload=()=>{if(state.factions?.[attacker.team]==="unicorn"||state.factions?.[attacker.team]?.startsWith("custom-"))uniOfferSynchrony(attacker,targets,weapon,afterSynchrony);else afterSynchrony();};
+    paCoordinatedPayload(attacker,targets,weapon,afterPayload);
     };
     // The activating side has priority, even for a Return Fire attack by the other side.
     const activeTeam=activeUnit()?.team||attacker.team;
@@ -622,7 +750,7 @@
   function modeUnit() { return mode?.unitId ? state?.units?.find(unit=>unit.id===mode.unitId) : activeUnit(); }
   function weaponRange(weapon) { return Number.isFinite(weapon?.range)?weapon.range:weapon?.aoe?3:0; }
   function dashBonus(unit) { return Math.max(0, Number(unit?.dashBonus)||(["chars-zaku","red-comet-zaku"].includes((unit?.originalId||unit?.id))?1:0)); }
-  function usesSpecialAoeLine(weapon){return ["twinBuster","warEdge","godDrill","breastFire"].includes(weapon?.aoe);}
+  function usesSpecialAoeLine(weapon){return !!weapon?.aoe;}
   function inspectionWeaponsFor(unit){
     const tacticWeapons=(state?.hands?.[unit?.team]||[]).map(id=>getTactic(id,unit.team)).filter(card=>card?.timing==="ATTACK"&&(!card.unitOnly||card.unitOnly===(unit.originalId||unit.id))).map(card=>card.weapon);
     return [...(unit?.weapons||[]),...tacticWeapons];
@@ -907,7 +1035,7 @@
       factionSelect.classList.toggle("opponent-step",step===2);
       const showAiMode=nextMode==="ai"&&step===2;
       if(aiModeSelect)aiModeSelect.hidden=!showAiMode;
-      factionButtons.forEach(button=>{button.disabled=step===2&&button.dataset.faction===firstFaction&&!["witch","unicorn"].includes(firstFaction);});
+      factionButtons.forEach(button=>{button.disabled=step===2&&button.dataset.faction===firstFaction&&!["witch","unicorn","pa01"].includes(firstFaction);});
       selectEyebrow.textContent=nextMode==="ai"?(step===1?"1 PLAYER // YOUR TEAM":"1 PLAYER // AI OPPONENT"):(step===1?"2 PLAYER // PLAYER 1":"2 PLAYER // PLAYER 2");
       selectTitle.textContent=step===1?"เลือกทีมของคุณ":nextMode==="ai"?"เลือกทีมคู่ต่อสู้":"ผู้เล่น 2 เลือกทีม";
       selectDescription.textContent=nextMode==="ai"&&step===2?"AI จะใช้ทีมที่คุณเลือกและเล่นตามข้อมูลที่เปิดเผยเท่านั้น":nextMode==="ai"?"จากนั้นคุณจะเลือกทีมที่ต้องการต่อสู้ด้วย":"ผู้เล่นแต่ละฝ่ายเลือกทีม (EX-01 และ EX-02 สามารถ Mirror Match ได้)";
@@ -1530,6 +1658,7 @@
     state.activeUnitId = unit.id;
     contextAnchor=null;
     state.activation = { advanced: false, actionUsed: false, commandUsed: {}, tacticUsed: { fed: false, zeon: false }, timelineSpent: 0 };
+    state.activationSerial=(state.activationSerial||0)+1;
     const reactivatedShields = E.reactivateShields(unit);
     if (reactivatedShields > 0) addLog(`${unit.name}: Shield Upgrade ${reactivatedShields} ชิ้นกลับมา Active`);
     clearActivationTemporaryEffects(unit);
@@ -3096,10 +3225,11 @@
       },continueMovement,{inspectUnits:[enforcer,unit],movementType});
       return;
     }
-    continueMovement();
+    paProtectiveShot(unit,continueMovement);
   }
 
   function afterUnitMove(unit, movementType, afterEffects=null, movementOccurred=true, options={}) {
+    if(movementOccurred&&unit.weapons)unit.movedSerial=state.activationSerial;
     if(movementOccurred&&unit.zone==="board"&&!unit.entityType){E.syncObjective(state,unit);if(["reposition","swap"].includes(movementType)){E.pickupObjective(state,unit);playPickupFeedback(unit,E.pickupAt(state,unit));}}
     // p38: Upgrades and Energy are collected only at the end of a movement action; Push/Pull are not actions.
     if((unit?.originalId||unit?.id)==="red-gundam"&&movementType==="dash"&&!options.skipShujiKick&&!uniCombatBlocked(unit.team)){
@@ -3182,25 +3312,8 @@
   }
 
   function twinBusterRawPattern(unit,rotation=0,weapon=null) {
-    const source={x:unit.q,z:unit.r-(unit.q-(unit.q&1))/2};source.y=-source.x-source.z;
-    const fullPattern=[
-      {x:0,y:1,z:-1},{x:0,y:2,z:-2},{x:0,y:3,z:-3},
-      {x:1,y:0,z:-1},{x:1,y:1,z:-2},{x:1,y:2,z:-3},
-      {x:2,y:0,z:-2},{x:2,y:1,z:-3},{x:3,y:0,z:-3}
-    ];
-    // Each SP attack preserves the footprint printed on its card. Breast Fire is
-    // the compact five-hex pattern, like War Edge; Twin
-    // Buster and God Drill use the complete triangular nine-hex diagram.
-    const base=["warEdge","breastFire"].includes(weapon?.aoe)
-      ?[fullPattern[0],fullPattern[1],fullPattern[3],fullPattern[4],fullPattern[6]]
-        :fullPattern;
-    const rotate=offset=>{let value={...offset};for(let i=0;i<rotation;i++)value={x:-value.z,y:-value.x,z:-value.y};return value;};
-    return base.map(offset=>{
-      const value=rotate(offset);const x=source.x+value.x,z=source.z+value.z;
-      return {q:x,r:z+(x-(x&1))/2};
-    });
+    return E.aoeRawPattern(unit,rotation,weapon);
   }
-
   function twinBusterPattern(unit,rotation=0,weapon=null) {
     return twinBusterRawPattern(unit,rotation,weapon).filter(hex=>E.inBounds(hex.q,hex.r));
   }
@@ -3267,7 +3380,7 @@
 
   function resolveTwinBusterAttack(attacker,weapon,rotation,options={}) {
     weapon={...weapon};
-    const targets=twinBusterTargets(attacker,rotation,weapon);
+    const targets=options.fixedTargets?options.fixedTargets.slice():twinBusterTargets(attacker,rotation,weapon);
     if(!targets.length){addLog(`${weapon.name}: ทิศทางนี้ไม่มีเป้าหมายที่โจมตีได้`);beginTwinBusterAttack(attacker,weapon,options);return;}
     weapon=consumeCriticalOverdrive(attacker,weapon);
     weapon.aoeTargets=targets;
@@ -3295,7 +3408,7 @@
       lastDice=master;
       addLog(`${attacker.name} ใช้ ${weapon.name} ใส่เป้าหมาย ${targets.length} จุดด้วย Attack Roll ชุดเดียว`);
       renderAll();
-      showDiceRoll(master,weapon.name.toUpperCase(),()=>exPermet(attacker,surrogate,weapon,master,()=>uniReacquisition(attacker,surrogate,weapon,master,()=>resolveDisarmReroll(attacker,surrogate,weapon,master,()=>{
+      showDiceRoll(master,weapon.name.toUpperCase(),()=>exPermet(attacker,surrogate,weapon,master,()=>uniReacquisition(attacker,surrogate,weapon,master,()=>resolveDisarmReroll(attacker,surrogate,weapon,master,()=>paInspiringPresence(attacker,surrogate,weapon,master,()=>{
         offerStrikethrough(attacker,targets,weapon,master,()=>{
           const results=targets.map(target=>{
             const targetSurrogate=target.weapons?target:{...target,upgrades:{shield:0,speed:0,strength:0},statuses:{slow:false,fracture:false,disarm:false}};
@@ -3306,14 +3419,14 @@
           offerQuickBlock(attacker,results,tacticReductions,()=>{
             results.forEach(entry=>{entry.reduction=tacticReductions[entry.target.id]||0;});
             const applyAll=()=>{
-              const survivingDefenders=[];
+              const survivingDefenders=[];let damagedEnemies=0;
               const queue=[...results];
               // Snapshot Blocking BIT for the entire shared attack. Resolve destroyed RWS
               // before owners return their RWS to supply, so simultaneous kills score both.
               queue.forEach(entry=>{entry.bitReduction=E.blockingBitReduction(state,attacker,entry.target);});
               const penaltyOrder=E.reserveDefeatOrder(state,queue.map(entry=>entry.target));
               queue.sort((a,b)=>Number(b.target.entityType==="rws")-Number(a.target.entityType==="rws"));
-              const finishAll=()=>{
+              const finishAll=()=>paAfterCombat(attacker,targets,weapon,master,damagedEnemies,()=>{
                 renderAll();
                 const attackerResponses=availablePostCombat(attacker,"attacker");
                 const defenderResponses=survivingDefenders.length?availablePostCombat(survivingDefenders[0],"defender"):[];
@@ -3325,21 +3438,23 @@
                   renderAll();
                   offerOmegaPsycommuMove(attacker,master,()=>offerHackingSystem(attacker,()=>{finishDefeatedActiveActivation(attacker,"Sacrificial Overload");options.onComplete?.();}));
                 });
-              };
+              });
               const applyNext=()=>{
                 const entry=queue.shift();
                 if(!entry){finishAll();return;}
                 const {target,result,reduction}=entry;
                 if(!target.weapons){
                   const impact=damageGarrison(attacker,target,reducedAttackDamage(attacker,target,Math.max(0,result.damage-(reduction||0)),entry.bitReduction||0),weapon.name);
+                  if(impact.damage>0)damagedEnemies++;
                   if(result.damage>0)playDamageFeedback({to:{q:impact.q,r:impact.r},garrison:true,destroyed:impact.destroyed});
                   applyNext();return;
                 }
-                if(criticalEffectsActive(result)&&weapon.critical==="fracture")applyDebuff(target,"fracture");
+                if(criticalEffectsActive(result)&&weapon.critical==="fracture"&&weapon.criticalTiming!=="afterCombatDamage")applyDebuff(target,"fracture");
                 if(criticalEffectsActive(result)&&weapon.critical==="disarm")applyDebuff(target,"disarm");
                 const amount=reducedAttackDamage(attacker,target,Math.max(0,result.damage-(reduction||0)),entry.bitReduction||0);
                 const impact={q:target.q,r:target.r};
                 const applied=E.applyDamage(target,amount,{sourceType:"attack"});
+                if(applied.taken>0)damagedEnemies++;
                 addLog(`${weapon.name}: ${target.name} รับ Damage ${applied.taken}${applied.fractured?" (Fracture +3)":""}`);
                 resolveUnitDefeatWithTactics(target,attacker.team,defeated=>{
                   if(!defeated&&target.zone==="board")survivingDefenders.push(target);
@@ -3352,11 +3467,12 @@
             applyAll();
           });
         });
-      }))),{sharedThreshold:true,aoeDisplay:master.aoeDisplay,manualClose:!isAiTeam(attacker.team),aiRoll:isAiTeam(attacker.team)});
+      })))),{sharedThreshold:true,aoeDisplay:master.aoeDisplay,manualClose:!isAiTeam(attacker.team),aiRoll:isAiTeam(attacker.team)});
     });
   }
 
   function resolveGarrisonAttack(attacker,garrison,weapon,options={}) {
+    if(weapon.effect==="alsoAdjacentEnemies"&&!options.attackCommitted&&!options.fixedTargets)return resolveAttack(attacker,garrison,weapon,options);
     options=uniScopedOptions(attacker,[garrison],options);
     // Garrison attacks use the same Before/After Attack Roll Tactic windows as Unit attacks.
     if(!options.attackCommitted)weapon={...weapon};
@@ -3489,7 +3605,7 @@
     const {target,to,scoringTeam}=pending;
     resolveUnitDefeatWithTactics(target,scoringTeam,defeated=>{
       if(pending.taken>0)playDamageFeedback({to,targetUnitId:target.id,destroyed:defeated});
-      renderAll();onComplete({...pending,defeated,to});
+      renderAll();paSayla(()=>onComplete({...pending,defeated,to}));
     },null,pending.penaltyOrder);
   }
 
@@ -3635,6 +3751,11 @@
   }
 
   function resolveAttack(attacker,defender,weapon,options={}) {
+    // PA01 Guncannon Beam Rifle: "This attack also targets each enemy adjacent to the target." One shared roll (p26-27).
+    if(weapon.effect==="alsoAdjacentEnemies"&&!options.attackCommitted){
+      const extra=E.allEnemies(state,attacker).filter(enemy=>enemy!==defender&&E.distance(enemy,defender)===1);
+      return resolveTwinBusterAttack(attacker,weapon,0,{...options,fixedTargets:[defender,...extra]});
+    }
     options=uniScopedOptions(attacker,[defender],options);
     // Clone the printed weapon for this declared attack so temporary Tactic modifiers
     // never leak into later attacks from the Unit card.
@@ -3679,9 +3800,9 @@
         pendingAttack={attacker,defender,weapon,result,reductions:{...(weapon.neutralizeReductionByTarget||{})},continuation:options.onComplete||null};
         addLog(`${attacker.name} ใช้ ${weapon.name}: ${result.hits} Hit · ${result.criticals} Critical`);
         renderAll();
-        showAttackDiceRoll(result,weapon,weapon.name,()=>offerAnotherTimeline(attacker,defender,weapon,result,()=>offerNewtypeReroll(attacker,defender,weapon,result,()=>offerWeaponAfterRollEffect(attacker,defender,weapon,()=>resolveDisarmReroll(attacker,defender,weapon,result,()=>offerCheckmateUpgrade(attacker,defender,()=>{
+        showAttackDiceRoll(result,weapon,weapon.name,()=>offerAnotherTimeline(attacker,defender,weapon,result,()=>offerNewtypeReroll(attacker,defender,weapon,result,()=>offerWeaponAfterRollEffect(attacker,defender,weapon,()=>resolveDisarmReroll(attacker,defender,weapon,result,()=>offerCheckmateUpgrade(attacker,defender,()=>paTossAway(attacker,defender,()=>paInspiringPresence(attacker,defender,weapon,result,()=>{
           offerAfterAttackRollTactics(attacker,defender,weapon,result,pendingAttack.reductions,finishAttack);
-        }))))));
+        }))))))));
       });
     }});
   }
@@ -3775,7 +3896,7 @@
   }
 
   function resolveAfterCombatCritical(attacker,defender,weapon,result,onComplete=()=>{}) {
-    exLockdown(attacker,defender,()=>resolveAfterCombatCriticalCore(attacker,defender,weapon,result,onComplete));
+    exLockdown(attacker,defender,()=>resolveAfterCombatCriticalCore(attacker,defender,weapon,result,()=>paAfterCombat(attacker,[defender],weapon,result,0,onComplete)));
   }
   function resolveAfterCombatCriticalCore(attacker,defender,weapon,result,onComplete=()=>{}) {
     // Zaku Bazooka Effect (not a Critical): "[After Combat Damage] Make an additional Dash at [Timeline 0]."
@@ -4033,7 +4154,7 @@
 
   function availablePostCombat(unit,role) {
     if (unit.zone!=="board"||state.activation.tacticUsed[unit.team]) return [];
-    const ids=role==="attacker"?["exploited-chaos","sacrificial-overload"]:["return-fire","shattered-formation"];
+    const ids=role==="attacker"?["exploited-chaos","sacrificial-overload"]:["return-fire","counter-attack","shattered-formation"];
     return ids.filter(id=>factionHasTactic(unit.team,id))
       .filter(id=>id!=="sacrificial-overload"||(unit?.originalId||unit?.id)==="wing-zero-ew")
       .map(id=>getTactic(id,unit.team))
@@ -4054,7 +4175,7 @@
       inHand(tacticOwner(card),card.id)&&
       !isUsed(card.id,tacticOwner(card))&&
       !state.activation.tacticUsed[tacticOwner(card)]&&
-      (card.id!=="return-fire"||canAttack)&&
+      (!["return-fire","counter-attack"].includes(card.id)||canAttack)&&
       (card.id!=="shattered-formation"||opposingUnit?.zone==="board")
     );
     if(!legalCards.length)return continueQueue();
@@ -4074,7 +4195,7 @@
 
   function resolvePostCombat(card,attacker,defender,role,done=()=>{},responders=[]) {
     useResponse(card);
-    if (card.id==="return-fire") {
+    if (card.id==="return-fire"||card.id==="counter-attack") {
       const returnOptions=(responders.length?responders:[defender]).flatMap(unit=>unit.weapons
         .filter(weapon=>E.legalWeaponTargets(state,unit,weapon).some(target=>target.id===attacker.id))
         .map(weapon=>({unit,weapon})));
@@ -4439,6 +4560,7 @@
     if(card.unitOnly&&exUnitId(unit)!==card.unitOnly)return `ใช้ได้เฉพาะ ${D.units.find(candidate=>candidate.id===card.unitOnly)?.name||"ยูนิตที่กำหนด"}`;
     if(card.team==="witch"&&card.timing==="COMMAND")return exCommandIssue(card,unit);
     if(card.team==="unicorn"&&card.timing==="COMMAND")return uniCommandIssue(card,unit);
+    if(card.team==="pa01"&&card.timing==="COMMAND")return paCommandIssue(card,unit);
     if(card.id==="entrenched-position"&&(unit?.originalId||unit?.id)!=="guntank")return "ใช้ได้เมื่อ Guntank กำลังทำงาน";
     if(card.id==="forward-artillery"&&(unit?.originalId||unit?.id)!=="guncannon")return "ใช้ได้เมื่อ Guncannon กำลังทำงาน";
     if(card.id==="last-shot-counts"&&(unit?.originalId||unit?.id)!=="gundam")return "ใช้ได้เมื่อ Gundam กำลังทำงาน";
@@ -4533,6 +4655,7 @@
     const unit=activeUnit();
     if(card.team==="witch"){exUseTactic(card,unit);return;}
     if(card.team==="unicorn"){uniUseTactic(card,unit);return;}
+    if(card.team==="pa01"){paUseTactic(card,unit);return;}
     if(card.id==="gundam-go"){resolveGundamGo(card);return;}
     if(card.id==="kira-kira"){markCommand(card);unit.nextAttackCriticalOverdrive=true;addLog(`KIRA KIRA!: ${unit.name} เตรียมการโจมตี — Damage +1 ต่อ Critical ทุกลูก`);}
     else if (card.id==="built-to-last") { markCommand(card);const repair=totalUpgrades(unit);unit.hp=Math.min(unit.maxHp,unit.hp+repair);addLog(`${unit.name} ซ่อม HP ${repair}`); }
@@ -5062,7 +5185,7 @@
 
   function showUnitCard(unit,{inspection=false}={}) {
     const modal=ensureModal();
-    modal.innerHTML=`<div class="modal-card unit-card-modal ${inspection?"timeline-inspection-modal":""}"><button class="modal-close" aria-label="ปิด">×</button>${inspection?'<span class="eyebrow timeline-inspection-label">TIMELINE // UNIT DATA</span>':""}<img class="modal-card-image unit-sheet" src="${globalThis.GA_I18N?.cardPath(unit.card)||unit.card}" alt="Unit Card ${unit.name}"><div class="unit-inspection-hud" aria-label="สถานะปัจจุบันของ ${unit.name}">${unitHudHtml(unit)}</div><div class="unit-card-summary"><span class="eyebrow">${unit.model} // ${unit.role}</span><h2>${unit.name}${unit.weaponBadge?` · ${unit.weaponBadge}`:""}</h2>${unit.command?`<p>${unit.command.name}: ${globalThis.GA_I18N?.language === "en" ? (unit.command.textEn || unit.command.text) : unit.command.text}${englishCardText(unit.command)}</p>`:""}${unit.command2?`<p>${unit.command2.name}: ${globalThis.GA_I18N?.language === "en" ? (unit.command2.textEn || unit.command2.text) : unit.command2.text}${englishCardText(unit.command2)}</p>`:""}${unit.ongoing?`<p>${unit.ongoing.name}: ${globalThis.GA_I18N?.language === "en" ? (unit.ongoing.textEn || unit.ongoing.text) : unit.ongoing.text}${englishCardText(unit.ongoing)}</p>`:""}${unit.ongoing2?`<p>${unit.ongoing2.name}: ${globalThis.GA_I18N?.language === "en" ? (unit.ongoing2.textEn || unit.ongoing2.text) : unit.ongoing2.text}${englishCardText(unit.ongoing2)}</p>`:""}${unit.response?`<p>${unit.response.name}: ${globalThis.GA_I18N?.language === "en" ? (unit.response.textEn || unit.response.text) : unit.response.text}${englishCardText(unit.response)}</p>`:""}${unit.response2?`<p>${unit.response2.name}: ${globalThis.GA_I18N?.language === "en" ? (unit.response2.textEn || unit.response2.text) : unit.response2.text}${englishCardText(unit.response2)}</p>`:""}${unit.rwsType?`<div class="modal-actions"><button class="action-btn" data-show-rws>RWS CARD · ${D.rwsTypes[unit.rwsType].name}</button></div>`:""}</div></div>`;
+    modal.innerHTML=`<div class="modal-card unit-card-modal ${inspection?"timeline-inspection-modal":""}"><button class="modal-close" aria-label="ปิด">×</button>${inspection?'<span class="eyebrow timeline-inspection-label">TIMELINE // UNIT DATA</span>':""}<img class="modal-card-image unit-sheet" src="${globalThis.GA_I18N?.cardPath(unit.card)||unit.card}" alt="Unit Card ${unit.name}"><div class="unit-inspection-hud" aria-label="สถานะปัจจุบันของ ${unit.name}">${unitHudHtml(unit)}</div><div class="unit-card-summary"><span class="eyebrow">${unit.model} // ${unit.role}</span><h2>${unit.name}${unit.weaponBadge?` · ${unit.weaponBadge}`:""}</h2>${unit.command?`<p>${unit.command.name}: ${globalThis.GA_I18N?.language === "en" ? (unit.command.textEn || unit.command.text) : unit.command.text}${englishCardText(unit.command)}</p>`:""}${unit.command2?`<p>${unit.command2.name}: ${globalThis.GA_I18N?.language === "en" ? (unit.command2.textEn || unit.command2.text) : unit.command2.text}${englishCardText(unit.command2)}</p>`:""}${unit.ongoing?`<p>${unit.ongoing.name}: ${globalThis.GA_I18N?.language === "en" ? (unit.ongoing.textEn || unit.ongoing.text) : unit.ongoing.text}${englishCardText(unit.ongoing)}</p>`:""}${unit.ongoing2?`<p>${unit.ongoing2.name}: ${globalThis.GA_I18N?.language === "en" ? (unit.ongoing2.textEn || unit.ongoing2.text) : unit.ongoing2.text}${englishCardText(unit.ongoing2)}</p>`:""}${unit.response?`<p>${unit.response.name}: ${globalThis.GA_I18N?.language === "en" ? (unit.response.textEn || unit.response.text) : unit.response.text}${englishCardText(unit.response)}</p>`:""}${unit.response2?`<p>${unit.response2.name}: ${globalThis.GA_I18N?.language === "en" ? (unit.response2.textEn || unit.response2.text) : unit.response2.text}${englishCardText(unit.response2)}</p>`:""}${unit.response3?`<p>${unit.response3.name}: ${globalThis.GA_I18N?.language === "en" ? (unit.response3.textEn || unit.response3.text) : unit.response3.text}${englishCardText(unit.response3)}</p>`:""}${unit.rwsType?`<div class="modal-actions"><button class="action-btn" data-show-rws>RWS CARD · ${D.rwsTypes[unit.rwsType].name}</button></div>`:""}</div></div>`;
     modal.classList.add("show");
     lockResolutionModal(modal,".modal-close");
     modal.querySelector(".modal-close").addEventListener("click",closeModal);

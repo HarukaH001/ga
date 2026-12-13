@@ -378,6 +378,7 @@
     "vp": 10,
     "tl": 1,
     "rwsType": "bit-stave",
+    "challenge": true,
     "card": "assets/cards/units/ex02/unit-aerial-th.webp",
     "icon": "assets/icons/icon-aerial.png",
     "portrait": "right",
@@ -845,6 +846,53 @@
     "trigger": "After Attack Roll"
   }
 ]);
+  // PA01 (Promotional Pack 01). Text follows the printed English cards (card-data, checked against card images).
+  const challengeAbility = { id: "challenge", name: "Challenge", energy: 0, text: "ก่อน Attack Roll: ถ้ายูนิตนี้ไม่ได้เป็นฝ่ายป้องกัน สลับตำแหน่งกับพันธมิตรที่ถูกโจมตีภายใน Range 2 แล้วยูนิตนี้เป็นฝ่ายป้องกันแทน", textEn: "[Before Attack Roll] If this unit is not defending, swap it with a defending ally within [Range 2]. This unit becomes the defender." };
+  units.push(...[
+    {
+      id: "pa-gundam", team: "pa01", name: "Gundam [Elite Mobile Suit]", model: "RX-78-2", role: "Elite Mobile Suit",
+      hp: 17, vp: 10, tl: 1, challenge: true, card: "assets/cards/units/pa01/unit-pa-gundam.svg", icon: "assets/icons/gundam.png", portrait: "right",
+      weapons: [
+        { id: "pa-gundam-beam-saber", name: "Beam Saber", timeline: 2, range: 1, strength: 3, textEn: "Critical: [After Combat Damage] [Fracture] the target.", critical: "fracture", criticalTiming: "afterCombatDamage" },
+        { id: "pa-gundam-beam-rifle", name: "Beam Rifle", timeline: 3, range: 3, strength: 5, textEn: "Critical: [Disarm] the target.", critical: "disarm" }
+      ],
+      response: { id: "toss-away", name: "Toss Away", energy: 1, text: "หลัง Attack Roll: ถ้ายูนิตนี้เป็นผู้โจมตี ให้ Push 2 เป้าหมาย", textEn: "[After Attack Roll] If this unit is attacking, it Pushes 2 the target." },
+      response2: { id: "inspiring-presence", name: "Inspiring Presence", energy: 0, text: "หลัง Attack Roll: ถ้าพันธมิตรตัวอื่นภายใน Range 2 เป็นผู้โจมตี ทอยใหม่ลูกที่ Miss ได้สูงสุด 3 ลูก", textEn: "[After Attack Roll] If an another allied unit within [Range 2] is attacking, reroll up to 3 misses." },
+      response3: challengeAbility
+    },
+    {
+      id: "pa-guncannon", team: "pa01", name: "Guncannon [In Position]", model: "RX-77-2", role: "In Position",
+      hp: 12, vp: 7, tl: 2, challenge: true, card: "assets/cards/units/pa01/unit-pa-guncannon.svg", icon: "assets/icons/guncannon.png", portrait: "right",
+      weapons: [
+        { id: "pa-240mm", name: "240mm Low-Recoil Cannon", timeline: 2, range: "SP", strength: 3, textEn: "AoE (4 hexes). Critical: [After Combat Damage] [Fracture] the targets.", aoe: "paCannon", critical: "fracture", criticalTiming: "afterCombatDamage" },
+        { id: "pa-guncannon-beam-rifle", name: "Beam Rifle", timeline: 4, range: 4, strength: 7, textEn: "This attack also targets each enemy adjacent to the target. Critical: [Damage +1].", effect: "alsoAdjacentEnemies", critical: "damage1" }
+      ],
+      ongoing: { id: "firing-line", name: "Firing Line", text: "ถ้ายูนิตนี้ยังไม่ได้เคลื่อนที่ใน Activation นี้ การโจมตีได้ Accuracy +1 และ Strength +1", textEn: "If this unit hasn't moved this activation, its attacks gain [Accuracy +1] and [Strength +1]." },
+      response: { id: "stunning-shot", name: "Stunning Shot", energy: 1, text: "หลัง Combat Damage: ถ้ายูนิตนี้เป็นผู้โจมตี เป้าหมายทุกตัวเลื่อน Timeline ขึ้น 1", textEn: "[After Combat Damage] If this unit attacked, each target moves up 1 [Timeline]." },
+      response3: challengeAbility
+    },
+    {
+      id: "pa-guntank", team: "pa01", name: "Guntank [Battlefield Bombarder]", model: "RX-75", role: "Battlefield Bombarder",
+      hp: 13, vp: 7, tl: 2, card: "assets/cards/units/pa01/unit-pa-guntank.svg", icon: "assets/icons/guntank.png", portrait: "right",
+      weapons: [
+        { id: "pa-120mm", name: "120mm Low-Recoil Cannons", timeline: 2, range: 4, strength: 2, textEn: "This attack ignores Line of Sight. Critical: [Disarm] the target.", ignoreLos: true, critical: "disarm" },
+        { id: "pa-bop-missile", name: "Quadruple Bop Missile", timeline: 3, range: "SP", strength: 5, textEn: "AoE (7 hexes). Critical: [Damage +1].", aoe: "bopMissile", critical: "damage1" }
+      ],
+      response: { id: "coordinated-payload", name: "Coordinated Payload", energy: 1, text: "ก่อน Attack Roll: ถ้ายูนิตนี้เป็นผู้โจมตี ได้ Strength +2 ในการโจมตีนี้ ต่อพันธมิตรตัวอื่นภายใน Range 3", textEn: "[Before Attack Roll] If this unit is attacking, it gains [Strength +2] this attack for each other allied unit within [Range 3]." },
+      response2: { id: "crowd-control", name: "Crowd Control", energy: 0, text: "หลัง Combat Damage: ถ้ายูนิตนี้ทำ Damage ใส่ศัตรู 2 ตัวขึ้นไปในการโจมตีนี้ จั่วการ์ด 1 ใบ", textEn: "[After Combat Damage] If this unit dealt [Damage] to 2 or more enemies this attack, draw 1 card." }
+    }
+  ]);
+  tactics.push(...[
+    { id: "protective-shot", team: "pa01", name: "Protective Shot", timing: "RESPONSE", trigger: "After Enemy Movement", unitOnly: "pa-gundam", card: "assets/cards/tactics/pa01/tactic-protective-shot.svg", text: "หลังศัตรูจบการเคลื่อนที่ภายใน Range 3 ของ Gundam: Gundam โจมตีด้วย Beam Rifle ใส่ศัตรูนั้นทันทีที่ Timeline 1", textEn: "After an enemy ends its movement within [Range 3] of this unit: Gundam immediately makes a Beam Rifle attack at [Timeline 1] against it." },
+    { id: "all-in", team: "pa01", name: "All In", timing: "COMMAND", unitOnly: "pa-guncannon", card: "assets/cards/tactics/pa01/tactic-all-in.svg", text: "Guncannon โจมตีด้วย 240mm Low-Recoil Cannon เพิ่มอีก 1 ครั้งที่ Timeline 0", textEn: "Guncannon makes an additional 240mm Low-Recoil Cannon attack at [Timeline 0]." },
+    { id: "bulwark-siege", team: "pa01", name: "Bulwark Siege", timing: "COMMAND", unitOnly: "pa-guntank", card: "assets/cards/tactics/pa01/tactic-bulwark-siege.svg", text: "Guntank เคลื่อนที่ 2 แล้วทำให้ Unit ศัตรูทุกตัวภายใน Range 2 ติด Fracture", textEn: "Guntank Moves 2. Then, it applies [Fracture] to each enemy unit within [Range 2]." },
+    { id: "formative-strength", team: "pa01", name: "Formative Strength", timing: "RESPONSE", trigger: "Before Attack Roll", card: "assets/cards/tactics/pa01/tactic-formative-strength.svg", text: "ผู้โจมตีได้ Accuracy +2 และ Strength +2 ในการโจมตีนี้ ถ้าอยู่ภายใน Range 3 ของพันธมิตรตัวอื่น", textEn: "[Before Attack Roll] The attacker gains [Accuracy +2] and [Strength +2] this attack if it is within [Range 3] of another allied unit." },
+    { id: "saylas-encouragement", team: "pa01", name: "Sayla’s Encouragement", timing: "RESPONSE", trigger: "After Damage", card: "assets/cards/tactics/pa01/tactic-saylas-encouragement.svg", text: "หลัง Unit ฝ่ายเราได้รับ Damage: Unit นั้นได้ Energy 2", textEn: "After an allied unit is dealt [Damage]: It gains [Energy 2]." },
+    { id: "breaker-sweep", team: "pa01", name: "Breaker Sweep", timing: "COMMAND", card: "assets/cards/tactics/pa01/tactic-breaker-sweep.svg", text: "ยูนิตที่กำลัง Activate ทำลาย Upgrade ได้สูงสุด 2 ชิ้นบน Unit ศัตรูภายใน Range 2", textEn: "Your active unit destroys up to 2 Upgrades on an enemy unit within [Range 2]." },
+    { id: "systematic-elimination", team: "pa01", name: "Systematic Elimination", timing: "COMMAND", trigger: "Before Attack Roll", card: "assets/cards/tactics/pa01/tactic-systematic-elimination.svg", text: "ก่อน Attack Roll: ถ้าฝ่ายคุณทำลาย Garrison ไปแล้ว 3 อันขึ้นไป ผู้โจมตีได้ Strength +4 ในการโจมตีนี้", textEn: "[Before Attack Roll] If you've defeated 3 or more Garrisons, the attacker gains [Strength +4] this attack." },
+    { id: "counter-attack", team: "pa01", name: "Counter Attack", timing: "RESPONSE", trigger: "After Combat Damage", card: "assets/cards/tactics/pa01/tactic-counter-attack.svg", text: "หลัง Combat Damage: ถ้าฝ่ายป้องกันของเรารอด ให้โจมตีกลับ Unit ศัตรูผู้โจมตีที่ Timeline -1", textEn: "[After Combat Damage] If the allied defender survives, it makes an attack against the attacking enemy unit at [Timeline -1]." },
+    { id: "interference", team: "pa01", name: "Interference", timing: "RESPONSE", trigger: "Before Attack Roll", card: "assets/cards/tactics/pa01/tactic-interference.svg", text: "ผู้โจมตีได้ Accuracy -2 ในการโจมตีนี้", textEn: "[Before Attack Roll] The attacker gets [Accuracy -2] this attack." }
+  ]);
   const featureCoordinates = {
     bases: [{ q: 7, r: 0, team: "zeon" }, { q: 7, r: 12, team: "fed" }],
     garrisons: {
@@ -938,9 +986,10 @@
       secret: { name: "Secret", short: "SECRET", color: "#36b7ff", phaseTwoTacticDraw: 0 },
       gqx: { name: "GQX", short: "GQX", color: "#bdf7ff", phaseTwoTacticDraw: 0 },
       witch: { name: "The Witch from Mercury", short: "WITCH", color: "#82dfcf", phaseTwoTacticDraw: 3 },
-      unicorn: { name: "Unicorn Gundam", short: "UNICORN", color: "#e8bd75", phaseTwoTacticDraw: 3 }
+      unicorn: { name: "Unicorn Gundam", short: "UNICORN", color: "#e8bd75", phaseTwoTacticDraw: 3 },
+      pa01: { name: "Earth Federation [PA-01]", short: "PA-01", color: "#7fb2ff", phaseTwoTacticDraw: 3 }
     },
-    factionOrder: ["fed", "zeon", "white-devil", "rival", "secret", "gqx", "witch", "unicorn"],
+    factionOrder: ["fed", "zeon", "white-devil", "rival", "secret", "gqx", "witch", "unicorn", "pa01"],
     // Each ST-01 side samples independently from this pool, then shuffles with its three base cards.
     st01CommonPool: ["armor-shatter","field-engineers","heros-might","thrust-boosters","breaking-blow","quick-block","armor-upgrade","ghost-step","renewed-power","limiter-release","neutralize","strikethrough"],
     st01CommonDraw: 6,
@@ -952,6 +1001,7 @@
       secret: ["berserk","god-drill","jet-scrander"],
       gqx: ["gundam-go","kira-kira","another-timeline"],
       witch: ["bit-assault", "cold-silence", "isvara-assault", "dismantle", "drone-assault", "interference-pattern", "bit-shield", "linked-strike", "interception"],
+      pa01: ["protective-shot", "all-in", "bulwark-siege", "formative-strength", "saylas-encouragement", "breaker-sweep", "systematic-elimination", "counter-attack", "interference"],
       unicorn: ["psycho-frame-overload", "critical-rescue", "swift-appropriation", "full-system-burn", "on-site-integration", "salvage-systems", "special-ops", "target-reacquisition", "grunts-guard"]
     },
     rules: {

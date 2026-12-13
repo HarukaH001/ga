@@ -367,17 +367,7 @@
   }
 
   function twinBusterPattern(unit, rotation, engine, weapon=null) {
-    const source={x:unit.q,z:unit.r-(unit.q-(unit.q&1))/2};source.y=-source.x-source.z;
-    const full=[
-      {x:0,y:1,z:-1},{x:0,y:2,z:-2},{x:0,y:3,z:-3},
-      {x:1,y:0,z:-1},{x:1,y:1,z:-2},{x:1,y:2,z:-3},
-      {x:2,y:0,z:-2},{x:2,y:1,z:-3},{x:3,y:0,z:-3}
-    ];
-    const base=["warEdge","breastFire"].includes(weapon?.aoe)
-      ?[full[0],full[1],full[3],full[4],full[6]]
-        :full;
-    const rotate=offset=>{let value={...offset};for(let i=0;i<rotation;i++)value={x:-value.z,y:-value.x,z:-value.y};return value;};
-    return base.map(offset=>{const value=rotate(offset);const x=source.x+value.x,z=source.z+value.z;return {q:x,r:z+(x-(x&1))/2};}).filter(hex=>engine.inBounds(hex.q,hex.r));
+    return engine.aoeRawPattern(unit,rotation,weapon).filter(hex=>engine.inBounds(hex.q,hex.r));
   }
 
   function attacksFrom(state, unit, data, engine) {
@@ -604,6 +594,9 @@
       "dismantle": enemyUnits.some(t=>sumUpgrades(t)>0&&rwsAllies.some(r=>engine.distance(r,t)===1))?50+Math.max(...enemyUnits.filter(t=>rwsAllies.some(r=>engine.distance(r,t)===1)).map(sumUpgrades))*8:-Infinity,
       "drone-assault": rwsAllies.some(r=>engine.allEnemies(state,r).some(t=>engine.distance(r,t)===1))?38+rwsAllies.filter(r=>engine.allEnemies(state,r).some(t=>engine.distance(r,t)===1)).length*12:-Infinity,
       "interference-pattern": visibleEnemyUnits.some(t=>!t.statuses?.disarm)?35+visibleEnemyUnits.filter(t=>!t.statuses?.disarm).length*11:-Infinity,
+      "all-in": unit.weapons.some(w=>w.id==="pa-240mm") && attacks.length ? 70 : -Infinity,
+      "bulwark-siege": (unit.originalId||unit.id)==="pa-guntank" && state.units.some(enemy=>enemy.team!==unit.team&&enemy.zone==="board"&&engine.distance(unit,enemy)<=4) ? 50 : -Infinity,
+      "breaker-sweep": visibleEnemyUnits.some(t=>sumUpgrades(t)>0&&engine.distance(unit,t)<=2) ? 40 + Math.max(...visibleEnemyUnits.filter(t=>engine.distance(unit,t)<=2).map(sumUpgrades)) * 10 : -Infinity,
       "built-to-last": damaged > 0 ? Math.min(damaged, sumUpgrades(unit)) * 18 : -Infinity,
       "entrenched-position": (unit?.originalId||unit?.id) === "guntank" ? (adjacentObjective ? 105 : 24) : -Infinity,
       "forward-artillery": (unit?.originalId||unit?.id) === "guncannon" ? 25 + (state.rescuedGarrisons?.[unit.team] || 0) * 14 : -Infinity,
@@ -779,7 +772,7 @@
       if (effectiveDamage === 0) return false;
       return effectiveDamage >= 2 || effectiveDamage >= hp;
     }
-    if (card.id === "return-fire") return context.canAttack !== false;
+    if (card.id === "return-fire" || card.id === "counter-attack") return context.canAttack !== false;
     if (card.id === "shattered-formation") return context.attackerAlive !== false;
     if(card.id==="sacrificial-overload"){
       const selfDefeated=(context.attackerHp||0)<=2;
@@ -803,6 +796,8 @@
     }
     if(card.id==="neutralize")return context.attackerAlive!==false&&(context.neutralizeValue===undefined||context.neutralizeValue>=18);
     if(card.id==="iron-blooded-tenacity")return true;
+    if(["formative-strength","systematic-elimination","saylas-encouragement","protective-shot"].includes(card.id))return true;
+    if(card.id==="interference")return (context.interferenceDice||0)>=4;
     if (["iron-grip", "shield-recovery", "logistics-relay", "exploited-chaos"].includes(card.id)) return true;
     return false;
   }

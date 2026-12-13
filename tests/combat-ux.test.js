@@ -15,7 +15,7 @@ function fixture(){
   isAiTeam:()=>false,modeUnit:()=>c.mode?.unitId?state.units.find(u=>u.id===c.mode.unitId):a,activeUnit:()=>a,renderAll(){},renderCommandStatus(){},positionCommandMenu(){},addLog(){},focusCameraOnUnit(){},attackResolutionBusy:()=>false,assetPath:x=>x,uniCanPlanBlitz:()=>false,commandEnergyLabel:()=>'',canUseCommandAbilityFromMenu:()=>true,attackPrepCommandExpired:()=>false,hasOwnGarrisonInRange:()=>false,dashBonus:()=>0,isUsed:()=>false,
   twinBusterDirectionAnchor:(a,i)=>({q:2+i,r:2}),twinBusterTargets:()=>[d],twinBusterPreview:()=>({visible:[d],blocked:[]}),resolveTwinBusterAttack:()=>assert.fail('preview must not fire')};
  vm.createContext(c);c.load=(...names)=>{for(const name of names){const a=source.indexOf('  function '+name+'('),b=source.indexOf('\n  function ',a+1);assert(a>=0,name);vm.runInContext(source.slice(a,b),c);}};
- c.load('unitMapEffects','responseStatusHtml','canUndoAdvance','cancelMovementDraft','renderActions','beginTwinBusterAttack','previewTwinBusterDirection');return {c,state,a,d,menu};
+ c.load('onBase','unitMapEffects','responseStatusHtml','canUndoAdvance','cancelMovementDraft','renderActions','beginTwinBusterAttack','previewTwinBusterDirection');return {c,state,a,d,menu};
 }
 test('Twin Buster direction selection exposes Back before direction buttons and returns to weapons',()=>{
  const {c,a,menu,state}=fixture();const w=a.weapons.find(w=>/Twin Buster/i.test(w.name));assert(c.beginTwinBusterAttack(a,w));assert.equal(c.mode.returnMenu,'weapons');c.renderActions();assert(menu.innerHTML.indexOf('id="cancel-mode"')<menu.innerHTML.indexOf('data-aoe-rotation'));assert.match(menu.innerHTML,/command-nav/);assert.equal(state.activation.actionUsed,false);
