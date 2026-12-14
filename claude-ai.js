@@ -168,13 +168,15 @@
     const mine = await chooser({
       title: "Challenger Cup · your 4/12 pool",
       intro: "<p>Scenario first, then your registered pool: 4 units and 12 Tactics (real printed cards only). Both pools are open information. Each player then secretly picks 3/9 from their own pool.</p>",
-      extraHtml: `<label>Scenario <select name="map">${maps.map(([v, l]) => `<option value="${v}" ${saved.map === v ? "selected" : ""}>${l}</option>`).join("")}</select></label>`,
+      extraHtml: `<label>Scenario <select name="map">${maps.map(([v, l]) => `<option value="${v}" ${saved.map === v ? "selected" : ""}>${l}</option>`).join("")}</select></label>
+        <label class="cc-enforce"><input type="checkbox" name="enforce" ${saved.enforce === false ? "" : "checked"}> Enforce chess clock 0:00 (no new activations, OPRG 6.9)</label>`,
       units: legalUnits(), cards: legalTactics(), nu: 4, nd: 12, picked: { units: saved.units || [], deck: saved.deck || [] },
       check: o => poolIssue(o),
     });
     if (!mine) return;
     const map = mine.extra.map, mapName = maps.find(m => m[0] === map)[1], pool = { units: mine.units, deck: mine.deck };
-    localStorage.setItem(CC_KEY, JSON.stringify({ map, ...pool }));
+    const enforce = mine.extra.enforce === "on";
+    localStorage.setItem(CC_KEY, JSON.stringify({ map, enforce, ...pool }));
     ccNotice("<h2>Claude is building its 4/12 pool…</h2>");
     document.body.classList.add("claude-thinking");
     const claudePool = await askValid("pool", { step: "pool", scenario: mapName, rules: "Challenger Cup pool: exactly 4 units (no duplicates unless Mass Produced) and exactly 12 different Tactics cards, each usable by a unit in the pool. Before each game you secretly pick 3 units + 9 cards from it. Real printed cards only.", catalog: catalog() }, "pool", poolIssue);
@@ -199,7 +201,7 @@
     ccNotice(`<h2>Reveal</h2><p><b>You:</b> ${ccEsc(poolText(pick))}</p><p><b>Claude:</b> ${ccEsc(poolText(claudePick))}</p><form method="dialog"><button class="primary-btn">START · ${mapName}</button></form>`);
     await new Promise(r => ccDialog.addEventListener("close", r, { once: true }));
     ccStarting = true;
-    B().setClaudeMatch(true); B().setCcClock(true);
+    B().setClaudeMatch(true); B().setCcClock(true, enforce);
     $("#title-one-player")?.click();
     B().chooseFaction("custom-cc-human");
     B().chooseFaction("custom-claude");
@@ -330,6 +332,7 @@
     .cc-dialog h2{margin:0 0 6px;font-size:1.1rem}.cc-dialog h3{margin:10px 0 4px;font-size:.9rem;color:#d9b76a}.cc-dialog p{font-size:.85rem;margin:4px 0}
     .cc-list{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:2px 10px;max-height:32dvh;overflow-y:auto;border:1px solid #23435c;padding:6px;font-size:.85rem}
     .cc-list small{color:#8fa9bf}.cc-msg{color:#ff8a8a;min-height:1.2em}.cc-dialog menu{display:flex;gap:8px;justify-content:flex-end;padding:0;margin:8px 0 0}
+    .cc-enforce{display:block;margin-top:6px;font-size:.85rem}
     .cc-dialog select{background:#0d1a26;color:#e6f2ff;border:1px solid #3aa0d8;padding:4px}
     .claude-token-dialog menu{display:flex;gap:8px;justify-content:flex-end;padding:0}`;
   document.head.appendChild(style);
