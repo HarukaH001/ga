@@ -457,7 +457,7 @@
     const side=targets.find(t=>t?.team&&t.team!==attacker.team)?.team;
     if(!side||!responseCardReady(side,"interference")){done();return;}
     const card=getTactic("interference",side);
-    openResponse([card],()=>{useResponse(card);closeModal();weapon.tacticAccuracyBonus=(weapon.tacticAccuracyBonus||0)-2;addLog(`Interference: ${attacker.name} Accuracy -2 ในการโจมตีนี้`);renderAll();done();},done,{interferenceDice:Number(weapon.strength)||0});
+    openResponse([card],()=>{useResponse(card);closeModal();weapon.tacticAccuracyBonus=(weapon.tacticAccuracyBonus||0)-2;addLog(`Interference: ${attacker.name} Accuracy -2 ในการโจมตีนี้`);renderAll();done();},done,{attacker,defenders:targets,weapon,interferenceDice:Number(weapon.strength)||0});
   }
   // After Combat Damage effects of the attacker (240mm Critical, Stunning Shot, Crowd Control), then Sayla's Encouragement.
   function paAfterCombat(attacker,targets,weapon,result,damagedEnemies,done){
@@ -5271,7 +5271,8 @@
       if(claudeActive(tacticOwner(aiCards[0]))){
         const who=x=>x?.weapons?`${x.name} (HP ${x.hp}/${x.maxHp}, VP ${x.vp}, team ${x.team})`:x?.entityType==="rws"?`RWS ${x.name}`:x?"Garrison":null;
         const numbers=Object.fromEntries(Object.entries(context).filter(([,v])=>typeof v==="number"||typeof v==="boolean"));
-        claudeAsk("response",{step:"response",attacker:who(decisionContext.attacker||pendingAttack?.attacker),defenders:(decisionContext.defenders||[pendingAttack?.defender]).filter(Boolean).map(who),numbers,
+        const w=decisionContext.weapon;
+        claudeAsk("response",{step:"response",attacker:who(decisionContext.attacker||pendingAttack?.attacker||activeUnit()),defenders:(decisionContext.defenders||[pendingAttack?.defender]).filter(Boolean).map(who),weapon:w?`${w.name} (Strength ${w.strength}${w.aoe?", AoE":""})`:undefined,numbers,
           cards:aiCards.map(c=>`${c.id}: ${c.name} [${c.timing}${c.trigger?" "+c.trigger:""}] - ${c.textEn||c.text}`)},answer=>{
           const card=aiCards.find(c=>c.id===answer?.use);
           if(card)showAiTacticCard(card,()=>onPlay(card));else onSkip();
