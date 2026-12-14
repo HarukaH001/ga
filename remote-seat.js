@@ -232,12 +232,23 @@
   statusPill.className = "remote-seat-status";
   statusPill.setAttribute("aria-live", "polite");
   document.body.appendChild(statusPill);
+  // Token use of this game, from the server (it counts every claude -p call).
+  const usageBadge = document.createElement("div");
+  usageBadge.className = "remote-seat-usage";
+  usageBadge.hidden = true;
+  document.body.appendChild(usageBadge);
+  setInterval(async () => {
+    const g = team && !document.body.classList.contains("title-active") ? (await status())?.game : null;
+    usageBadge.hidden = !g?.calls;
+    if (g?.calls) usageBadge.textContent = `${g.model || "Claude"}: ${g.calls} calls · ${(g.total / 1e6).toFixed(2)}M tokens (in ${((g.input + g.cacheWrite) / 1e6).toFixed(2)}M, cached ${(g.cacheRead / 1e6).toFixed(2)}M, out ${(g.output / 1e3).toFixed(1)}k)`;
+  }, 5000);
   const style = document.createElement("style");
   style.textContent = `body.remote-seat-turn #tactic-hand{filter:blur(14px);pointer-events:none}
     .claude-title-buttons{position:absolute;left:50%;bottom:4%;transform:translateX(-50%);display:flex;gap:10px;z-index:5}
     body:not(.title-active) .claude-title-buttons,#title-screen:has(.show) .claude-title-buttons{display:none}
     .remote-seat-status{position:fixed;top:12px;left:50%;transform:translateX(-50%);z-index:9999;padding:6px 14px;border-radius:14px;background:#d9b76a;color:#111;font:600 13px system-ui;display:none}
     body.remote-seat-turn .remote-seat-status{display:block}
+    .remote-seat-usage{position:fixed;right:10px;bottom:8px;z-index:9999;padding:3px 10px;border-radius:10px;background:rgba(0,0,0,.65);color:#d9b76a;font:12px system-ui}
     .claude-token-dialog{max-width:440px;background:#0d1a26;color:#e6f2ff;border:1px solid #3aa0d8;border-radius:8px}
     .claude-token-dialog input{width:100%;box-sizing:border-box;padding:8px;margin:6px 0}
     .claude-token-dialog menu{display:flex;gap:8px;justify-content:flex-end;padding:0}`;

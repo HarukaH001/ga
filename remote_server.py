@@ -24,7 +24,8 @@ TOKEN_FILE = os.path.expanduser(os.environ.get("GA_TOKEN_FILE", "~/.config/ga-pl
 lock = threading.Condition()
 latest = {"seq": 0, "yourTurn": False}
 action = {}
-player = {"last": "", "error": ""}
+player = {"last": "", "error": "", "game": {}}
+USAGE_LOG = os.path.expanduser("~/.config/ga-claude-usage.log")
 
 PRIMER = """You are playing Gundam Assemble (hex-grid miniatures skirmish) live against a human, controlling one side through the game's UI.
 Core rules: most VP after 2 Phases wins (tie: last player to act). Each Phase has a 10-space Timeline; units activate in Timeline order and every action moves the unit's token forward by its TL cost. An activation: optional free Advance (move up to 3 + Speed upgrades), then exactly one Primary Action: Attack (weapon TL), Dash (2 TL, 2 hexes), Energize (2 TL, +1 Energy) or Rescue (2 TL, adjacent own Garrison, +2 VP). Max one Tactics card per activation; each Command ability once.
@@ -52,9 +53,32 @@ def token():
 def run_claude(prompt, tok, system="You are a helpful assistant.", timeout=240):
     env = dict(os.environ, CLAUDE_CODE_OAUTH_TOKEN=tok)
     # A bare system prompt, no tools, MCP servers or skills: about 7k tokens a call instead of 25k.
-    cmd = [CLAUDE, "-p", "--tools", "", "--system-prompt", system, "--strict-mcp-config", "--disable-slash-commands"] + (["--model", MODEL] if MODEL else [])
+    cmd = [CLAUDE, "-p", "--tools", "", "--system-prompt", system, "--strict-mcp-config", "--disable-slash-commands", "--output-format", "json"] + (["--model", MODEL] if MODEL else [])
     out = subprocess.run(cmd, input=prompt, capture_output=True, text=True, timeout=timeout, env=env, cwd=os.path.expanduser("~"))
-    return out.stdout, out.stderr
+    try:
+        res = json.loads(out.stdout)
+    except ValueError:
+        return out.stdout, out.stderr
+    count_usage(res.get("usage") or {})
+    if res.get("modelUsage"):
+        player["game"]["model"] = ", ".join(res["modelUsage"])
+    return str(res.get("result") or ""), out.stderr
+
+
+def count_usage(u):
+    g = player["game"]
+    g["calls"] = g.get("calls", 0) + 1
+    for k, key in (("input", "input_tokens"), ("cacheWrite", "cache_creation_input_tokens"), ("cacheRead", "cache_read_input_tokens"), ("output", "output_tokens")):
+        g[k] = g.get(k, 0) + int(u.get(key) or 0)
+    g["total"] = g.get("input", 0) + g.get("cacheWrite", 0) + g.get("cacheRead", 0) + g.get("output", 0)
+
+
+def new_game():
+    """A squad request starts a game: log the last game's totals and reset."""
+    if player["game"].get("calls"):
+        with open(USAGE_LOG, "a") as f:
+            f.write(json.dumps({"ended": time.strftime("%Y-%m-%d %H:%M"), **player["game"]}) + "\n")
+    player["game"] = {"started": time.strftime("%Y-%m-%d %H:%M")}
 
 
 def first_json(text):
@@ -81,6 +105,8 @@ def player_loop():
         opts = st.get("options") or []
         if st.get("kind") != "squad" and len(opts) == 1:  # nothing to decide (Continue, Close...)
             set_action({"seq": seq, "choice": 0}); continue
+        if st.get("kind") == "squad" and not st.get("state", {}).get("lastSquadError"):
+            new_game()
         head = SQUAD if st.get("kind") == "squad" else PRIMER
         prompt = (f"Your notes from the last decision: {note or '(none)'}\n\n"
                   f"Current game state (JSON):\n{json.dumps(st.get('state'), ensure_ascii=False)}\n\nOptions:\n" + "\n".join(opts))
