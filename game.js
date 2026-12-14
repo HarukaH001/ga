@@ -5681,6 +5681,8 @@
   }
 
   function renderSoundButton() {
+    const titleButton=$("#title-sound-btn");
+    if(titleButton){titleButton.textContent=soundMuted?"🔇":"🔊";titleButton.setAttribute("aria-pressed",String(soundMuted));}
     const button=$("#sound-btn");if(!button)return;
     const off=soundMuted||BGM.getSelection()==="off";
     button.textContent=off?"🔇":"🔊";
@@ -5742,6 +5744,13 @@
 
   $("#restart-btn").addEventListener("click",()=>{window.GA_CUSTOM_UI.confirm(window.GA_I18N.t("เริ่มเกมใหม่และล้างสถานะปัจจุบัน?"),resetGame);});
   $("#sound-btn")?.addEventListener("click",showSoundMenu);
+  // Title screen: plain mute toggle. Battle music picks up soundMuted when a match starts.
+  $("#title-sound-btn")?.addEventListener("click",()=>{
+    soundMuted=!soundMuted;
+    SFX.setMuted(soundMuted);TitleBGM.setMuted(soundMuted);
+    if(soundMuted)BGM.setMuted(true);else TitleBGM.start();
+    renderSoundButton();
+  });
   $("#los-btn")?.addEventListener("click",toggleLosInspection);
   renderSoundButton();
   $("#log-toggle").addEventListener("click",()=>{
