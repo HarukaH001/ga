@@ -5668,7 +5668,7 @@
   }
   function claudeAttackText(a,i) {
     const t=a.target,name=t.weapons?t.name:t.entityType==="rws"?`RWS ${t.name}`:"Garrison";
-    return `A${i}: ${a.tactic?`[Tactic ${a.tactic.name}] `:""}${a.weapon.name} (TL${a.weapon.timeline}, S${a.weapon.strength}) -> ${name} at ${t.q},${t.r}${a.aoeTargets?.length>1?` (AoE hits ${a.aoeTargets.length})`:""} · expected damage ${(+a.expectedDamage||0).toFixed(1)} · kill chance ${Math.round((a.killChance||0)*100)}%`;
+    return `A${i}: ${a.tactic?`[Tactic ${a.tactic.name}] `:""}${a.weapon.name} (TL${a.weapon.timeline}, S${a.weapon.strength}) -> ${name} at ${t.q},${t.r} (HP ${t.hp}, worth ${t.vp??(t.weapons||t.entityType==="rws"?0:2)} VP)${a.aoeTargets?.length>1?` (AoE hits ${a.aoeTargets.length})`:""} · expected damage ${(+a.expectedDamage||0).toFixed(1)} · kill chance ${Math.round((a.killChance||0)*100)}%`;
   }
   function claudeAttacks(unit) { return [...A.attacksFrom(state,unit,D,E),...(A.tacticAttacksFrom?.(state,unit,D,E)||[])]; }
   function claudeMoveOptions(unit) {

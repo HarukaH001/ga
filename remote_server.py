@@ -34,6 +34,7 @@ TOKEN_FILE = os.path.expanduser(os.environ.get("GA_TOKEN_FILE", "~/.config/ga-pl
 lock = threading.Lock()  # one Claude call at a time
 player = {"last": "", "error": "", "game": {}, "note": ""}
 USAGE_LOG = os.path.expanduser("~/.config/ga-claude-usage.log")
+DECISION_LOG = os.path.expanduser("~/.config/ga-claude-decisions.log")
 
 RULES = """You play Gundam Assemble (hex-grid miniatures skirmish) live against a human. The game engine runs the rules; you only make the decisions it asks for.
 Rules: most VP after 2 Phases wins (tie: last player to act). Each Phase has a 10-space Timeline; units activate in Timeline order and actions move the unit's token forward by their TL cost. An activation: optional free Advance, then one Primary Action (Attack, Dash, Energize, Rescue). Max one Tactics card per activation; each Command ability once.
@@ -48,6 +49,7 @@ Step now: ADVANCE for your active unit (before its Primary Action). Choose a hex
 Reply with ONLY JSON: {"move": [q, r] or null, "note": "<one short line: your plan for this activation>"}""",
     "action": RULES + """
 Step now: PRIMARY ACTION for your active unit. Optionally play one tactic from tacticsUsableNow and/or one command from commandsUsableNow first (only if it helps this turn more than saving it). primary is one of: an attack id like "A2", "dash q,r" (a hex from dashHexes), "rescue" (if canRescue), "energize".
+Timeline is the main resource: compare VP gained per TL spent. A big TL attack on a cheap target (e.g. TL4 for a 2 VP RWS) is usually worse than a cheap attack, moving into position for next activation, or Energize, unless it denies points or nothing better exists.
 Reply with ONLY JSON: {"tactic": "<id>" or null, "command": 1 or 2 or null, "primary": "<choice>", "note": "<one short line>"}""",
     "response": RULES + """
 Step now: a RESPONSE window. You may play one of the listed cards or pass. A card costs you that card for the rest of the game and reveals it. Play it only if it changes the outcome: e.g. it saves your unit from being defeated, denies real VP, or wins the fight. Do NOT play damage reduction when the unit is defeated anyway (effective damage still >= its HP after the card), or when it only saves a trivial amount; keep the card for later.
@@ -136,6 +138,8 @@ def ask(kind, payload, state):
             return {"error": player["error"]}
         player["last"] = f"{kind}: {json.dumps(ans, ensure_ascii=False)}"[:400]
         print(time.strftime("%H:%M:%S"), player["last"], flush=True)
+        with open(DECISION_LOG, "a") as f:
+            f.write(time.strftime("%Y-%m-%d %H:%M:%S ") + player["last"] + "\n")
         return ans
 
 
