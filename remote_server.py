@@ -62,6 +62,12 @@ Reply with ONLY JSON: {"use": "<card id>" or null, "note": "<one short line>"}""
 You get: the current playbook, the result, the full game log of both sides, and the AI's own decisions with its reasons.
 The human opponent is an expert (a certified judge). Their play is the main lesson: learn their squad choices, openings, positioning, Timeline use, Objective timing, Tactics timing and what beat the AI. Also record the AI's own mistakes and what worked.
 Write the updated playbook in Markdown, at most 6000 characters, with sections: Meta and squads, Unit and card notes, Principles, Mistakes to avoid, Opponent tendencies. Keep lessons that still hold, merge duplicates, drop weak ones; prefer concrete, reusable rules ("Barbatos: ...") over game narration. Reply with ONLY the playbook.""",
+    "pool": """You are entering a Gundam Assemble Challenger Cup match against an expert human. Register your 4/12 pool: 4 units and 12 Tactics cards from the catalog. Before the game you will secretly pick 3 units + 9 cards from this pool, after seeing the opponent's pool, so the pool should give strong, flexible 3/9 options for the given scenario (cover the roles, keep answers to likely opponents). Follow your playbook's meta notes.
+If lastError is shown, fix that problem.
+Reply with ONLY JSON: {"pool": {"name": "<team name, max 30 chars>", "units": ["<4 unit ids>"], "deck": ["<12 tactic ids>"]}, "note": "<one short line: your plan>"}""",
+    "pick": """Challenger Cup secret pick for Gundam Assemble. From YOUR pool choose 3 units and 9 Tactics cards. Every card must be usable by the 3 units you pick: a signature card needs its exact unit, a trait card needs a picked unit with that trait. You know the scenario and the opponent's whole 4/12 pool (open information), but not their pick: choose the 3/9 that does best against the likely 3/9s they can make on this map.
+If lastError is shown, fix that problem.
+Reply with ONLY JSON: {"squad": {"units": ["<3 unit ids>"], "deck": ["<9 tactic ids>"]}, "note": "<one short line: your game plan>"}""",
     "squad": """You are about to play Gundam Assemble (hex-grid miniatures skirmish) against a human. Build your squad now.
 Pick the strongest legal squad from the catalog, considering the opponent's units if they are known: synergy between units, damage output, durability vs VP given away, Timeline costs, and Tactics that combo with your units.
 Reply with ONLY a JSON object: {"squad": {"name": "<team name, max 30 chars>", "units": ["<3 unit ids>"], "deck": ["<9 tactic ids>"]}, "note": "<one short line: your game plan>"}
@@ -160,7 +166,7 @@ def ask(kind, payload, state):
     if not tok:
         return {"error": "no Claude token saved"}
     with lock:
-        if kind == "squad" and not (payload or {}).get("lastSquadError"):
+        if (kind == "squad" and not (payload or {}).get("lastSquadError")) or (kind == "pool" and not (payload or {}).get("lastError")):
             new_game()
             player["note"] = ""
             player["decisions"] = []

@@ -23,7 +23,7 @@
   let aiTeam = null;
   // VS CLAUDE: Claude plays the AI side. It decides each activation through GA_CLAUDE
   // (claude-ai.js); the built-in AI still carries out the clicks and fills any gap.
-  let claudeMatch = false, claudePlan = null, claudeWaiting = false, claudeAttackList = [];
+  let claudeMatch = false, claudePlan = null, claudeWaiting = false, claudeAttackList = [], ccClock = false;
   let matchFactions = { fed:"fed", zeon:"zeon" };
   let selectedScenarioId = D.map?.id || "sleeping-leviathan";
   let aiThinkingTimer = null;
@@ -1990,7 +1990,7 @@
 
   function returnToTitle() {
     gameEpoch+=1;
-    claudeMatch=false;claudePlan=null;claudeWaiting=false;document.body.classList.remove("claude-thinking");
+    claudeMatch=false;ccClock=false;claudePlan=null;claudeWaiting=false;document.body.classList.remove("claude-thinking");
     if(aiThinkingTimer){clearTimeout(aiThinkingTimer);aiThinkingTimer=null;}
     aiBusy=false;
     aiPerforming=false;
@@ -5863,7 +5863,13 @@
     state.clock??={fed:0,zeon:0};
     const team=activeUnit()?.team;
     if(team&&dt<5000)state.clock[team]+=dt; // a sleeping tab or phone does not count
-    for(const t of ["fed","zeon"]){const el=$(`#${t}-clock`);if(el){el.textContent=clockText(state.clock[t]);el.classList.toggle("running",t===team);}}
+    // Challenger Cup: 30:00 chess clock each (OPRG 6.9); at 0:00 that player may start no new activation.
+    const limit=ccClock?30*60000:0;
+    for(const t of ["fed","zeon"]){
+      const out=limit&&state.clock[t]>=limit;
+      if(out&&!state.clockOut?.[t]){(state.clockOut||={})[t]=true;addLog(`⏱ ${teamName(t)} หมดเวลา 0:00 — ห้ามเริ่ม Activation ใหม่ (OPRG 6.9)`);renderAll();}
+      const el=$(`#${t}-clock`);if(el){el.textContent=limit?clockText(Math.max(0,limit-state.clock[t])):clockText(state.clock[t]);el.classList.toggle("running",t===team);el.classList.toggle("out",!!out);}
+    }
   },1000);
   $("#sound-btn")?.addEventListener("click",showSoundMenu);
   // Title screen: plain mute toggle. Battle music picks up soundMuted when a match starts.
@@ -5954,6 +5960,6 @@
     menuOpen=false;menuView="main";renderAll();
   });
   // Read-only hooks for remote-seat.js (a remote player on a LAN server).
-  globalThis.GA_BRIDGE={state:()=>state,activeUnit,featureAt,getTactic,teamName,setClaudeMatch:on=>{claudeMatch=!!on;},claudeMatch:()=>claudeMatch,aiTeam:()=>aiTeam};
+  globalThis.GA_BRIDGE={state:()=>state,activeUnit,featureAt,getTactic,teamName,setClaudeMatch:on=>{claudeMatch=!!on;},setCcClock:on=>{ccClock=!!on;},claudeMatch:()=>claudeMatch,aiTeam:()=>aiTeam};
   initTitle();
 })();

@@ -152,6 +152,7 @@ body.modal-open { overflow: hidden; overscroll-behavior: none; }
 .score.fed .side-clock { left: 6px; }
 .score.zeon .side-clock { right: 6px; }
 .side-clock.running { color: var(--gold); font-weight: 800; }
+.side-clock.out { color: #ff405a; font-weight: 800; }
 .score span { font-size: .78rem; font-weight: 900; letter-spacing: .08em; }
 .score small { color: var(--muted); font-size: .65rem; }
 .score.fed { border-left: 3px solid #36b7ff; background: linear-gradient(90deg, rgba(54,183,255,.16), transparent); }

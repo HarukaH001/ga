@@ -81,19 +81,132 @@
     };
   }
 
-  function playSquad(squad) {
+  // Registers a 3/9 squad as a playable team id. Returns "" or what is wrong with it.
+  function registerSquad(id, squad, fallbackName) {
     const c = C(), D = globalThis.GA_DATA;
-    const t = { name: String(squad?.name || "Claude").replace(/[<>&"'`]/g, "").slice(0, 30) || "Claude", units: squad?.units, deck: squad?.deck, icon: "" };
-    const demo = [...(t.units || []).map(id => c.U.get(id)), ...(t.deck || []).map(id => c.T.get(id))].some(x => x && c.isDemo(x));
+    const t = { name: String(squad?.name || fallbackName).replace(/[<>&"'`]/g, "").slice(0, 30) || fallbackName, units: squad?.units, deck: squad?.deck, icon: "" };
+    const demo = [...(t.units || []).map(x => c.U.get(x)), ...(t.deck || []).map(x => c.T.get(x))].some(x => x && c.isDemo(x));
     const issue = c.validate(t) || (demo ? "Use real printed cards only (no Classic DEMO cards)." : "");
-    if (issue) { squadError = issue; return false; }
-    squadError = "";
-    D.customTeams = { ...(D.customTeams || {}), "custom-claude": c.clean(t) };
-    D.teams["custom-claude"] = { name: t.name, short: t.name, color: "#d9b76a", icon: D.units.find(u => u.id === t.units[0])?.icon || c.DEFAULT_ICON, phaseTwoTacticDraw: 3 };
-    D.tacticDecks["custom-claude"] = [...t.deck];
+    if (issue) return issue;
+    D.customTeams = { ...(D.customTeams || {}), [id]: c.clean(t) };
+    D.teams[id] = { name: t.name, short: t.name, color: "#d9b76a", icon: D.units.find(u => u.id === t.units[0])?.icon || c.DEFAULT_ICON, phaseTwoTacticDraw: 3 };
+    D.tacticDecks[id] = [...t.deck];
+    return "";
+  }
+  function playSquad(squad) {
+    squadError = registerSquad("custom-claude", squad, "Claude");
+    if (squadError) return false;
     B().chooseFaction("custom-claude");
     return true;
   }
+
+  // --- Challenger Cup (OPRG 6.7.4 / 6.9, Thai event format: one 4/12 pool for every round) ---
+  const CC_KEY = "ga-cc-pool-v1";
+  const legalUnits = () => C().units.filter(u => !C().isDemo(u));
+  const legalTactics = () => C().tactics.filter(t => !C().isDemo(t));
+  function poolIssue(p) {
+    const c = C(), units = p?.units, deck = p?.deck;
+    if (!Array.isArray(units) || units.length !== 4 || units.some(id => !c.U.has(id) || c.isDemo(c.U.get(id)))) return "Pick exactly 4 legal units.";
+    if (units.some((id, i) => units.indexOf(id) !== i && !c.traits(id).includes("Mass Produced"))) return "Duplicate units need Mass Produced.";
+    if (!Array.isArray(deck) || deck.length !== 12 || new Set(deck).size !== 12 || deck.some(id => !c.T.has(id) || c.isDemo(c.T.get(id)))) return "Pick exactly 12 different legal Tactics cards.";
+    if (deck.some(id => !c.eligible(c.T.get(id), units))) return "Every Tactics card must be usable by a unit in the pool.";
+    return "";
+  }
+  function pickIssue(pool, s) {
+    if (!Array.isArray(s?.units) || !Array.isArray(s?.deck)) return "Pick 3 units and 9 cards.";
+    const left = [...pool.units];
+    for (const id of s.units) { const i = left.indexOf(id); if (i < 0) return "Units must come from the pool."; left.splice(i, 1); }
+    if (s.deck.some(id => !pool.deck.includes(id))) return "Cards must come from the pool.";
+    const bad = s.deck.filter(id => !C().eligible(C().T.get(id), s.units));
+    if (bad.length) return `These cards need a unit you did not pick: ${bad.map(id => `${id} (needs ${C().requirement(C().T.get(id)).label})`).join(", ")}.`;
+    return C().validate({ name: "x", units: s.units, deck: s.deck });
+  }
+  const nameOf = id => C().U.get(id)?.name || C().T.get(id)?.name || id;
+  const poolText = p => `${p.units.map(nameOf).join(", ")} | ${p.deck.map(nameOf).join(", ")}`;
+  const ccDialog = document.createElement("dialog");
+  ccDialog.className = "cc-dialog";
+  const ccEsc = s => String(s).replace(/[&<>"']/g, ch => `&#${ch.charCodeAt(0)};`);
+
+  // One screen with checkboxes: units (max nu) and cards (max nd). Resolves {units, deck, extra} or null.
+  function chooser({ title, intro, units, cards, nu, nd, picked, extraHtml, check }) {
+    return new Promise(resolve => {
+      ccDialog.innerHTML = `<form method="dialog"><h2>${title}</h2>${intro || ""}${extraHtml || ""}
+        <h3>Units <span data-n="u"></span>/${nu}</h3><div class="cc-list" data-kind="u">${units.map((u, i) => `<label><input type="checkbox" value="${u.id}" data-i="${i}" ${picked.units.includes(u.id) ? "checked" : ""}> ${ccEsc(u.name)} <small>HP ${u.hp} · VP ${u.vp} · TL ${u.tl}</small></label>`).join("")}</div>
+        <h3>Tactics <span data-n="d"></span>/${nd}</h3><div class="cc-list" data-kind="d">${cards.map(t => `<label><input type="checkbox" value="${t.id}" ${picked.deck.includes(t.id) ? "checked" : ""}> ${ccEsc(t.name)} <small>${t.timing} · ${ccEsc(C().requirement(t).label)}</small></label>`).join("")}</div>
+        <p class="cc-msg" aria-live="polite"></p><menu><button value="cancel" formnovalidate>Cancel</button><button value="ok" class="primary-btn">Confirm</button></menu></form>`;
+      const get = k => [...ccDialog.querySelectorAll(`[data-kind="${k}"] input:checked`)].map(x => x.value);
+      const count = () => { ccDialog.querySelector('[data-n="u"]').textContent = get("u").length; ccDialog.querySelector('[data-n="d"]').textContent = get("d").length; };
+      ccDialog.querySelector("form").addEventListener("change", count); count();
+      ccDialog.querySelector("form").onsubmit = e => {
+        if (e.submitter?.value !== "ok") { ccDialog.close(); resolve(null); return; }
+        e.preventDefault();
+        const out = { units: get("u"), deck: get("d"), extra: Object.fromEntries(new FormData(e.target)) };
+        const issue = check(out);
+        if (issue) { ccDialog.querySelector(".cc-msg").textContent = issue; return; }
+        ccDialog.close(); resolve(out);
+      };
+      ccDialog.oncancel = () => resolve(null);
+      if (!ccDialog.open) ccDialog.showModal();
+    });
+  }
+  function ccNotice(html) { ccDialog.innerHTML = `<div class="cc-notice">${html}</div>`; if (!ccDialog.open) ccDialog.showModal(); }
+
+  async function askValid(kind, payload, key, issueOf) {
+    for (let i = 0; i < 3; i++) {
+      const ans = await ask(kind, payload);
+      const val = ans?.[key], issue = val ? issueOf(val) : "no answer";
+      if (!issue) return val;
+      payload = { ...payload, lastError: issue };
+    }
+    return null;
+  }
+
+  async function challengerCup() {
+    let saved = {};
+    try { saved = JSON.parse(localStorage.getItem(CC_KEY) || "{}"); } catch { /* start empty */ }
+    const maps = [["sleeping-leviathan", "Sleeping Leviathan"], ["azure-fang", "Azure Fang"]];
+    const mine = await chooser({
+      title: "Challenger Cup · your 4/12 pool",
+      intro: "<p>Scenario first, then your registered pool: 4 units and 12 Tactics (real printed cards only). Both pools are open information. Each player then secretly picks 3/9 from their own pool.</p>",
+      extraHtml: `<label>Scenario <select name="map">${maps.map(([v, l]) => `<option value="${v}" ${saved.map === v ? "selected" : ""}>${l}</option>`).join("")}</select></label>`,
+      units: legalUnits(), cards: legalTactics(), nu: 4, nd: 12, picked: { units: saved.units || [], deck: saved.deck || [] },
+      check: o => poolIssue(o),
+    });
+    if (!mine) return;
+    const map = mine.extra.map, mapName = maps.find(m => m[0] === map)[1], pool = { units: mine.units, deck: mine.deck };
+    localStorage.setItem(CC_KEY, JSON.stringify({ map, ...pool }));
+    ccNotice("<h2>Claude is building its 4/12 pool…</h2>");
+    document.body.classList.add("claude-thinking");
+    const claudePool = await askValid("pool", { step: "pool", scenario: mapName, rules: "Challenger Cup pool: exactly 4 units (no duplicates unless Mass Produced) and exactly 12 different Tactics cards, each usable by a unit in the pool. Before each game you secretly pick 3 units + 9 cards from it. Real printed cards only.", catalog: catalog() }, "pool", poolIssue);
+    document.body.classList.remove("claude-thinking");
+    if (!claudePool) { ccNotice("<h2>Claude could not build a legal pool.</h2><p>Try again.</p><form method='dialog'><button class='primary-btn'>OK</button></form>"); return; }
+    // Both pick secretly at the same time: Claude sees the scenario and both pools only.
+    const claudePickP = askValid("pick", { step: "pick", scenario: mapName, yourPool: { units: claudePool.units, deck: claudePool.deck }, opponentPool: { units: pool.units.map(nameOf), deck: pool.deck.map(nameOf) } }, "squad", s => pickIssue(claudePool, s));
+    const pick = await chooser({
+      title: "Secret pick · 3 units / 9 Tactics",
+      intro: `<p><b>${mapName}</b>. Claude's pool (open): ${ccEsc(poolText(claudePool))}</p>`,
+      units: pool.units.map(id => C().U.get(id)), cards: pool.deck.map(id => C().T.get(id)), nu: 3, nd: 9, picked: { units: [], deck: [] },
+      check: o => pickIssue(pool, o),
+    });
+    if (!pick) return;
+    ccNotice("<h2>Waiting for Claude's secret pick…</h2>");
+    document.body.classList.add("claude-thinking");
+    const claudePick = await claudePickP;
+    document.body.classList.remove("claude-thinking");
+    if (!claudePick) { ccNotice("<h2>Claude could not pick a legal 3/9.</h2><form method='dialog'><button class='primary-btn'>OK</button></form>"); return; }
+    const issue = registerSquad("custom-cc-human", { name: "Your Squad", ...pick }, "Your Squad") || registerSquad("custom-claude", { name: claudePool.name || "Claude", ...claudePick }, "Claude");
+    if (issue) { ccNotice(`<h2>${ccEsc(issue)}</h2><form method='dialog'><button class='primary-btn'>OK</button></form>`); return; }
+    ccNotice(`<h2>Reveal</h2><p><b>You:</b> ${ccEsc(poolText(pick))}</p><p><b>Claude:</b> ${ccEsc(poolText(claudePick))}</p><form method="dialog"><button class="primary-btn">START · ${mapName}</button></form>`);
+    await new Promise(r => ccDialog.addEventListener("close", r, { once: true }));
+    ccStarting = true;
+    B().setClaudeMatch(true); B().setCcClock(true);
+    $("#title-one-player")?.click();
+    B().chooseFaction("custom-cc-human");
+    B().chooseFaction("custom-claude");
+    ccStarting = false;
+    $(`[data-scenario="${map}"]`)?.click();
+  }
+  let ccStarting = false;
 
   async function post(path, body) {
     try { return await (await fetch(path, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) })).json(); }
@@ -101,8 +214,9 @@
   }
 
   async function ask(kind, payload) {
-    statusPill.textContent = kind === "squad" ? "Claude is building its squad…" : "Claude is thinking…";
-    const res = await post("/api/claude/ask", { kind, payload, state: kind === "squad" ? undefined : gameState() });
+    const setup = ["squad", "pool", "pick"].includes(kind);
+    statusPill.textContent = setup ? "Claude is building its squad…" : "Claude is thinking…";
+    const res = await post("/api/claude/ask", { kind, payload, state: setup ? undefined : gameState() });
     if (res?.error) console.warn("Claude:", res.error);
     return res && !res.error ? res : null;
   }
@@ -123,7 +237,7 @@
 
   // Claude picks its squad on the second team step of a 1 Player game.
   async function squadTick() {
-    if (squadBusy || !B()?.claudeMatch() || !$("#faction-select.show.opponent-step")) return;
+    if (squadBusy || ccStarting || !B()?.claudeMatch() || !$("#faction-select.show.opponent-step")) return;
     squadBusy = true;
     document.body.classList.add("claude-thinking");
     try {
@@ -166,11 +280,15 @@
     const screen = $("#title-screen");
     const box = document.createElement("div");
     box.className = "claude-title-buttons";
-    box.innerHTML = `<button type="button" class="primary-btn" id="title-vs-claude">VS CLAUDE</button><button type="button" class="action-btn" id="title-claude-token">Claude token</button>
+    box.innerHTML = `<button type="button" class="primary-btn" id="title-vs-claude">VS CLAUDE</button><button type="button" class="primary-btn" id="title-cc">CHALLENGER CUP</button><button type="button" class="action-btn" id="title-claude-token">Claude token</button>
       <select id="title-claude-model" aria-label="Claude model"><option value="sonnet">Sonnet</option><option value="opus">Opus</option><option value="haiku">Haiku</option></select>
       <select id="title-claude-effort" aria-label="Claude effort"><option value="low">Low</option><option value="medium">Medium</option><option value="high">High</option></select>`;
     screen?.appendChild(box);
-    const start = () => { squadError = ""; B().setClaudeMatch(true); $("#title-one-player")?.click(); };
+    const start = () => { squadError = ""; B().setCcClock(false); B().setClaudeMatch(true); $("#title-one-player")?.click(); };
+    $("#title-cc").addEventListener("click", async () => {
+      const now = await status();
+      if (now?.hasToken) challengerCup(); else tokenDialog(challengerCup);
+    });
     $("#title-vs-claude").addEventListener("click", async () => {
       const now = await status();
       if (now?.hasToken) start(); else tokenDialog(start);
@@ -181,7 +299,7 @@
     const save = () => post("/api/claude/settings", { model: model.value, effort: effort.value });
     model.addEventListener("change", save); effort.addEventListener("change", save);
     // A person choosing 1 Player / 2 Player themselves ends Claude's seat.
-    ["#title-one-player", "#title-two-player"].forEach(sel => $(sel)?.addEventListener("click", e => { if (e.isTrusted) B().setClaudeMatch(false); }));
+    ["#title-one-player", "#title-two-player"].forEach(sel => $(sel)?.addEventListener("click", e => { if (e.isTrusted) { B().setClaudeMatch(false); B().setCcClock(false); } }));
   }
 
   const statusPill = document.createElement("div");
@@ -208,8 +326,14 @@
     .remote-seat-usage{position:fixed;right:10px;bottom:8px;z-index:9999;padding:3px 10px;border-radius:10px;background:rgba(0,0,0,.65);color:#d9b76a;font:12px system-ui}
     .claude-token-dialog{max-width:440px;background:#0d1a26;color:#e6f2ff;border:1px solid #3aa0d8;border-radius:8px}
     .claude-token-dialog input{width:100%;box-sizing:border-box;padding:8px;margin:6px 0}
+    .cc-dialog{width:min(640px,94vw);max-height:90dvh;background:#0d1a26;color:#e6f2ff;border:1px solid #3aa0d8;border-radius:8px;padding:14px}
+    .cc-dialog h2{margin:0 0 6px;font-size:1.1rem}.cc-dialog h3{margin:10px 0 4px;font-size:.9rem;color:#d9b76a}.cc-dialog p{font-size:.85rem;margin:4px 0}
+    .cc-list{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:2px 10px;max-height:32dvh;overflow-y:auto;border:1px solid #23435c;padding:6px;font-size:.85rem}
+    .cc-list small{color:#8fa9bf}.cc-msg{color:#ff8a8a;min-height:1.2em}.cc-dialog menu{display:flex;gap:8px;justify-content:flex-end;padding:0;margin:8px 0 0}
+    .cc-dialog select{background:#0d1a26;color:#e6f2ff;border:1px solid #3aa0d8;padding:4px}
     .claude-token-dialog menu{display:flex;gap:8px;justify-content:flex-end;padding:0}`;
   document.head.appendChild(style);
+  document.body.appendChild(ccDialog);
   initTitleButtons();
   setInterval(squadTick, 600);
 })();
