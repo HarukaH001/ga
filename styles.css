@@ -2841,6 +2841,9 @@ body.modal-open { overflow: hidden; overscroll-behavior: none; }
 .rws-status-marker { pointer-events:none; }
 .rws-status-marker rect { fill:#10212e; stroke:#79e9ff; stroke-width:.65; }
 .rws-status-marker.corax-locked rect { stroke:#ffc779; }
+.dx-mine { pointer-events:none; }
+.dx-mine circle { stroke:#ffd166; stroke-width:1.4; }
+.dx-mine text { fill:#fff; font-size:9px; font-weight:800; }
 .rws-status-marker text { fill:#fff; font-weight:800; font-size:5.6px; text-anchor:middle; dominant-baseline:central; paint-order:stroke; stroke:#101923; stroke-width:.4; }
 .rws-bit-outline { fill:none; stroke:#79e9ff; stroke-width:1.4; }
 .rws-corax-outline { fill:none; stroke:#ffc779; stroke-width:1.2; stroke-dasharray:3 2; }

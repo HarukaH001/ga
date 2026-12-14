@@ -119,7 +119,7 @@
   function blockingBitReduction(state,attacker,target){return attacker?.team!==target?.team?adjacentRws(state,target.team,target,"bit-stave").length:0;}
   function challengePairs(state,defenders,team,onlyAerial=false){
     const candidates=state.units.filter(u=>u.team===team&&u.zone==="board"&&!defenders.includes(u)&&(!onlyAerial||u.challenge));
-    return candidates.flatMap(unit=>defenders.filter(d=>d.team===team&&(d.weapons?d.zone==="board":d.entityType==="rws"?d.zone==="board":state.garrisons.includes(d))&&distance(unit,d)<=2&&hasLineOfSight(state,unit,d)&&!baseAt(unit.q,unit.r)&&(!d.weapons?!featureTokenAt(state,unit.q,unit.r):true)).map(defender=>({unit,defender})));
+    return candidates.flatMap(unit=>defenders.filter(d=>d.team===team&&(d.weapons?d.zone==="board":d.entityType==="rws"?d.zone==="board":state.garrisons.includes(d))&&distance(unit,d)<=(unit.challengeRange||2)&&hasLineOfSight(state,unit,d)&&!baseAt(unit.q,unit.r)&&(!d.weapons?!featureTokenAt(state,unit.q,unit.r):true)).map(defender=>({unit,defender})));
   }
   function swapChallenge(unit,defender){const q=unit.q,r=unit.r;unit.q=defender.q;unit.r=defender.r;defender.q=q;defender.r=r;}
 
@@ -343,6 +343,7 @@
 
   function pushDirectionOptions(state, source, target) {
     if (!state || !source || !target || !forcedMoveTargetOnBoard(state,target)) return [];
+    if (source.team!==target.team&&entrenched(state,target)) return [];
     const currentDistance=distance(source,target);
     const targetCube=oddqToCube(target.q,target.r);
     return neighbors(target.q,target.r)
@@ -359,6 +360,7 @@
 
   function pullDirectionOptions(state, source, target) {
     if (!state || !source || !target || !forcedMoveTargetOnBoard(state,target)) return [];
+    if (source.team!==target.team&&entrenched(state,target)) return [];
     const currentDistance=distance(source,target);
     const targetCube=oddqToCube(target.q,target.r);
     return neighbors(target.q,target.r)
@@ -621,6 +623,7 @@
     const criticalEffectsActive=result.criticals>0&&!result.criticalEffectsDisabled;
     if (weapon.critical === "damage1" && criticalEffectsActive) result.damage += 1;
     if (weapon.critical === "damage2" && criticalEffectsActive) result.damage += 2;
+    if (weapon.critical === "damage5" && criticalEffectsActive) result.damage += 5;
     if(criticalEffectsActive)result.damage+=upgradeCriticalDamage(attacker,weapon);
     if (weapon.critical === "criticalDamageUpTo4" && criticalEffectsActive) result.damage += Math.min(4,result.criticals);
     // Team/tactic effects that key off the rolled Critical result are not a printed
@@ -648,8 +651,11 @@
     const heroAllies=weapon.effect==="heroAlliesStrength"?state.units.filter(unit=>unit.id!==attacker.id&&unit.team===attacker.team&&unit.zone==="board"&&distance(attacker,unit)<=3&&hasLineOfSight(state,attacker,unit)).length*2:0;
     return (attacker.upgrades?.strength||0)+(attacker.tempStrength||0)+(weapon.effect==="speedStrength"?(attacker.upgrades.speed||0):0)+fightToEnd+exploitWeakness+heroSaber+heroAllies+(weapon.effect==="rwsAdjacentStrength"?adjacentRws(state,attacker.team,defender).length:0)+
       Math.max(0,Number(weapon?.tacticStrengthBonus)||0)+firingLine(state,attacker)+
-      ((attacker?.originalId||attacker?.id)==="zaku-enforcer"&&defenderIsDamaged?1:0);
+      ((attacker?.originalId||attacker?.id)==="zaku-enforcer"&&defenderIsDamaged?1:0)+
+      (weapon.effect==="strengthVsHighVp"&&(defender?.vp||0)>=9?3:0)+(entrenched(state,attacker)?2:0);
   }
+  // DX01 Guntank Entrenched: "While this unit is on or adjacent to an Objective, it gains [Strength +2] and can't be moved by enemies."
+  function entrenched(state,unit){return (unit?.originalId||unit?.id)==="dx-guntank"&&unit.zone==="board"&&(state.objectives||[]).some(o=>Number.isFinite(o.q)&&distance(unit,o)<=1);}
   // PA01 Guncannon Firing Line: "If this unit hasn't moved this activation, its attacks gain [Accuracy +1] and [Strength +1]."
   function firingLine(state,attacker){return (attacker?.originalId||attacker?.id)==="pa-guncannon"&&attacker.movedSerial!==state.activationSerial?1:0;}
   // SP attack footprints from the printed cards, in axial (q,r) with the attacker at (0,0) and the first hex adjacent.
@@ -679,7 +685,7 @@
     const targeted=(attacker?.originalId||attacker?.id)==="guntank"&&Object.values(attacker.upgrades).reduce((a,b)=>a+b,0)>=2?1:0;
     // Apply the Water Accuracy modifier independently at both endpoints.
     const waterMod=-Number(terrainAt(state,attacker.q,attacker.r)==="water")-Number(terrainAt(state,defender.q,defender.r)==="water");
-    return elevationMod+waterMod+targeted+(attacker.tempAccuracy||0)+(Number(weapon?.tacticAccuracyBonus)||0)+firingLine(state,attacker)+coraxAccuracy(state,attacker,defender,weapon);
+    return elevationMod+waterMod+targeted+(attacker.tempAccuracy||0)+(Number(weapon?.tacticAccuracyBonus)||0)+firingLine(state,attacker)+coraxAccuracy(state,attacker,defender,weapon)+(Number(weapon?.accuracyBonus)||0);
   }
 
   function attackCritFloor(attacker){
@@ -901,10 +907,22 @@
       unit.inactiveShields=0;
       unit.berserkActive=false;
     }
-    advanceUnitTimeline(state,unit,2);
+    // DX01: Reinforcements leave the game (FAQ Q.47/Q.109); Basic Model takes 1 less Timeline penalty (Q.48).
+    if(unit.reinforcement){unit.removedFromGame=true;unit.nextAt=Infinity;return true;}
+    if(unit.zeongHead)revertZeongHead(unit);
+    advanceUnitTimeline(state,unit,unit.basicModel?1:2);
     if(penaltyOrder?.has(unit))unit.timelineSeq=penaltyOrder.get(unit);
     return true;
   }
+  // FAQ Q.42: Emergency Escape is not a defeat; Upgrades, Energy and statuses stay. Zeong Head's defeat reverts it to Zeong in the Reserve.
+  const ZEONG_FORM_KEYS=["name","hp","maxHp","card","weapons","command","response","response2","ongoing","ongoing2","vp","model"];
+  function transformZeongHead(unit){
+    const head=DATA.zeongHead;if(!head||unit.zeongHead)return false;
+    unit.zeongForm=Object.fromEntries(ZEONG_FORM_KEYS.map(k=>[k,unit[k]]));
+    Object.assign(unit,{name:head.name,hp:head.hp,maxHp:head.hp,card:head.card,weapons:JSON.parse(JSON.stringify(head.weapons)),command:null,response:head.response,response2:null,ongoing:head.ongoing,ongoing2:head.ongoing2,vp:head.vp??unit.vp,zeongHead:true});
+    return true;
+  }
+  function revertZeongHead(unit){if(!unit.zeongForm)return;Object.assign(unit,unit.zeongForm);unit.hp=unit.maxHp;unit.zeongForm=null;unit.zeongHead=false;}
 
   function beginDeploy(state, unit) {
     const base = DATA.map.featureCoordinates.bases.find(item => item.team === unit.team);
@@ -913,6 +931,7 @@
     unit.r = base.r;
     unit.hasDeployed = true;
     if((unit?.originalId||unit?.id)==="mazinger-z")unit.upgrades.shield=(unit.upgrades.shield||0)+1;
+    if((unit?.originalId||unit?.id)==="dx-guntank")unit.energy+=1; // Fueled, also on redeploy (FAQ Q.144)
     return true;
   }
 
@@ -922,7 +941,7 @@
     for (const objective of state.objectives) if (objective.owner&&(!supplyScenario(state)||objective.carrierId)) state.vp[objective.owner] += objectiveVp(objective);
   }
 
-  const api = { aoeRawPattern, firingLine, unitLandingHex, rollInitialInitiative, supplyScenario, objectiveVp, carriedObjective, syncObjective, dropObjective, canCaptureObjective, captureObjective, objectiveCandidates, pickupObjective, attackStrengthBonus, hasHover, upgradeCriticalDamage, gruntEligible, responsesBlocked, movementBudget, pathSteps, pathAdjacentTargets, shortestMovementPath, bestMovementPath, attackAccuracy, rwsAt, deployedRws, ownRws, emptyHex, rwsDestinations, placeRws, returnRws, defeatRws, allEnemies, adjacentRws, blockingBitReduction, challengePairs, swapChallenge, setCriticalDie, key, fromKey, timelineSlot, inBounds, matchSidePalette, neighbors, distance, line, lineVariants, elevationAt, terrainAt, unitAt, garrisonAt, baseAt, lineOfSightDetails, hasLineOfSight, hasTwinBusterLine, engagedEnemies, engagedGarrisons, engagedTargets, reachable, pushDirectionOptions, pullDirectionOptions, forcedPushStep, shuffle, tacticCardIds, tacticDeckSize, buildTacticDeck, setupGame, dealTacticHand, dealTacticHands, retireTacticCard, advanceUnitTimeline, advanceTimelineGroup, reserveDefeatOrder, timelineOrder, transferUpgrade, winnerByVp, chooseNextUnit, livingEnemies, legalWeaponTargets, rollAttack, attackResultFromDice, rerollAttackPool, resolveDisarmAttack, resolveSharedDisarmAttack, rerollAttackDie, addAttackDice, reactivateShields, applyDamage, pickupAt, recordGarrisonRescue, contestObjectives, defeatUnit, beginDeploy, redeploy, scoreObjectives };
+  const api = { entrenched, transformZeongHead, revertZeongHead, aoeRawPattern, firingLine, unitLandingHex, rollInitialInitiative, supplyScenario, objectiveVp, carriedObjective, syncObjective, dropObjective, canCaptureObjective, captureObjective, objectiveCandidates, pickupObjective, attackStrengthBonus, hasHover, upgradeCriticalDamage, gruntEligible, responsesBlocked, movementBudget, pathSteps, pathAdjacentTargets, shortestMovementPath, bestMovementPath, attackAccuracy, rwsAt, deployedRws, ownRws, emptyHex, rwsDestinations, placeRws, returnRws, defeatRws, allEnemies, adjacentRws, blockingBitReduction, challengePairs, swapChallenge, setCriticalDie, key, fromKey, timelineSlot, inBounds, matchSidePalette, neighbors, distance, line, lineVariants, elevationAt, terrainAt, unitAt, garrisonAt, baseAt, lineOfSightDetails, hasLineOfSight, hasTwinBusterLine, engagedEnemies, engagedGarrisons, engagedTargets, reachable, pushDirectionOptions, pullDirectionOptions, forcedPushStep, shuffle, tacticCardIds, tacticDeckSize, buildTacticDeck, setupGame, dealTacticHand, dealTacticHands, retireTacticCard, advanceUnitTimeline, advanceTimelineGroup, reserveDefeatOrder, timelineOrder, transferUpgrade, winnerByVp, chooseNextUnit, livingEnemies, legalWeaponTargets, rollAttack, attackResultFromDice, rerollAttackPool, resolveDisarmAttack, resolveSharedDisarmAttack, rerollAttackDie, addAttackDice, reactivateShields, applyDamage, pickupAt, recordGarrisonRescue, contestObjectives, defeatUnit, beginDeploy, redeploy, scoreObjectives };
   root.GA_ENGINE = api;
   if (typeof module !== "undefined" && module.exports) module.exports = api;
 })(typeof window !== "undefined" ? window : globalThis);

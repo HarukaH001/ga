@@ -362,7 +362,7 @@
     const side=targets[0]?.team;if(!side||uniCombatBlocked(side)||E.responsesBlocked(attacker,targets,side)){done();return;}
     const native=E.challengePairs(state,targets,side,true);
     const usePair=(pair,next)=>{
-      const a={q:pair.unit.q,r:pair.unit.r},b={q:pair.defender.q,r:pair.defender.r};E.swapChallenge(pair.unit,pair.defender);E.syncObjective(state,pair.unit);E.syncObjective(state,pair.defender);pair.unit.lastMovePath=[a,b];pair.defender.lastMovePath=[b,a];targets[targets.indexOf(pair.defender)]=pair.unit;
+      const a={q:pair.unit.q,r:pair.unit.r},b={q:pair.defender.q,r:pair.defender.r};E.swapChallenge(pair.unit,pair.defender);pair.unit.challengedThisAttack=true;E.syncObjective(state,pair.unit);E.syncObjective(state,pair.defender);pair.unit.lastMovePath=[a,b];pair.defender.lastMovePath=[b,a];targets[targets.indexOf(pair.defender)]=pair.unit;
       clearAdvanceUndo(pair.unit);clearAdvanceUndo(pair.defender);
       addLog(`Challenge: ${pair.unit.name} ป้องกันแทน ${pair.defender.name||"Garrison"}`);renderAll();
       // Swap is simultaneous; both units have ended movement, even though only one is the new defender.
@@ -465,6 +465,7 @@
       steps.push(next=>exChoose(attacker.team,[{name:"Each target +1 Timeline"}],"Stunning Shot · Energy 1",()=>{attacker.energy--;targets.filter(t=>t.weapons).forEach(t=>E.advanceUnitTimeline(state,t,1));addLog("Stunning Shot: เป้าหมายทุกตัว Timeline +1");renderAll();next();},next));
     if(paIs(attacker,"pa-guntank")&&damagedEnemies>=2&&!E.responsesBlocked(attacker,targets,attacker.team))
       steps.push(next=>{if(state.tacticDecks?.[attacker.team]?.length){state.hands[attacker.team].push(state.tacticDecks[attacker.team].shift());addLog("Crowd Control: จั่วการ์ด 1 ใบ");}renderAll();next();});
+    steps.push(next=>dxAfterCombat(attacker,targets,weapon,result,next));
     steps.push(next=>paSayla(next));
     const run=()=>{const step=steps.shift();if(step)step(run);else done();};run();
   }
@@ -522,6 +523,454 @@
       exChoose(unit.team,targets,card.name,t=>{markCommand(card);chooseUpgradeForTactic(unit.team,t,card.name,first=>{if(!first||!totalUpgrades(t)){renderAll();return;}chooseUpgradeForTactic(unit.team,t,card.name,()=>renderAll());});},()=>renderAll(),t=>`${t.name} · ${totalUpgrades(t)} Upgrades`,totalUpgrades);
     }
   }
+  // ---- DX01 (Deluxe Set 01) abilities and Tactics. Text quoted from the printed cards. ----
+  function dxIs(unit,id){return exUnitId(unit)===id;}
+  function dxTraits(unit){return globalThis.GA_CUSTOM?.traits?.(exUnitId(unit))||[];}
+  function dxEF(unit){return dxTraits(unit).includes("Earth Federation");}
+  function dxZeon(unit){return dxTraits(unit).includes("Zeon");}
+  function dxOnBoard(t){return !!t&&(t.weapons||t.entityType==="rws"?t.zone==="board":state.garrisons.includes(t));}
+  function dxAllies(team,except=null){return state.units.filter(u=>u.team===team&&u.zone==="board"&&u!==except);}
+  function dxOpponent(team){return team==="fed"?"zeon":"fed";}
+  function dxBlocked(team,attacker=null,targets=[]){return uniCombatBlocked(team)||!!attacker&&E.responsesBlocked(attacker,targets,team);}
+  function dxSurrogate(t){return t.weapons?t:{...t,upgrades:{shield:0,speed:0,strength:0},statuses:{slow:false,fracture:false,disarm:false}};}
+  function dxRun(steps,done){const run=()=>{const step=steps.shift();if(step)step(run);else done();};run();}
+  function dxBack(){mode=null;menuOpen=true;menuView="main";renderAll();}
+  function dxDraw(team,label){if(state.tacticDecks?.[team]?.length){state.hands[team].push(state.tacticDecks[team].shift());addLog(`${label}: จั่วการ์ด 1 ใบ`);}}
+  function dxPayTimeline(unit,amount){if(unit===activeUnit())payTimeline(unit,amount);else E.advanceUnitTimeline(state,unit,amount);}
+  // Judgement of Zeon: "Increase the non-combat [Damage] dealt to enemies by this unit and other allied Zeon units within 4 hexes of it by 1."
+  function dxJudgement(source,target,sourceType){
+    if(sourceType==="attack"||!source?.team||!target?.team||source.team===target.team)return 0;
+    const zeong=state.units.find(u=>dxIs(u,"dx-zeong")&&u.team===source.team&&u.zone==="board");
+    return zeong&&(zeong===source||source.zone==="board"&&dxZeon(source)&&E.distance(zeong,source)<=4)?1:0;
+  }
+  // Veteran Swing: "Increase collision [Damage] dealt by it this activation by 1."
+  function dxCollisionBonus(source,sourceType){return sourceType==="collision"&&source?.dxVeteranSerial&&source.dxVeteranSerial===state.activationSerial?1:0;}
+  // Colony Suppression: "After an enemy unit is dealt non-combat [Damage]: [Fracture] and [Slow] it."
+  function dxColonySuppression(pending,defeated,done){
+    const target=pending?.target,owner=dxOpponent(target?.team);
+    if(defeated||pending.sourceType==="attack"||!(pending.taken>0)||target.zone!=="board"||!target.weapons||uniCombatBlocked(owner)||!(inHand(owner,"colony-suppression")&&responseCardReady(owner,"colony-suppression"))){done();return;}
+    openResponse([getTactic("colony-suppression",owner)],card=>{useResponse(card);closeModal();applyDebuff(target,"fracture");applyDebuff(target,"slow");addLog(`Colony Suppression: ${target.name} ติด Fracture และ Slow`);renderAll();done();},done,{inspectUnits:[target]});
+  }
+
+  // ---- Space Mines (FAQ Q.143): six in Zaku Minelayer's supply; not structures, block nothing. ----
+  function dxMines(){return state.dxMines||(state.dxMines=[]);}
+  function dxMineSupply(owner){if(!Number.isFinite(owner.mineSupply))owner.mineSupply=6;return owner.mineSupply;}
+  function dxMineVictims(mine){return E.allEnemies(state,{team:mine.team}).filter(t=>E.distance(t,mine)<=1);}
+  function dxMineCells(unit){
+    return Object.values(state.board).filter(h=>E.distance(unit,h)<=3&&E.hasLineOfSight(state,unit,h)&&E.emptyHex(state,h.q,h.r)&&!dxMines().some(m=>m.q===h.q&&m.r===h.r));
+  }
+  function dxMineScore(team,h){const foes=E.livingEnemies(state,{team});return foes.length?-Math.min(...foes.map(t=>E.distance(t,h))):0;}
+  // "Detonate that Space Mine—Zaku Minelayer deals [Damage 2] to each enemy on or adjacent to it and return it to its supply."
+  function dxDetonate(mines,label,done){
+    if(!mines.length){done();return;}
+    const entries=[];
+    for(const mine of mines){
+      const index=dxMines().indexOf(mine);if(index<0)continue;dxMines().splice(index,1);
+      const owner=state.units.find(u=>u.id===mine.ownerId);if(owner)owner.mineSupply=dxMineSupply(owner)+1;
+      const source=owner||{team:mine.team,name:"Space Mine"};
+      for(const target of dxMineVictims(mine)){
+        if(target.weapons)entries.push({source,target,amount:2,label,sourceType:"ability"});
+        else if(dxOnBoard(target)){const impact=damageGarrison(source,target,2,label);playDamageFeedback({to:{q:impact.q,r:impact.r},garrison:true,destroyed:impact.destroyed});}
+      }
+    }
+    addLog(`${label}: Space Mine ระเบิด ${mines.length} ลูก`);renderAll();
+    damageUnitsResolved(entries,()=>{renderAll();done();});
+  }
+  function dxMineMarkup(q,r,cx,cy){
+    const here=(state.dxMines||[]).filter(m=>m.q===q&&m.r===r);if(!here.length)return "";
+    return `<g class="dx-mine" aria-label="Space Mine"><title>Space Mine · ${teamName(here[0].team)}</title><circle cx="${cx+12}" cy="${cy-12}" r="7" style="fill:${sideColor(here[0].team)}"></circle><text x="${cx+12}" y="${cy-9}" text-anchor="middle">${here.length>1?here.length:"✹"}</text></g>`;
+  }
+
+  // ---- Movement Responses. Push and Pull also end a movement (FAQ Q.41). ----
+  function dxMovementResponses(unit,done){
+    if(!unit?.weapons||unit.entityType){done();return;}
+    const guard=step=>next=>{if(unit.zone!=="board"){if(finishDefeatedActiveActivation(unit,"Response"))return;done();return;}step(next);};
+    dxRun([dxDetonateMines,dxReactiveFire,dxCowardlyReflex,dxZakuAmbush].map(step=>guard(next=>step(unit,next))),()=>{if(unit.zone!=="board"&&finishDefeatedActiveActivation(unit,"Response"))return;done();});
+  }
+  function dxDetonateMines(unit,done){
+    const mines=dxMines().filter(m=>m.team!==unit.team&&E.distance(m,unit)<=1);
+    if(!mines.length){done();return;}
+    clearAdvanceUndo(unit);dxDetonate(mines,"Space Mines",done);
+  }
+  // Reactive Fire: "After an enemy ends its movement adjacent to this unit: Deal [Damage 2] to that enemy."
+  function dxReactiveFire(unit,done){
+    const cannons=state.units.filter(u=>dxIs(u,"dx-guncannon")&&u.team!==unit.team&&u.zone==="board"&&E.distance(u,unit)===1&&!uniCombatBlocked(u.team));
+    const next=()=>{
+      const cannon=cannons.shift();if(!cannon||unit.zone!=="board"){done();return;}
+      clearAdvanceUndo(unit);
+      exChoose(cannon.team,[unit],`REACTIVE FIRE · ${cannon.name}`,target=>{addLog(`Reactive Fire: ${cannon.name} → ${target.name}`);damageUnitResolved(cannon,target,2,"Reactive Fire","ability",()=>{renderAll();next();});},next,t=>`${t.name} · Damage 2`,()=>1,"Skip Ability");
+    };next();
+  }
+  // Cowardly Reflex: "After an enemy ends its movement within [Range 3] of Guncannon: Guncannon Moves 3."
+  function dxCowardlyReflex(unit,done){
+    const owner=dxOpponent(unit.team);
+    const cannon=state.units.find(u=>dxIs(u,"dx-guncannon")&&u.team===owner&&u.zone==="board"&&uniInRange(u,unit,3));
+    if(!cannon||uniCombatBlocked(owner)||!(inHand(owner,"cowardly-reflex")&&responseCardReady(owner,"cowardly-reflex"))||!E.reachable(state,cannon,3).size){done();return;}
+    clearAdvanceUndo(unit);
+    openResponse([getTactic("cowardly-reflex",owner)],card=>{
+      useResponse(card);closeModal();
+      const started=startMoveFor(cannon,3,0,card.name,moved=>afterUnitMove(cannon,"tactic",done,moved),{allowStay:true,onCancel:done});
+      if(!started)done();else if(isAiTeam(owner))scheduleAiResolveMode();
+    },done,{inspectUnits:[cannon,unit]});
+  }
+  // Zaku Ambush Tactics: "After an enemy ends its movement within [Range 3] of an allied Zeon unit: That allied unit makes an attack against that enemy."
+  function dxZakuAmbush(unit,done){
+    const owner=dxOpponent(unit.team);
+    if(pendingAttack||uniCombatBlocked(owner)||!(inHand(owner,"zaku-ambush-tactics")&&responseCardReady(owner,"zaku-ambush-tactics"))){done();return;}
+    const options=dxAllies(owner).filter(u=>dxZeon(u)&&uniInRange(u,unit,3)).flatMap(u=>u.weapons.filter(w=>!w.aoe&&E.legalWeaponTargets(state,u,w).some(t=>t.id===unit.id)).map(w=>({unit:u,weapon:w,name:`${u.name} · ${w.name}`})));
+    if(!options.length){done();return;}
+    clearAdvanceUndo(unit);
+    openResponse([getTactic("zaku-ambush-tactics",owner)],card=>{
+      closeModal();
+      exChoose(owner,options,card.name,o=>{
+        useResponse(card);
+        // Assumption: the card names no Timeline cost, so the attack pays its weapon's printed cost.
+        dxPayTimeline(o.unit,o.weapon.timeline);
+        addLog(`Zaku Ambush Tactics: ${o.unit.name} โจมตี ${unit.name} (Timeline ${o.weapon.timeline})`);
+        resolveAttack(o.unit,unit,{...o.weapon},{free:true,onComplete:()=>{if(unit.zone!=="board"&&finishDefeatedActiveActivation(unit,card.name))return;done();}});
+      },done,o=>o.name,o=>o.weapon.strength);
+    },done,{inspectUnits:[unit]});
+  }
+
+  // ---- Attack windows ----
+  function dxResetChallenge(){state.units.forEach(u=>{u.challengeRange=0;u.challengedThisAttack=false;});}
+  // Bold Stand: "[Before Attack Roll] GM may use Challenge on units within [Range 4] this attack. GM is dealt [Damage -2] this attack." FAQ Q.146: the -2 applies without Challenge.
+  function dxBoldStand(attacker,targets,weapon,done){
+    const side=targets.find(t=>t?.team&&t.team!==attacker.team)?.team;
+    const gm=side&&state.units.find(u=>dxIs(u,"dx-gm")&&u.team===side&&u.zone==="board"&&(targets.includes(u)||targets.some(t=>E.distance(u,t)<=4)));
+    if(!gm||dxBlocked(side,attacker,targets)||!(inHand(side,"bold-stand")&&responseCardReady(side,"bold-stand"))){done();return;}
+    openResponse([getTactic("bold-stand",side)],card=>{
+      useResponse(card);closeModal();gm.challengeRange=4;
+      weapon.neutralizeReductionByTarget=weapon.neutralizeReductionByTarget||{};
+      weapon.neutralizeReductionByTarget[gm.id]=(weapon.neutralizeReductionByTarget[gm.id]||0)+2;
+      addLog(`Bold Stand: ${gm.name} Challenge ได้ใน Range 4 และรับ Damage -2 ในการโจมตีนี้`);renderAll();done();
+    },done,{attacker,defenders:targets,inspectUnits:[gm]});
+  }
+  // Before Attack Roll, attacking side: Arm Mega Particle Cannon's Energy option, Federation Fire, Underdog Strike.
+  function dxBeforeRoll(attacker,targets,weapon,done){
+    const steps=[];
+    if(weapon.effect==="energyStrength2"&&!weapon.dxEnergySpent&&attacker.energy>=(isAiTeam(attacker.team)?2:1))
+      steps.push(next=>exChoose(attacker.team,[{name:"Spend Energy 1 · Strength +2"}],weapon.name,()=>{weapon.dxEnergySpent=true;attacker.energy--;clearAdvanceUndo(attacker);weapon.tacticStrengthBonus=(weapon.tacticStrengthBonus||0)+2;addLog(`${weapon.name}: ใช้ Energy 1 · Strength +2`);renderAll();next();},next,x=>x.name,()=>1,"Skip"));
+    if(!dxBlocked(attacker.team,attacker,targets)){
+      const ids=[];
+      if(dxEF(attacker)&&(inHand(attacker.team,"federation-fire")&&responseCardReady(attacker.team,"federation-fire")))ids.push("federation-fire");
+      if(targets.some(t=>dxOnBoard(t)&&(attacker.vp||0)<(t.vp??D.rules.garrison?.defeatVp??2))&&(inHand(attacker.team,"underdog-strike")&&responseCardReady(attacker.team,"underdog-strike")))ids.push("underdog-strike");
+      if(ids.length)steps.push(next=>openResponse(ids.map(id=>getTactic(id,attacker.team)),card=>{useResponse(card);closeModal();weapon.tacticStrengthBonus=(weapon.tacticStrengthBonus||0)+4;addLog(`${card.name}: ${attacker.name} Strength +4`);renderAll();next();},next,{attacker,defenders:targets,attackBoostValue:isAiTeam(attacker.team)&&Number.isFinite(weapon.strength)&&A.attackBoostValue?A.attackBoostValue(state,attacker,targets,weapon,E,4):undefined}));
+    }
+    dxRun(steps,done);
+  }
+  // After Attack Roll: Newtype Reflexes, Veteran Swing, Beam Rifle Push 2, Giant Bazooka, then the defender's Guard.
+  function dxAfterRoll(attacker,targets,weapon,result,done){
+    if(!result||result.dxAfterRollDone){done();return;}result.dxAfterRollDone=true;
+    const first=targets.find(dxOnBoard)||targets[0];
+    const nonCrit=()=>result.results.some(r=>r!=="critical");
+    const setCrits=(count,label)=>{
+      const picks=result.results.map((r,i)=>i).filter(i=>result.results[i]!=="critical").sort((a,b)=>(result.results[a]==="miss"?0:1)-(result.results[b]==="miss"?0:1)).slice(0,count);
+      picks.forEach(i=>E.setCriticalDie(state,attacker,dxSurrogate(first),weapon,result,i));
+      if(result.sharedThreshold)result.aoeDisplay=sharedAoeDiceDisplay(attacker,weapon,result.dice,attacker.lastAoeTargets||targets);
+      lastDice=result;addLog(`${label}: เปลี่ยนเต๋า ${picks.length} ลูกเป็น Critical`);renderAll();
+    };
+    const steps=[];
+    // Newtype Reflexes: "[After Attack Roll] If this unit is attacking, it sets 2 of those dice to [Crit]." Cost [Energy 1].
+    if(dxIs(attacker,"dx-gundam")&&!dxBlocked(attacker.team,attacker,targets))
+      steps.push(next=>{if(attacker.energy<1||!nonCrit()){next();return;}exChoose(attacker.team,[{name:"Set 2 dice to Critical"}],"Newtype Reflexes · Energy 1",()=>{attacker.energy--;clearAdvanceUndo(attacker);setCrits(2,"Newtype Reflexes");next();},next,x=>x.name,()=>1,"Skip Ability");});
+    if(dxIs(attacker,"dx-zaku-i")&&!dxBlocked(attacker.team,attacker,targets))
+      steps.push(next=>{if(!(inHand(attacker.team,"veteran-swing")&&responseCardReady(attacker.team,"veteran-swing"))){next();return;}openResponse([getTactic("veteran-swing",attacker.team)],card=>{useResponse(card);closeModal();attacker.dxVeteranSerial=state.activationSerial;if(nonCrit())setCrits(1,card.name);next();},next,{attacker,defenders:targets});});
+    if(weapon.effect==="afterRollPush2"&&!result.sharedThreshold)
+      steps.push(next=>{if(!dxOnBoard(first)||!E.pushDirectionOptions(state,attacker,first).length){next();return;}addLog(`${weapon.name}: Push 2 เป้าหมาย`);beginPushDirection(attacker,first,2,()=>{renderAll();next();},weapon.name);if(isAiTeam(attacker.team))scheduleAiResolveMode();});
+    if(weapon.effect==="destroyUpgrade")
+      steps.push(next=>{const target=targets.find(t=>t.weapons&&t.zone==="board"&&totalUpgrades(t)>0);if(!target){next();return;}chooseUpgradeForTactic(attacker.team,target,weapon.name,()=>next());});
+    // Guard: "[After Attack Roll] If this unit used Challenge this attack, it gains 1 [Shield] Upgrade." Cost [Energy 1].
+    state.units.filter(u=>dxIs(u,"dx-gm")&&u.challengedThisAttack&&u.team!==attacker.team).forEach(gm=>steps.push(next=>{
+      if(gm.zone!=="board"||gm.energy<1||dxBlocked(gm.team,attacker,targets)){next();return;}
+      exChoose(gm.team,[{name:"Gain 1 Shield Upgrade"}],`Guard · ${gm.name} · Energy 1`,()=>{gm.energy--;grantUpgrade(gm,"shield",1);addLog(`Guard: ${gm.name} ได้ Shield Upgrade 1`);renderAll();next();},next,x=>x.name,()=>1,"Skip Ability");
+    }));
+    dxRun(steps,done);
+  }
+  // After Combat Damage: Cowardly Shot, Artillery Support, Three-Pronged Assault, Tri-Star Assault, Zeon Fortification.
+  function dxAfterCombat(attacker,targets,weapon,result,done){
+    const steps=[],live=()=>targets.filter(dxOnBoard);
+    // Cowardly Shot: "[After Combat Damage] If this unit attacked, [Slow] the target." Cost [Energy 1].
+    if(dxIs(attacker,"dx-guncannon")&&!dxBlocked(attacker.team,attacker,targets))
+      steps.push(next=>{const options=live().filter(t=>t.weapons&&t.team!==attacker.team&&!t.statuses.slow);if(attacker.zone!=="board"||attacker.energy<1||!options.length){next();return;}exChoose(attacker.team,options,"Cowardly Shot · Energy 1",t=>{attacker.energy--;applyDebuff(t,"slow");addLog(`Cowardly Shot: ${t.name} ติด Slow`);renderAll();next();},next,t=>`${t.name} → Slow`,t=>t.vp||0,"Skip Ability");});
+    // Artillery Support: "[After Combat Damage] Deal [Damage 1] to each enemy within [Range 3] that was attacked by another ally." One trigger per attack (Core Rulebook p31).
+    state.units.filter(u=>dxIs(u,"dx-oggo")&&u.team===attacker.team&&u!==attacker).forEach(oggo=>steps.push(next=>{
+      const options=live().filter(t=>t.team!==oggo.team&&uniInRange(oggo,t,3));
+      if(oggo.zone!=="board"||!options.length||dxBlocked(oggo.team,attacker,targets)){next();return;}
+      exChoose(oggo.team,options,`ARTILLERY SUPPORT · ${oggo.name}`,t=>exDeal(oggo,t,1,"Artillery Support",()=>{renderAll();next();}),next,t=>`${t.name||"Garrison"} · Damage 1`,exEnemyScore,"Skip Ability");
+    }));
+    // Three-Pronged Assault: "[After Combat Damage] Each other allied unit within [Range 3] of this unit Moves 2 towards the target, then may make an attack against the target."
+    if(weapon.effect==="threePronged")steps.push(next=>dxThreePronged(attacker,targets[0],next));
+    // Tri-Star Assault: "[After Combat Damage] If an enemy within [Range 4] attacked another ally, deal [Damage 3] to that enemy." Cost [Energy 1].
+    state.units.filter(u=>dxIs(u,"dx-rick-dom")&&u.team!==attacker.team&&targets.some(t=>t!==u&&t.team===u.team)).forEach(dom=>steps.push(next=>{
+      if(dom.zone!=="board"||dom.energy<1||attacker.zone!=="board"||!uniInRange(dom,attacker,4)||dxBlocked(dom.team,attacker,targets)){next();return;}
+      exChoose(dom.team,[attacker],`TRI-STAR ASSAULT · ${dom.name} · Energy 1`,t=>{dom.energy--;damageUnitResolved(dom,t,3,"Tri-Star Assault","ability",()=>{renderAll();next();});},next,t=>`${t.name} · Damage 3`,()=>1,"Skip Ability");
+    }));
+    // Zeon Fortification: "...Then, if it survives this attack, it deals [Damage 2] to the attacker."
+    steps.push(next=>{const f=state.dxFortification;if(!f||f.attacker!==attacker){next();return;}state.dxFortification=null;if(!dxOnBoard(f.target)||attacker.zone!=="board"){next();return;}addLog(`Zeon Fortification: ${f.target.name||"Garrison"} ทำ Damage 2 ใส่ ${attacker.name}`);damageUnitResolved(f.target,attacker,2,"Zeon Fortification","tactic",()=>{renderAll();next();});});
+    dxRun(steps,done);
+  }
+  function dxThreePronged(attacker,target,done){
+    if(!dxOnBoard(target)||attacker.zone!=="board"){done();return;}
+    const queue=dxAllies(attacker.team,attacker).filter(u=>uniInRange(attacker,u,3));
+    const next=()=>{
+      const ally=queue.shift();if(!ally){done();return;}
+      if(ally.zone!=="board"||!dxOnBoard(target)){next();return;}
+      const attack=()=>{
+        if(ally.zone!=="board"||!dxOnBoard(target)){next();return;}
+        const weapons=ally.weapons.filter(w=>!w.aoe&&E.legalWeaponTargets(state,ally,w).some(t=>t.id===target.id));
+        exChoose(ally.team,weapons.map(w=>({w,name:`${ally.name} · ${w.name}`})),"Three-Pronged Assault",o=>{
+          // Assumption: the card names no Timeline cost, so the attack pays its weapon's printed cost.
+          dxPayTimeline(ally,o.w.timeline);
+          const resolve=target.weapons?resolveAttack:resolveGarrisonAttack;
+          resolve(ally,target,{...o.w},{free:true,onComplete:next});
+        },next,o=>o.name,o=>o.w.strength,"Skip Attack");
+      };
+      const started=startMoveFor(ally,2,0,"Three-Pronged Assault",moved=>afterUnitMove(ally,"tactic",attack,moved),{allowStay:true,onCancel:attack,destinationFilter:h=>E.distance(h,target)<E.distance(ally,target)});
+      if(!started)attack();else if(isAiTeam(ally.team))scheduleAiResolveMode();
+    };next();
+  }
+
+  // ---- Defeat Responses ----
+  function dxDefeatResponse(unit,byTeam,onComplete,attackSource,penaltyOrder){
+    const defeat=()=>{const defeated=E.defeatUnit(state,unit,byTeam,penaltyOrder);renderAll();onComplete(defeated);};
+    // Emergency Escape: "When this unit would be defeated: Remove all [Damage] from it and it Transforms into Zeong Head instead." (FAQ Q.42) Cost [Energy 1].
+    if(dxIs(unit,"dx-zeong")&&!unit.zeongHead&&unit.energy>=1&&!dxBlocked(unit.team,attackSource,[unit])){
+      exChoose(unit.team,[{name:"Transform into Zeong Head"}],"Emergency Escape · Energy 1",()=>{
+        unit.energy--;E.transformZeongHead(unit);addLog("Emergency Escape: Zeong ลบ Damage ทั้งหมดแล้ว Transform เป็น Zeong Head (ไม่ถูกทำลาย)");queueUnitStateFx(unit,"upgrade","ZEONG HEAD");renderAll();onComplete(false);
+      },defeat,x=>x.name,()=>1,"Skip Ability");
+      return true;
+    }
+    // Last Shooting: "When Gundam would be defeated by an attacker, before returning it to your Reserve, make this attack." Not on collision damage; any legal target (FAQ Q.145).
+    if(dxIs(unit,"dx-gundam")&&attackSource?.weapons&&attackSource.team!==unit.team&&!dxBlocked(unit.team,attackSource,[unit])&&(inHand(unit.team,"last-shooting")&&responseCardReady(unit.team,"last-shooting"))){
+      const rifle={id:"last-shooting-rifle",name:"Last Shooting · Beam Rifle",timeline:0,range:4,strength:5,critical:"damage5"};
+      if(!E.legalWeaponTargets(state,unit,rifle).length)return false;
+      openResponse([getTactic("last-shooting",unit.team)],card=>{
+        useResponse(card);closeModal();addLog("Last Shooting: Gundam ยิง Beam Rifle ก่อนกลับ Reserve");
+        const started=beginAttackFor(unit,rifle,{free:true,required:true,onComplete:defeat});
+        if(!started)defeat();else if(isAiTeam(unit.team))scheduleAiResolveMode();
+      },defeat,{attacker:attackSource,defenders:[unit],hp:0});
+      return true;
+    }
+    return false;
+  }
+  // Attitude Control Vernier: "After this unit Rescues a Garrison: Move 2."
+  function dxVernier(unit,done){
+    if(!dxIs(unit,"dx-ball")||unit.zone!=="board"||uniCombatBlocked(unit.team)){done();return;}
+    const started=startMoveFor(unit,2,0,"Attitude Control Vernier",moved=>afterUnitMove(unit,"ability",done,moved),{allowStay:true,onCancel:done,returnMenu:"main"});
+    if(!started)done();else if(isAiTeam(unit.team))scheduleAiResolveMode();
+  }
+  function dxConsumeNextAttack(attacker,weapon){
+    const next=attacker?.dxNextAttack;if(!next)return weapon;attacker.dxNextAttack=null;
+    if(next.strength)addLog(`${attacker.name}: Strength +${next.strength} ในการโจมตีนี้`);
+    return {...weapon,tacticStrengthBonus:(weapon.tacticStrengthBonus||0)+(next.strength||0),ignoreLos:weapon.ignoreLos||!!next.ignoreLos};
+  }
+  function dxClearActivation(unit){
+    unit.dxNextAttack=null;
+    (unit.weapons||[]).forEach(w=>{if(w.dxBase){w.range=w.dxBase.range;w.ignoreLos=w.dxBase.ignoreLos;delete w.dxBase;}});
+  }
+
+  // ---- Unit Command abilities ----
+  function dxCommand(id){return ["federation-icon","long-range-assault","emergency-repairs","push-through","mine-cluster","mine-pack-thrusters"].includes(id);}
+  function dxUseCommand(unit,ability,spend){
+    const back=message=>{if(message)addLog(`${ability.name}: ${message}`);menuOpen=true;menuView="main";renderAll();};
+    const ai=isAiTeam(unit.team);
+    if(ability.id==="federation-icon"){
+      // "Another allied Earth Federation unit within 4 hexes Moves 2."
+      const allies=dxAllies(unit.team,unit).filter(u=>dxEF(u)&&E.distance(unit,u)<=4&&E.reachable(state,u,2).size);
+      if(!allies.length)return back("ไม่มียูนิต Earth Federation ฝ่ายเราภายใน 4 ช่องที่เคลื่อนที่ได้");
+      exChoose(unit.team,allies,ability.name,ally=>{
+        const started=startMoveFor(ally,2,0,ability.name,moved=>{spend();afterUnitMove(ally,"ability",()=>back(),moved);},{returnMenu:"main"});
+        if(started&&ai)scheduleAiResolveMode();
+      },()=>back(),u=>`${u.name} · Move 2`,u=>u.vp||0);
+      return;
+    }
+    if(ability.id==="long-range-assault"){
+      // "Low-Recoil Cannons gains [Range +3] and ignores Line of Sight this activation."
+      const cannon=unit.weapons.find(w=>w.id==="dx-120mm");if(!cannon)return back("");
+      spend();if(!cannon.dxBase){cannon.dxBase={range:cannon.range,ignoreLos:!!cannon.ignoreLos};cannon.range+=3;cannon.ignoreLos=true;}
+      return back("120mm Low-Recoil Cannons ได้ Range +3 และไม่ต้องใช้ Line of Sight ใน Activation นี้");
+    }
+    if(ability.id==="emergency-repairs"){
+      // "Another allied unit within [Range 3] Repairs [Damage 1] for each Garrison you've Rescued."
+      const amount=state.rescuedGarrisons?.[unit.team]||0;
+      const allies=dxAllies(unit.team,unit).filter(u=>uniInRange(unit,u,3)&&u.hp<u.maxHp);
+      if(!amount)return back("ฝ่ายเรายังไม่ได้ Rescue Garrison");
+      if(!allies.length)return back("ไม่มีพันธมิตรที่มี Damage ภายใน Range 3");
+      exChoose(unit.team,allies,ability.name,ally=>{spend();const before=ally.hp;ally.hp=Math.min(ally.maxHp,ally.hp+amount);addLog(`Emergency Repairs: ${ally.name} Repair ${ally.hp-before}`);back();},()=>back(),u=>`${u.name} · Repair ${Math.min(amount,u.maxHp-u.hp)}`,u=>u.maxHp-u.hp);
+      return;
+    }
+    if(ability.id==="push-through"){
+      // "Move 1. Push 2 an adjacent enemy unit."
+      const push=()=>{
+        const targets=E.livingEnemies(state,unit).filter(t=>E.distance(unit,t)===1&&E.pushDirectionOptions(state,unit,t).length);
+        if(unit.zone!=="board"||!targets.length)return back("ไม่มี Unit ศัตรูที่ติดกันให้ Push");
+        exChoose(unit.team,targets,ability.name,t=>{beginPushDirection(unit,t,2,()=>back(),ability.name);if(ai)scheduleAiResolveMode();},()=>back(),t=>`Push 2 · ${t.name}`,t=>t.vp||0,"Skip Push");
+      };
+      const started=startMoveFor(unit,1,0,ability.name,moved=>{spend();afterUnitMove(unit,"ability",push,moved);},{returnMenu:"main"});
+      if(!started){spend();push();}else if(ai)scheduleAiResolveMode();
+      return;
+    }
+    if(ability.id==="mine-cluster"){
+      // "Deploy up to 2 Space Mines on empty hexes within [Range 3]." Separate hexes (FAQ Q.143).
+      if(dxMineSupply(unit)<1)return back("ไม่มี Space Mine ใน supply");
+      if(!dxMineCells(unit).length)return back("ไม่มีช่องว่างภายใน Range 3");
+      const place=count=>exSelectHex(unit,dxMineCells(unit),`${ability.name}: เลือกช่องวาง Space Mine (${count}/2)`,h=>{
+        if(count===1)spend();
+        dxMines().push({id:`mine-${unit.id}-${state.activationSerial}-${count}-${dxMines().length}`,team:unit.team,ownerId:unit.id,q:h.q,r:h.r});unit.mineSupply--;
+        addLog(`Mine Cluster: วาง Space Mine ที่ ${h.q},${h.r} (เหลือใน supply ${unit.mineSupply})`);renderAll();
+        if(count<2&&unit.mineSupply>0&&dxMineCells(unit).length)place(count+1);else back();
+      },()=>back(),h=>dxMineScore(unit.team,h));
+      place(1);return;
+    }
+    if(ability.id==="mine-pack-thrusters"){
+      // "Move 1 towards or away from an allied Space Mine within [Range 3]. Add any number of allied Space Mines this unit is on or adjacent to to its supply."
+      const near=dxMines().filter(m=>m.team===unit.team&&uniInRange(unit,m,3));
+      const pickup=()=>{
+        const adjacent=dxMines().filter(m=>m.team===unit.team&&unit.zone==="board"&&E.distance(unit,m)<=1);
+        if(!adjacent.length)return back();
+        exChoose(unit.team,[{name:`เก็บ Space Mine ${adjacent.length} อันกลับ supply`}],ability.name,()=>{adjacent.forEach(m=>dxMines().splice(dxMines().indexOf(m),1));unit.mineSupply=dxMineSupply(unit)+adjacent.length;addLog(`Mine Pack Thrusters: เก็บ Space Mine ${adjacent.length} อัน`);back();},()=>back(),x=>x.name,()=>1,"Skip");
+      };
+      if(!near.length)return back("ไม่มี Space Mine ฝ่ายเราภายใน Range 3");
+      const started=startMoveFor(unit,1,0,ability.name,moved=>{spend();afterUnitMove(unit,"ability",pickup,moved);},{returnMenu:"main",allowStay:true,destinationFilter:h=>near.some(m=>E.distance(h,m)!==E.distance(unit,m))});
+      if(!started){spend();pickup();}else if(ai)scheduleAiResolveMode();
+    }
+  }
+
+  // ---- Tactics ----
+  function dxMovableGarrisonCells(g){return [...E.reachable(state,{q:g.q,r:g.r,team:g.team},2).keys()].map(k=>{const [q,r]=E.fromKey(k);return {q,r};}).filter(h=>E.emptyHex(state,h.q,h.r));}
+  function dxMoveGarrison(unit,card,score,onMoved){
+    const garrisons=state.garrisons.filter(g=>g.team===unit.team&&dxMovableGarrisonCells(g).length);
+    exChoose(unit.team,garrisons,`${card.name}: เลือก Garrison`,g=>exSelectHex(unit,dxMovableGarrisonCells(g),`${card.name}: Garrison Move 2`,h=>{
+      markCommand(card);g.q=h.q;g.r=h.r;addLog(`${card.name}: Garrison เคลื่อนที่ไป ${h.q},${h.r}`);renderAll();onMoved(g);
+    },dxBack,h=>score(g,h)),dxBack,g=>`Garrison ${g.q},${g.r}`,g=>Math.max(...dxMovableGarrisonCells(g).map(h=>score(g,h))));
+  }
+  // Contest one Objective with the core contest rule (p48).
+  function dxContest(unit,objective,label){
+    const nearby=state.units.filter(u=>u.zone==="board"&&E.distance(u,objective)<=1);
+    const friendly=nearby.filter(u=>u.team===unit.team).length,enemy=nearby.length-friendly;
+    if(friendly<=enemy){addLog(`${label}: Contest ไม่สำเร็จ (${friendly} ต่อ ${enemy})`);return;}
+    if(objective.owner&&objective.owner!==unit.team){objective.owner=null;addLog(`${label}: Neutralize Objective`);return;}
+    if(objective.owner===unit.team){addLog(`${label}: Objective ยังเป็นของฝ่ายเรา`);return;}
+    captureObjective(unit,objective,label);
+  }
+  function dxAddReinforcement(unit,card){
+    const base=D.units.find(u=>u.id===exUnitId(unit)),extra=D.reinforcements?.[base?.id];if(!base||!extra)return;
+    state.dxReinforcements=(state.dxReinforcements||0)+1;
+    const copy=JSON.parse(JSON.stringify(base));
+    state.units.push({...copy,card:extra.card,name:`${base.name} (Reinforcement)`,hp:extra.hp,maxHp:extra.hp,reinforcement:true,originalTeam:base.team,team:unit.team,id:`${base.id}-${unit.team}-r${state.dxReinforcements}`,originalId:base.id,
+      zone:"reserve",q:null,r:null,energy:0,upgrades:{shield:0,speed:0,strength:0},inactiveShields:0,statuses:{slow:false,fracture:false,disarm:false},
+      nextAt:state.currentTick+1,timelineSeq:++state.timelineSeqCounter,tempStrength:0,tempAccuracy:0,movementBonus:0,critFloorOverride:null,heroBeamSaberBonus:0,progressiveRepeatUsed:false,destroyUpgradeAfterAttack:false,berserkActive:false,hackingPending:0,critBoost:false,nextAttackDiscount:0,lastShotBonus:false,nextAttackCriticalOverdrive:false,rescuedGarrisons:0,hasDeployed:false});
+    addLog(`${card.name}: เพิ่ม ${base.name} Reinforcement เข้า Reserve · Timeline ท้ายรอบถัดไป`);
+  }
+  function dxThreeMan(unit){return ["RX-78-2","RX-77-2","RX-75"].includes(unit?.model);}
+  function dxCommandIssue(card,unit){
+    const enemiesIn=range=>E.livingEnemies(state,unit).filter(t=>uniInRange(unit,t,range));
+    if(card.id==="through-the-debris"&&!dxZeon(unit))return "ต้องเป็นยูนิต Zeon ที่กำลังทำงาน";
+    if(card.id==="pin-down"&&!enemiesIn(2).length)return "ไม่มี Unit ศัตรูภายใน Range 2";
+    if(card.id==="clean-shot"&&!enemiesIn(3).length)return "ไม่มี Unit ศัตรูภายใน Range 3";
+    if(["white-base-support","guerrilla-tactics"].includes(card.id)&&!state.garrisons.some(g=>g.team===unit.team&&dxMovableGarrisonCells(g).length))return "ไม่มี Garrison ฝ่ายเราที่เคลื่อนที่ได้";
+    if(card.id==="minefield-cascade"&&!dxMines().some(m=>m.team===unit.team))return "ไม่มี Space Mine ฝ่ายเราบนสนาม";
+    if(card.id==="contest-ground"&&(E.supplyScenario(state)||!state.objectives.some(o=>Number.isFinite(o.q)&&!o.carrierId&&E.distance(unit,o)<=1)))return "ไม่มี Objective ที่ contest ได้บนช่องเดียวกันหรือติดกัน";
+    if(card.id==="dx-shoulder-bash"&&!E.allEnemies(state,unit).some(t=>E.distance(unit,t)===1&&E.pushDirectionOptions(state,unit,t).length))return "ไม่มีศัตรูที่ติดกันให้ Push";
+    if(card.id==="zeonic-devotion"&&!dxAllies(unit.team).some(u=>dxZeon(u)&&E.allEnemies(state,u).some(t=>uniInRange(u,t,2))))return "ไม่มียูนิต Zeon ที่มีศัตรูภายใน Range 2";
+    if(card.id==="three-man-team"&&!dxAllies(unit.team).some(u=>dxThreeMan(u)&&u.weapons.some(w=>w.timeline===2)))return "ไม่มี RX-78-2 / RX-77-2 / RX-75 ฝ่ายเราบนสนาม";
+    if(card.id==="patch-system"&&unit.hp>=unit.maxHp&&!Object.values(unit.statuses||{}).some(Boolean))return "ไม่มี Damage หรือ status ให้ล้าง";
+    return "";
+  }
+  function dxUseTactic(card,unit){
+    const issue=dxCommandIssue(card,unit);if(issue){showCard(card,issue);return;}
+    const owner=unit.team,ai=isAiTeam(owner);
+    if(card.id==="focus"){markCommand(card);unit.energy+=1;addLog(`Focus: ${unit.name} ได้ Energy 1`);return dxBack();}
+    if(card.id==="patch-system"){markCommand(card);const before=unit.hp;unit.hp=Math.min(unit.maxHp,unit.hp+2);unit.statuses={slow:false,fracture:false,disarm:false};addLog(`Patch System: ${unit.name} Repair ${unit.hp-before} และล้าง status`);return dxBack();}
+    if(card.id==="through-the-debris"){markCommand(card);unit.dxNextAttack={strength:(unit.dxNextAttack?.strength||0)+2,ignoreLos:true};addLog(`Through the Debris: การโจมตีครั้งถัดไปของ ${unit.name} Strength +2 และไม่ต้องใช้ Line of Sight`);return dxBack();}
+    if(card.id==="ball-reinforcements"||card.id==="oggo-reinforcements"){markCommand(card);dxAddReinforcement(unit,card);return dxBack();}
+    if(card.id==="pin-down"){
+      // "Your active unit applies [Slow] to an enemy unit within [Range 2]. Then, your active unit and each other allied unit within [Range 2] of that unit gains [Energy 1]."
+      // Assumption pending the user's ruling: "that unit" is the Slowed enemy.
+      const targets=E.livingEnemies(state,unit).filter(t=>uniInRange(unit,t,2));
+      exChoose(owner,targets,card.name,t=>{markCommand(card);applyDebuff(t,"slow");const gain=[unit,...dxAllies(owner,unit).filter(a=>uniInRange(t,a,2))];gain.forEach(a=>a.energy+=1);addLog(`Pin Down: ${t.name} ติด Slow · ${gain.map(a=>a.name).join(", ")} ได้ Energy 1`);dxBack();},dxBack,t=>`${t.name} → Slow`,t=>t.vp||0);
+      return;
+    }
+    if(card.id==="clean-shot"){
+      const targets=E.livingEnemies(state,unit).filter(t=>uniInRange(unit,t,3));
+      exChoose(owner,targets,card.name,t=>{markCommand(card);damageUnitResolved(unit,t,1,card.name,"tactic",({defeated})=>{if(defeated)dxDraw(owner,card.name);dxBack();});},dxBack,t=>`${t.name} · Damage 1`,t=>(t.hp<=1+dxJudgement(unit,t,"tactic")?100:0)+(t.vp||0));
+      return;
+    }
+    if(card.id==="dx-shoulder-bash"){
+      const targets=E.allEnemies(state,unit).filter(t=>E.distance(unit,t)===1&&E.pushDirectionOptions(state,unit,t).length);
+      exChoose(owner,targets,card.name,t=>{markCommand(card);beginPushDirection(unit,t,2,dxBack,card.name);if(ai)scheduleAiResolveMode();},dxBack,t=>`Push 2 · ${t.name||"Garrison"}`,t=>t.vp||0);
+      return;
+    }
+    if(card.id==="dominion-of-zeong"){
+      markCommand(card);const targets=E.allEnemies(state,unit).filter(t=>uniInRange(unit,t,3));
+      targets.filter(t=>!t.weapons).forEach(t=>damageGarrison(unit,t,1,card.name));
+      damageUnitsResolved(targets.filter(t=>t.weapons).map(t=>({source:unit,target:t,amount:1,label:card.name,sourceType:"tactic"})),dxBack);
+      return;
+    }
+    if(card.id==="zeonic-devotion"){
+      markCommand(card);const picks=[],queue=dxAllies(owner).filter(u=>dxZeon(u));
+      const apply=()=>{picks.filter(p=>!p.target.weapons).forEach(p=>{if(dxOnBoard(p.target))damageGarrison(p.source,p.target,1,card.name);});damageUnitsResolved(picks.filter(p=>p.target.weapons).map(p=>({...p,amount:1,label:card.name,sourceType:"tactic"})),dxBack);};
+      const next=()=>{const u=queue.shift();if(!u){apply();return;}const targets=E.allEnemies(state,u).filter(t=>uniInRange(u,t,2));if(!targets.length){next();return;}exChoose(owner,targets,`${card.name} · ${u.name}`,t=>{picks.push({source:u,target:t});next();},next,t=>`${t.name||"Garrison"} · Damage 1`,exEnemyScore,"Skip");};
+      next();return;
+    }
+    if(card.id==="contest-ground"){selectObjective(unit,card.name,o=>{markCommand(card);dxContest(unit,o,card.name);dxBack();},dxBack);return;}
+    if(card.id==="dig-in"){
+      // "Guntank captures an Objective it is on or adjacent to. Then, it makes an additional Quadruple Bop Missile attack at [Timeline 1]."
+      markCommand(card);const bop=unit.weapons.find(w=>w.id==="dx-bop-missile");
+      const attack=()=>{if(!bop||unit.zone!=="board")return dxBack();const started=beginAttack({...bop},{free:true,required:true,onDeclare:()=>payTimeline(unit,1)});if(!started){addLog("Dig In: ไม่มีเป้าหมาย Quadruple Bop Missile");dxBack();}else if(ai)scheduleAiResolveMode();};
+      selectObjective(unit,card.name,o=>{captureObjective(unit,o,card.name);attack();},attack,true);return;
+    }
+    if(card.id==="federation-advance"){
+      // "Each allied Earth Federation unit Moves 1, ignoring Engagement and terrain penalties. Your active unit's next attack this activation gains [Strength +2]."
+      markCommand(card);unit.dxNextAttack={strength:(unit.dxNextAttack?.strength||0)+2,ignoreLos:!!unit.dxNextAttack?.ignoreLos};
+      const queue=dxAllies(owner).filter(dxEF);
+      const next=()=>{const ally=queue.shift();if(!ally)return dxBack();if(ally.zone!=="board"){next();return;}
+        const started=startMoveFor(ally,1,0,card.name,moved=>afterUnitMove(ally,"tactic",next,moved),{allowStay:true,onCancel:next,returnMenu:"main",ignoreEngagement:true,ignoreElevation:true,ignoreWater:true});
+        if(!started)next();else if(ai)scheduleAiResolveMode();};
+      next();return;
+    }
+    if(card.id==="three-man-team"){
+      // "Your allied (RX-78-2) Gundam, (RX-77-2) Guncannon, and (RX-75) Guntank may each make an additional [Timeline 2] attack at [Timeline 1]."
+      markCommand(card);const queue=dxAllies(owner).filter(u=>dxThreeMan(u));
+      const next=()=>{const u=queue.shift();if(!u)return dxBack();if(u.zone!=="board"){next();return;}
+        const weapons=u.weapons.filter(w=>w.timeline===2&&(w.aoe||E.legalWeaponTargets(state,u,w).length));
+        exChoose(owner,weapons.map(w=>({w,name:`${u.name} · ${w.name} (Timeline 1)`})),card.name,o=>{const started=beginAttackFor(u,{...o.w},{free:true,onDeclare:()=>dxPayTimeline(u,1),onComplete:next});if(!started)next();else if(ai)scheduleAiResolveMode();},next,o=>o.name,o=>o.w.strength,"Skip");};
+      next();return;
+    }
+    if(card.id==="white-base-support"){
+      // Bandai web wording (user ruling 2026-12-14): "An allied Garrison Moves 2. Then, if it is adjacent to an allied unit, that unit Rescues it. If you've Rescued 3 or more Garrisons, draw 1 card."
+      const finish=()=>{if((state.rescuedGarrisons?.[owner]||0)>=3)dxDraw(owner,card.name);dxBack();};
+      dxMoveGarrison(unit,card,(g,h)=>dxAllies(owner).some(u=>E.distance(u,h)===1)?50:0,g=>{
+        const rescuers=dxAllies(owner).filter(u=>E.distance(u,g)===1);
+        exChoose(owner,rescuers,`${card.name}: ยูนิตที่ Rescue`,u=>rescueGarrison(u,1,false,null,finish,{only:g}),finish,u=>`${u.name} Rescue`,u=>dxIs(u,"dx-ball")?1:0);
+      });
+      return;
+    }
+    if(card.id==="guerrilla-tactics"){
+      // "An allied Garrison Moves 2. Then, it deals [Damage 2] to an adjacent enemy."
+      dxMoveGarrison(unit,card,(g,h)=>E.allEnemies(state,{team:owner}).filter(t=>E.distance(t,h)===1).length*30,g=>{
+        const targets=E.allEnemies(state,{team:owner}).filter(t=>E.distance(t,g)===1);
+        exChoose(owner,targets,card.name,t=>exDeal(g,t,2,card.name,dxBack),dxBack,t=>`${t.name||"Garrison"} · Damage 2`,exEnemyScore);
+      });
+      return;
+    }
+    if(card.id==="minefield-cascade"){
+      // "Up to two allied Space Mines Move 1 ignoring terrain penalties. Then, Detonate any number of allied Space Mines." Two mines may share a hex (FAQ Q.143).
+      markCommand(card);const mine=()=>dxMines().filter(m=>m.team===owner);let moved=0;const chosen=new Set();
+      const detonate=()=>{
+        if(ai){dxDetonate(mine().filter(m=>dxMineVictims(m).length),card.name,dxBack);return;}
+        const options=[...mine().filter(m=>!chosen.has(m)).map(m=>({m,name:`Mine ${m.q},${m.r} · ศัตรู ${dxMineVictims(m).length}`})),...(chosen.size?[{go:true,name:`ระเบิด ${chosen.size} ลูก`}]:[])];
+        exChoose(owner,options,`${card.name}: เลือก Space Mine ที่จะระเบิด`,o=>{if(o.go){dxDetonate([...chosen],card.name,dxBack);return;}chosen.add(o.m);detonate();},dxBack,o=>o.name,()=>0,"จบ (ไม่ระเบิด)");
+      };
+      const move=()=>{
+        if(moved>=2){detonate();return;}
+        const cellsFor=m=>E.neighbors(m.q,m.r).map(([q,r])=>({q,r})).filter(h=>!E.livingEnemies(state,{team:owner}).some(t=>t.q===h.q&&t.r===h.r)&&!state.garrisons.some(g=>g.team!==owner&&g.q===h.q&&g.r===h.r));
+        exChoose(owner,mine().map(m=>({m,name:`Mine ${m.q},${m.r}`})),`${card.name}: Space Mine Move 1 (${moved+1}/2)`,o=>exSelectHex(unit,cellsFor(o.m),`${card.name}: เลือกช่องปลายทางของ Space Mine`,h=>{o.m.q=h.q;o.m.r=h.r;moved++;renderAll();move();},detonate,h=>dxMineScore(owner,h)),detonate,o=>o.name,o=>dxMineScore(owner,o.m),"ข้ามไปขั้นระเบิด");
+      };
+      move();return;
+    }
+  }
   function showRwsCard(rws){
     const modal=ensureModal();modal.innerHTML=`<div class="modal-card unit-card-modal"><button class="modal-close" aria-label="ปิด">×</button><img class="modal-card-image unit-sheet" src="${globalThis.GA_I18N?.cardPath(rws.card)||rws.card}" alt="${rws.name}"><div class="unit-card-summary"><span class="eyebrow">REMOTE WEAPON SYSTEM · HP 1 · VP 2</span><h2>${rws.name}</h2><p>${globalThis.GA_I18N?.language === "en" ? (rws.textEn || rws.text) : rws.text}${englishCardText(rws)}</p><p>RWS Return: กลับ Supply เมื่อ RWS หรือ Unit เจ้าของถูกทำลาย<small class="card-translation" lang="en">Return this RWS to its owner's supply when this RWS or its owner is defeated.</small></p></div></div>`;modal.classList.add("show");lockResolutionModal(modal,".modal-close");modal.querySelector(".modal-close").addEventListener("click",closeModal);
   }
@@ -559,12 +1008,13 @@
     offerBeforeAttackRollTacticsCore(attacker,targets,weapon,onComplete);
   }
   function offerBeforeAttackRollTacticsCore(attacker,targets,weapon,onComplete=()=>{}) {
+    dxResetChallenge();
     const finishWindow=()=>{
       // A movement Response during Challenge can destroy the replacement defender.
       for(let i=targets.length-1;i>=0;i--)if(targets[i]?.weapons&&targets[i].zone!=="board")targets.splice(i,1);
       onComplete(attacker.zone==="board"&&targets.length>0);
     };
-    const defendingWindow=next=>{if(E.responsesBlocked(attacker,targets,targets[0]?.team)){next();return;}exOfferChallenge(attacker,targets,()=>{
+    const defendingWindow=next=>{if(E.responsesBlocked(attacker,targets,targets[0]?.team)){next();return;}dxBoldStand(attacker,targets,weapon,()=>exOfferChallenge(attacker,targets,()=>{
       if(attacker.zone!=="board"){onComplete(false);return;}
       const defenders=targets.filter(target=>target?.weapons&&target.zone==="board");
       const defendingTeam=defenders[0]?.team;
@@ -593,7 +1043,7 @@
           const defender=defenders.find(unit=>unit.id===button.dataset.neutralizeDefender);closeModal();resolveWith(defender);
         }));
       },next,{attacker,defenders,attackerHp:attacker.hp,attackerVp:attacker.vp||0,attackerUpgrades:totalUpgrades(attacker),neutralizeValue:isAiTeam(defendingTeam)&&Number.isFinite(weapon.strength)&&A.attackBoostValue?Math.max(...defenders.map(t=>A.attackBoostValue(state,attacker,[t],weapon,E,0,true)))+totalUpgrades(attacker)*18:undefined});
-    });};
+    }));};
     const attackingWindow=afterAttacker=>{
     if(attacker.zone!=="board"){onComplete(false);return;}
     if(!targets.some(t=>!t.weapons||t.zone==="board")){finishWindow();return;}
@@ -627,7 +1077,7 @@
     },afterAttacker,{attacker,defenders:targets,targets:targets.length,targetUpgrades:targets.filter(t=>t?.weapons&&t.zone==="board").reduce((sum,t)=>sum+totalUpgrades(t),0),attackBoostValue:isAiTeam(attacker.team)&&Number.isFinite(weapon.strength)&&A.attackBoostValue?A.attackBoostValue(state,attacker,targets,weapon,E,3):undefined,breakingBlowValue:isAiTeam(attacker.team)&&Number.isFinite(weapon.strength)&&A.attackBoostValue?A.attackBoostValue(state,attacker,targets,weapon,E,2):undefined});
     };
     const afterPayload=()=>{if(state.factions?.[attacker.team]==="unicorn"||state.factions?.[attacker.team]?.startsWith("custom-"))uniOfferSynchrony(attacker,targets,weapon,afterSynchrony);else afterSynchrony();};
-    paCoordinatedPayload(attacker,targets,weapon,afterPayload);
+    paCoordinatedPayload(attacker,targets,weapon,()=>dxBeforeRoll(attacker,targets,weapon,afterPayload));
     };
     // The activating side has priority, even for a Return Fire attack by the other side.
     const activeTeam=activeUnit()?.team||attacker.team;
@@ -668,18 +1118,20 @@
     modal.querySelectorAll("[data-claim-objective]").forEach(button=>button.addEventListener("click",()=>capture(objectives.find(objective=>objective.id===button.dataset.claimObjective))));
   }
 
-  function offerQuickBlock(attacker,entries,reductions,onComplete=()=>{}) {
+  function offerQuickBlock(attacker,entries,reductions,onComplete=()=>{},weapon=pendingAttack?.weapon) {
     const damaged=entries.filter(e=>e.target&&(e.result?.damage||0)>0);
     const defendingTeam=damaged[0]?.target?.team;
     if(!defendingTeam||E.responsesBlocked(attacker,entries.map(e=>e.target),defendingTeam)){onComplete();return;}
     const options=new Map();
-    for(const id of ["quick-block","bit-shield","grunts-guard","federation-shield"]){
+    for(const id of ["quick-block","bit-shield","grunts-guard","federation-shield","dx-federation-shield","formation-defense","defensive-matrix","zeon-fortification"]){
       if(!responseCardReady(defendingTeam,id))continue;
-      const candidates=damaged.filter(e=>e.target.team===defendingTeam&&(id==="grunts-guard"?E.gruntEligible(attacker,e.target):e.target.weapons&&e.target.zone==="board"));
+      if(id==="defensive-matrix"&&!(Number(weapon?.timeline)<=3))continue;
+      const anyDefender=["formation-defense","defensive-matrix","zeon-fortification"].includes(id);
+      const candidates=damaged.filter(e=>e.target.team===defendingTeam&&(anyDefender||(id==="grunts-guard"?E.gruntEligible(attacker,e.target):e.target.weapons&&e.target.zone==="board"&&(id!=="dx-federation-shield"||dxEF(e.target)))));
       if(candidates.length)options.set(id,candidates);
     }
     if(!options.size){onComplete();return;}
-    const reductionFor=(id,entry)=>id==="grunts-guard"?4:id==="federation-shield"?2:3+(id==="bit-shield"?E.deployedRws(state,defendingTeam).filter(r=>E.distance(r,entry.target)<=2&&E.hasLineOfSight(state,entry.target,r)).length:0);
+    const reductionFor=(id,entry)=>({"dx-federation-shield":2,"zeon-fortification":2,"formation-defense":3,"defensive-matrix":4})[id]??(id==="grunts-guard"?4:id==="federation-shield"?2:3+(id==="bit-shield"?E.deployedRws(state,defendingTeam).filter(r=>E.distance(r,entry.target)<=2&&E.hasLineOfSight(state,entry.target,r)).length:0));
     const benefit=(id,entry)=>{
       const damage=Math.max(0,entry.result.damage-(reductions[entry.target.id]||0));
       return A.damageCardValue?A.damageCardValue(entry.target,damage,-reductionFor(id,entry),E,state):Math.min(damage,reductionFor(id,entry));
@@ -695,10 +1147,16 @@
       const candidates=options.get(card.id);
       const apply=entry=>{
         useResponse(card);closeModal();const reduction=reductionFor(card.id,entry);
-        reductions[entry.target.id]=(reductions[entry.target.id]||0)+reduction;
-        addLog(`${card.name}: ${entry.target.name||"Garrison"} ได้ Damage -${reduction} จากการโจมตีครั้งนี้`);renderAll();onComplete();
+        // Formation Defense and Defensive Matrix reduce the damage to every defender.
+        for(const each of ["formation-defense","defensive-matrix"].includes(card.id)?candidates:[entry]){
+          reductions[each.target.id]=(reductions[each.target.id]||0)+reduction;
+          addLog(`${card.name}: ${each.target.name||"Garrison"} ได้ Damage -${reduction} จากการโจมตีครั้งนี้`);
+        }
+        if(card.id==="dx-federation-shield")grantUpgrade(entry.target,"shield",1);
+        if(card.id==="zeon-fortification")state.dxFortification={target:entry.target,attacker};
+        renderAll();onComplete();
       };
-      if(candidates.length===1||isAiTeam(defendingTeam)){
+      if(candidates.length===1||isAiTeam(defendingTeam)||["formation-defense","defensive-matrix"].includes(card.id)){
         apply(isAiTeam(defendingTeam)?candidates.slice().sort((a,b)=>benefit(card.id,b)-benefit(card.id,a))[0]:candidates[0]);return;
       }
       closeModal();const modal=ensureModal();
@@ -715,6 +1173,7 @@
 
   function resolveUnitDefeatWithTactics(unit,byTeam,onComplete=()=>{},attackSource=null,penaltyOrder=null) {
     if(!unit||unit.hp>0){onComplete(false);return false;}
+    if(unit.zone==="board"&&dxDefeatResponse(unit,byTeam,onComplete,attackSource,penaltyOrder))return true;
     const canTenacity=!uniCombatBlocked(unit.team)&&!E.responsesBlocked(attackSource,[unit],unit.team)&&(unit?.originalId||unit?.id)==="barbatos-lupus-rex"&&unit.zone==="board"&&responseCardReady(unit.team,"iron-blooded-tenacity");
     if(!canTenacity){
       const defeated=E.defeatUnit(state,unit,byTeam,penaltyOrder);
@@ -1378,6 +1837,7 @@
     unit.nextAttackDiscount=0;
     unit.lastShotBonus=false;
     unit.nextAttackCriticalOverdrive=false;
+    dxClearActivation(unit);
   }
 
   function finishDefeatedActiveActivation(unit,source="Response") {
@@ -1654,6 +2114,7 @@
         addLog("Super Alloy Z: Mazinger Z ได้รับ Shield Upgrade 1 จากการ Deploy");
         queueUnitStateFx(unit,"upgrade","+SHIELD");
       }
+      if(exUnitId(unit)==="dx-guntank")addLog("Fueled: Guntank ได้ Energy 1 หลัง Deploy");
     }
     state.activeUnitId = unit.id;
     contextAnchor=null;
@@ -2089,6 +2550,7 @@
           : `<g class="objective-flag ${f.team}" aria-label="Objective ${f.team === "neutral" ? "ยังไม่มีผู้ครอบครอง" : `ครอบครองโดย ${teamName(f.team)}`}"><title>Objective · ${E.objectiveVp(f.objective)} VP เมื่อจบ Phase</title><path class="objective-pole" d="M ${cx-7} ${cy+13} V ${cy-12}"></path><path class="objective-cloth" d="M ${cx-6} ${cy-11} L ${cx+11} ${cy-6} L ${cx-6} ${cy+1} Z"></path><path class="objective-base" d="M ${cx-13} ${cy+13} H ${cx-1}"></path><text class="obj-number" x="${cx+1}" y="${cy-5}">${f.objective.number??""}</text><g class="obj-vp"><rect x="${cx-18}" y="${cy+14}" width="36" height="12" rx="3"/><text x="${cx}" y="${cy+23}">${E.objectiveVp(f.objective)} VP</text></g></g>`}</g>` : ""}
         ${f?.type==="garrison"?rwsStatusBadge(f,cx,cy,14):""}
         ${E.supplyScenario(state)&&groundObjectives.length&&(f?.type!=="objective"||groundObjectives.length>1)?`<g class="ground-objective-tag"><rect x="${cx-24}" y="${cy+10}" width="${Math.max(23,groundObjectives.length*11+12)}" height="12" rx="3"/><text x="${cx-19}" y="${cy+19}">⚑ ${groundObjectives.map(o=>o.number).join("/")}</text></g>`:""}
+        ${dxMineMarkup(q,r,cx,cy)}
       </g>`;
     }
     let units = "";
@@ -3225,7 +3687,7 @@
       },continueMovement,{inspectUnits:[enforcer,unit],movementType});
       return;
     }
-    paProtectiveShot(unit,continueMovement);
+    dxMovementResponses(unit,()=>paProtectiveShot(unit,continueMovement));
   }
 
   function afterUnitMove(unit, movementType, afterEffects=null, movementOccurred=true, options={}) {
@@ -3283,6 +3745,7 @@
 
   function beginAttackFor(unit,weapon,options={}) {
     if(!unit||unit.zone!=="board")return false;
+    if(unit.dxNextAttack?.ignoreLos&&!weapon.ignoreLos)weapon={...weapon,ignoreLos:true};
     if(usesSpecialAoeLine(weapon))return beginTwinBusterAttack(unit,weapon,options);
     const engaged=E.engagedTargets(state,unit);
     const targets=E.legalWeaponTargets(state,unit,weapon);
@@ -3382,7 +3845,7 @@
     weapon={...weapon};
     const targets=options.fixedTargets?options.fixedTargets.slice():twinBusterTargets(attacker,rotation,weapon);
     if(!targets.length){addLog(`${weapon.name}: ทิศทางนี้ไม่มีเป้าหมายที่โจมตีได้`);beginTwinBusterAttack(attacker,weapon,options);return;}
-    weapon=consumeCriticalOverdrive(attacker,weapon);
+    weapon=dxConsumeNextAttack(attacker,consumeCriticalOverdrive(attacker,weapon));
     weapon.aoeTargets=targets;
     options=uniScopedOptions(attacker,targets,options);
     clearAdvanceUndo(attacker);
@@ -3408,7 +3871,7 @@
       lastDice=master;
       addLog(`${attacker.name} ใช้ ${weapon.name} ใส่เป้าหมาย ${targets.length} จุดด้วย Attack Roll ชุดเดียว`);
       renderAll();
-      showDiceRoll(master,weapon.name.toUpperCase(),()=>exPermet(attacker,surrogate,weapon,master,()=>uniReacquisition(attacker,surrogate,weapon,master,()=>resolveDisarmReroll(attacker,surrogate,weapon,master,()=>paInspiringPresence(attacker,surrogate,weapon,master,()=>{
+      showDiceRoll(master,weapon.name.toUpperCase(),()=>exPermet(attacker,surrogate,weapon,master,()=>uniReacquisition(attacker,surrogate,weapon,master,()=>resolveDisarmReroll(attacker,surrogate,weapon,master,()=>paInspiringPresence(attacker,surrogate,weapon,master,()=>dxAfterRoll(attacker,targets,weapon,master,()=>{
         offerStrikethrough(attacker,targets,weapon,master,()=>{
           const results=targets.map(target=>{
             const targetSurrogate=target.weapons?target:{...target,upgrades:{shield:0,speed:0,strength:0},statuses:{slow:false,fracture:false,disarm:false}};
@@ -3465,9 +3928,9 @@
               applyNext();
             };
             applyAll();
-          });
+          },weapon);
         });
-      })))),{sharedThreshold:true,aoeDisplay:master.aoeDisplay,manualClose:!isAiTeam(attacker.team),aiRoll:isAiTeam(attacker.team)});
+      }))))),{sharedThreshold:true,aoeDisplay:master.aoeDisplay,manualClose:!isAiTeam(attacker.team),aiRoll:isAiTeam(attacker.team)});
     });
   }
 
@@ -3476,7 +3939,7 @@
     options=uniScopedOptions(attacker,[garrison],options);
     // Garrison attacks use the same Before/After Attack Roll Tactic windows as Unit attacks.
     if(!options.attackCommitted)weapon={...weapon};
-    if(!options.attackCommitted)weapon=consumeCriticalOverdrive(attacker,weapon);
+    if(!options.attackCommitted)weapon=dxConsumeNextAttack(attacker,consumeCriticalOverdrive(attacker,weapon));
     const committedOptions=options.attackCommitted?options:{...options,attackCommitted:true};
     if(!options.attackCommitted){
       clearAdvanceUndo(attacker);
@@ -3518,7 +3981,7 @@
           offerAnotherTimeline(attacker,surrogate,weapon,result,()=>{
             offerNewtypeReroll(attacker,surrogate,weapon,result,()=>{
               offerWeaponAfterRollEffect(attacker,surrogate,weapon,()=>{
-                resolveDisarmReroll(attacker,surrogate,weapon,result,()=>{
+                resolveDisarmReroll(attacker,surrogate,weapon,result,()=>dxAfterRoll(attacker,[garrison],weapon,result,()=>{
                   const reductions={};
                   offerAfterAttackRollTactics(attacker,garrison,weapon,result,reductions,()=>{
                     const dealDamageAndFinish=()=>{
@@ -3543,7 +4006,7 @@
                     if(criticalEffectsActive(result)&&weapon.criticalTiming!=="afterCombatDamage")applyCritical(attacker,garrison,weapon,result,dealDamageAndFinish);
                     else dealDamageAndFinish();
                   });
-                });
+                }));
               });
             });
           });
@@ -3593,6 +4056,8 @@
 
   function applyUnitDamagePending(source,target,amount,label,sourceType="direct") {
     const to={q:target.q,r:target.r};
+    const dxBonus=dxJudgement(source,target,sourceType)+dxCollisionBonus(source,sourceType);
+    if(dxBonus){amount+=dxBonus;addLog(`${label}: Damage +${dxBonus} (${dxCollisionBonus(source,sourceType)?"Veteran Swing":"Judgement of Zeon"})`);}
     const applied=E.applyDamage(target,amount,{sourceType});
     if(applied.blocked)addLog(`${label}: Shield ของ ${target.name} ป้องกัน Damage ${applied.blocked}`);
     addLog(`${label}: ${target.name} รับ Damage ${applied.taken}${applied.fractured?" (Fracture +3)":""}`);
@@ -3605,7 +4070,7 @@
     const {target,to,scoringTeam}=pending;
     resolveUnitDefeatWithTactics(target,scoringTeam,defeated=>{
       if(pending.taken>0)playDamageFeedback({to,targetUnitId:target.id,destroyed:defeated});
-      renderAll();paSayla(()=>onComplete({...pending,defeated,to}));
+      renderAll();paSayla(()=>dxColonySuppression(pending,defeated,()=>onComplete({...pending,defeated,to})));
     },null,pending.penaltyOrder);
   }
 
@@ -3760,7 +4225,7 @@
     // Clone the printed weapon for this declared attack so temporary Tactic modifiers
     // never leak into later attacks from the Unit card.
     if(!options.attackCommitted)weapon={...weapon};
-    if(!options.attackCommitted)weapon=consumeCriticalOverdrive(attacker,weapon);
+    if(!options.attackCommitted)weapon=dxConsumeNextAttack(attacker,consumeCriticalOverdrive(attacker,weapon));
     const committedOptions=options.attackCommitted?options:{...options,attackCommitted:true};
     if(!options.attackCommitted){
       clearAdvanceUndo(attacker);
@@ -3801,7 +4266,7 @@
         addLog(`${attacker.name} ใช้ ${weapon.name}: ${result.hits} Hit · ${result.criticals} Critical`);
         renderAll();
         showAttackDiceRoll(result,weapon,weapon.name,()=>offerAnotherTimeline(attacker,defender,weapon,result,()=>offerNewtypeReroll(attacker,defender,weapon,result,()=>offerWeaponAfterRollEffect(attacker,defender,weapon,()=>resolveDisarmReroll(attacker,defender,weapon,result,()=>offerCheckmateUpgrade(attacker,defender,()=>paTossAway(attacker,defender,()=>paInspiringPresence(attacker,defender,weapon,result,()=>{
-          offerAfterAttackRollTactics(attacker,defender,weapon,result,pendingAttack.reductions,finishAttack);
+          dxAfterRoll(attacker,[defender],weapon,result,()=>offerAfterAttackRollTactics(attacker,defender,weapon,result,pendingAttack.reductions,finishAttack));
         }))))))));
       });
     }});
@@ -3963,6 +4428,9 @@
     if (weapon.critical==="disarm") applyDebuff(defender,"disarm");
     if (weapon.critical==="push2") { beginPushDirection(attacker,defender,2,onComplete,"Shoulder Bash Critical"); return; }
     if (weapon.critical==="push1Slow") { applyDebuff(defender,"slow");beginPushDirection(attacker,defender,1,onComplete,`${weapon.name} Critical`);return; }
+    if(weapon.critical==="gainEnergy"){attacker.energy+=1;addLog(`${weapon.name} Critical: ${attacker.name} ได้ Energy 1`);}
+    if(weapon.critical==="push1"){beginPushDirection(attacker,defender,1,onComplete,`${weapon.name} Critical`);return;}
+    if(weapon.critical==="destroyUpgrade"){chooseUpgradeForTactic(attacker.team,defender,`${weapon.name} Critical`,()=>onComplete());return;}
     onComplete();
   }
 
@@ -4303,6 +4771,7 @@
     }
     const spend=()=>{clearAdvanceUndo(unit);unit.energy-=energyCost;markCommandAbilityUsed(ability);};
     if(ability.id==="rescue-maneuver"){rescueGarrison(unit,3,false,spend,()=>renderAll(),{requireLos:true});return;}
+    if(dxCommand(ability.id)){dxUseCommand(unit,ability,spend);return;}
     if(ability.id==="material-transfer"){exChoose(unit.team,uniTargets(unit).filter(t=>t.team===unit.team),ability.name,t=>uniTransfer(unit,t,spend),()=>renderAll(),t=>t.name,t=>t.upgrades.strength);return;}
     if(unit.rwsType){
       if(ability.id==="sundering-strike"){selectEnemy(unit,1,ability.name,t=>{spend();applyDebuff(t,"fracture");renderAll();},()=>true,{ignoreLos:true});return;}
@@ -4514,7 +4983,7 @@
   }
 
   function rescueGarrison(unit,range,useAction,onSuccess=null,onComplete=()=>{},options={}) {
-    const targets=state.garrisons.filter(g=>g.team===unit.team&&E.distance(unit,g)<=range&&(!options.requireLos||E.hasLineOfSight(state,unit,g))).sort((a,b)=>E.distance(unit,a)-E.distance(unit,b));
+    const targets=state.garrisons.filter(g=>g.team===unit.team&&(!options.only||g===options.only)&&E.distance(unit,g)<=range&&(!options.requireLos||E.hasLineOfSight(state,unit,g))).sort((a,b)=>E.distance(unit,a)-E.distance(unit,b));
     if (!targets.length) { addLog("ไม่มีกองรักษาการณ์ฝ่ายเดียวกันในระยะ Rescue");renderAll();return false; }
     const commit=target=>{
       clearAdvanceUndo(unit);
@@ -4523,7 +4992,7 @@
       if((unit?.originalId||unit?.id)==="mechazawa")queueHackingSystem(unit.team);
       if(onSuccess)onSuccess();
       addLog(`${unit.name} Rescue Garrison สำเร็จ — +${D.rules.rescue.vp} VP`);
-      const continueResponses=()=>{const next=()=>offerEscapeFromSide7(unit,()=>offerRescueMechanics(unit,()=>offerHackingSystem(unit,onComplete)));if((unit.originalId||unit.id)==="torohachi")uniSupply(unit,next);else next();};
+      const continueResponses=()=>{const next=()=>dxVernier(unit,()=>offerEscapeFromSide7(unit,()=>offerRescueMechanics(unit,()=>offerHackingSystem(unit,onComplete))));if((unit.originalId||unit.id)==="torohachi")uniSupply(unit,next);else next();};
       const rescueCards=["shield-recovery","logistics-relay"].filter(id=>factionHasTactic(unit.team,id)&&inHand(unit.team,id)&&!isUsed(id,unit.team)).map(id=>getTactic(id,unit.team));
       if(rescueCards.length&&!state.activation.tacticUsed[unit.team])openResponse(rescueCards,card=>{useResponse(card);if(card.id==="shield-recovery")grantUpgrade(unit,"shield",1);else grantUpgrade(unit,"speed",1);closeModal();renderAll();continueResponses();},continueResponses,{inspectUnits:[unit]});
       else continueResponses();
@@ -4561,6 +5030,7 @@
     if(card.team==="witch"&&card.timing==="COMMAND")return exCommandIssue(card,unit);
     if(card.team==="unicorn"&&card.timing==="COMMAND")return uniCommandIssue(card,unit);
     if(card.team==="pa01"&&card.timing==="COMMAND")return paCommandIssue(card,unit);
+    if(card.team==="dx01"&&card.timing==="COMMAND")return dxCommandIssue(card,unit);
     if(card.id==="entrenched-position"&&(unit?.originalId||unit?.id)!=="guntank")return "ใช้ได้เมื่อ Guntank กำลังทำงาน";
     if(card.id==="forward-artillery"&&(unit?.originalId||unit?.id)!=="guncannon")return "ใช้ได้เมื่อ Guncannon กำลังทำงาน";
     if(card.id==="last-shot-counts"&&(unit?.originalId||unit?.id)!=="gundam")return "ใช้ได้เมื่อ Gundam กำลังทำงาน";
@@ -4656,6 +5126,7 @@
     if(card.team==="witch"){exUseTactic(card,unit);return;}
     if(card.team==="unicorn"){uniUseTactic(card,unit);return;}
     if(card.team==="pa01"){paUseTactic(card,unit);return;}
+    if(card.team==="dx01"){dxUseTactic(card,unit);return;}
     if(card.id==="gundam-go"){resolveGundamGo(card);return;}
     if(card.id==="kira-kira"){markCommand(card);unit.nextAttackCriticalOverdrive=true;addLog(`KIRA KIRA!: ${unit.name} เตรียมการโจมตี — Damage +1 ต่อ Critical ทุกลูก`);}
     else if (card.id==="built-to-last") { markCommand(card);const repair=totalUpgrades(unit);unit.hp=Math.min(unit.maxHp,unit.hp+repair);addLog(`${unit.name} ซ่อม HP ${repair}`); }
@@ -5047,6 +5518,9 @@
     if((unit?.originalId||unit?.id)==="gquuuuuux")return A.attacksFrom(state,unit,D,E).length?{slot:1,score:58}:null;
     if((unit?.originalId||unit?.id)==="gfred")return A.attacksFrom(state,unit,D,E).length?{slot:1,score:57}:null;
     if((unit?.originalId||unit?.id)==="mechazawa")return aiMotorcycleChoice(unit)?{slot:1,score:40}:null;
+    if(exUnitId(unit)==="dx-guntank"){const w=unit.weapons.find(x=>x.id==="dx-120mm");return w&&!w.dxBase&&!state.activation.actionUsed&&E.legalWeaponTargets(state,unit,{...w,range:w.range+3,ignoreLos:true}).length>E.legalWeaponTargets(state,unit,w).length?{slot:1,score:50}:null;}
+    if(exUnitId(unit)==="dx-ball")return (state.rescuedGarrisons?.[unit.team]||0)>0&&state.units.some(u=>u!==unit&&u.team===unit.team&&u.zone==="board"&&u.maxHp-u.hp>=2&&uniInRange(unit,u,3))?{slot:1,score:45}:null;
+    if(exUnitId(unit)==="dx-zaku-minelayer")return dxMineSupply(unit)>0&&E.livingEnemies(state,unit).some(t=>E.distance(unit,t)<=5)&&dxMineCells(unit).length?{slot:1,score:42}:null;
     return null;
   }
 

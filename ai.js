@@ -627,6 +627,22 @@
       "field-engineers": damaged>0 ? Math.min(4,damaged)*18 : -Infinity,
       "thrust-boosters": (unit.upgrades?.speed||0)===0 && !attacks.length && !engine.carriedObjective(state,unit) ? 52 : 28,
       "armor-shatter": state.units.some(enemy=>enemy.team!==unit.team&&enemy.zone==="board"&&engine.distance(unit,enemy)===1&&!enemy.statuses?.fracture) ? 60 : -Infinity,
+      // DX01
+      "focus": [unit.command,unit.command2].some(c=>(c?.energy||0)>unit.energy) ? 52 : 30,
+      "patch-system": damaged>=2||Object.values(unit.statuses||{}).some(Boolean) ? 48+damaged*5 : -Infinity,
+      "clean-shot": visibleEnemyUnits.some(t=>t.hp<=1) ? 90 : visibleEnemyUnits.length ? 40 : -Infinity,
+      "pin-down": enemyUnits.some(t=>engine.distance(unit,t)<=2&&engine.hasLineOfSight(state,unit,t)&&!t.statuses?.slow) ? 52 : -Infinity,
+      "dx-shoulder-bash": enemyUnits.some(t=>engine.distance(unit,t)===1) ? 44 : -Infinity,
+      "dominion-of-zeong": enemyUnits.filter(t=>engine.distance(unit,t)<=3&&engine.hasLineOfSight(state,unit,t)).length*26,
+      "zeonic-devotion": 54,
+      "through-the-debris": attacks.length ? 54 : -Infinity,
+      "federation-advance": attacks.length ? 53 : -Infinity,
+      "dig-in": enemyUnits.some(t=>engine.distance(unit,t)<=4) ? 60 : -Infinity,
+      "ball-reinforcements": state.currentTick<=17 ? 70 : -Infinity,
+      "oggo-reinforcements": state.currentTick<=17 ? 70 : -Infinity,
+      "three-man-team": state.units.filter(u=>u.team===unit.team&&u.zone==="board"&&["RX-78-2","RX-77-2","RX-75"].includes(u.model)&&attacksFrom(state,u,data,engine).length).length*30,
+      "contest-ground": adjacentObjective ? 80 : -Infinity,
+      "minefield-cascade": (state.dxMines||[]).some(m=>m.team===unit.team&&enemyUnits.some(t=>engine.distance(t,m)<=2)) ? 55 : -Infinity,
       "ghost-step": card.id==="ghost-step"?(()=>{const reachable=engine.reachable(state,unit,2);const current=positionScore(state,unit,unit.q,unit.r,data,engine);const best=chooseMove(state,unit,reachable.keys(),data,engine,false);return best&&best.score>=current+8?46+Math.min(24,best.score-current):-Infinity;})():-Infinity
     };
     let score=scores[card.id]??-Infinity;
@@ -799,6 +815,13 @@
     if(["formative-strength","systematic-elimination","saylas-encouragement","protective-shot"].includes(card.id))return true;
     if(card.id==="interference")return (context.interferenceDice||0)>=4;
     if (["iron-grip", "shield-recovery", "logistics-relay", "exploited-chaos"].includes(card.id)) return true;
+    // DX01
+    if(["cowardly-reflex","zaku-ambush-tactics","last-shooting","colony-suppression","veteran-swing","bold-stand"].includes(card.id))return true;
+    if(card.id==="federation-fire"||card.id==="underdog-strike")return context.attackBoostValue===undefined?true:context.attackBoostValue>=18;
+    if(["dx-federation-shield","formation-defense","defensive-matrix","zeon-fortification"].includes(card.id)){
+      const damage=Math.max(0,context.damage||0), hp=Number.isFinite(context.hp)?context.hp:Infinity;
+      return context.blockValue===undefined?(damage>=2||damage>=hp):context.blockValue>=18;
+    }
     return false;
   }
 

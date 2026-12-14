@@ -17,7 +17,7 @@ function harness(factions={fed:'white-devil',zeon:'zeon'}){
   finishDefeatedActiveActivation:()=>false,appendDiceRoll:(r,i,l,cb)=>cb(),showDiceRoll:(r,l,cb)=>cb(),
   activeUnit:()=>state.units.find(u=>u.id===state.activeUnitId),
   payTimeline:(u,n)=>{E.advanceUnitTimeline(state,u,n);state.activation.timelineSpent+=n;},
-  useResponse(){},inHand:()=>false,isUsed:()=>false,getTactic:()=>({id:'iron-grip'}),
+  useResponse(){},inHand:()=>false,responseCardReady:()=>false,isUsed:()=>false,getTactic:()=>({id:'iron-grip'}),
   canUseCommandAbility:()=>true,markCommandAbilityUsed(){},markCommand(){},
   grantUpgrade:(u,k,n)=>u.upgrades[k]+=n,
   showCard(){},offerNewtypeReroll:(a,b,w,r,cb)=>cb(),offerAnotherTimeline:(a,b,w,r,cb)=>cb(),
@@ -33,7 +33,7 @@ function harness(factions={fed:'white-devil',zeon:'zeon'}){
  };
  vm.createContext(c);
  c.load=(...names)=>{for(const name of names){const start=src.indexOf('  function '+name+'(');assert(start>=0,name);let end=src.indexOf('\n  function ',start+1);const asyncEnd=src.indexOf('\n  async function ',start+1);if(asyncEnd>=0&&asyncEnd<end)end=asyncEnd;vm.runInContext(src.slice(start,end),c);}};
- c.load("uniCombatBlocked","uniScopedOptions","uniType","uniInRange","uniTargets","uniReacquisition","uniOfferSynchrony","exPermet","exOfferChallenge","exLockdown","offerBeforeAttackRollTacticsCore","offerWeaponAfterRollEffectCore","onBase","exUnitId","paIs","paTossAway","paInspiringPresence","paCoordinatedPayload","paFormativeReady","paSystematicReady","paInterference","paAfterCombat","paSayla","paProtectiveShot","paCommandIssue","paUseTactic");
+ c.load("uniCombatBlocked","uniScopedOptions","uniType","uniInRange","uniTargets","uniReacquisition","uniOfferSynchrony","exPermet","exOfferChallenge","exLockdown","offerBeforeAttackRollTacticsCore","offerWeaponAfterRollEffectCore","onBase","exUnitId","paIs","paTossAway","paInspiringPresence","paCoordinatedPayload","paFormativeReady","paSystematicReady","paInterference","paAfterCombat","paSayla","paProtectiveShot","paCommandIssue","paUseTactic","dxIs","dxTraits","dxEF","dxZeon","dxOnBoard","dxAllies","dxOpponent","dxBlocked","dxSurrogate","dxRun","dxBack","dxDraw","dxPayTimeline","dxJudgement","dxCollisionBonus","dxColonySuppression","dxMines","dxMineSupply","dxMineVictims","dxMineCells","dxMineScore","dxDetonate","dxMineMarkup","dxMovementResponses","dxDetonateMines","dxReactiveFire","dxCowardlyReflex","dxZakuAmbush","dxResetChallenge","dxBoldStand","dxBeforeRoll","dxAfterRoll","dxAfterCombat","dxThreePronged","dxDefeatResponse","dxVernier","dxConsumeNextAttack","dxClearActivation","dxCommand","dxUseCommand","dxMovableGarrisonCells","dxMoveGarrison","dxContest","dxAddReinforcement","dxThreeMan","dxCommandIssue","dxUseTactic");
  c.unit=(id,q,r,hp)=>{const u=state.units.find(u=>u.id===id);assert(u,id);Object.assign(u,{q,r,zone:'board',hp:hp??u.maxHp});return u;};return c;
 }
 function found(name,run){try{run();console.log('✓ '+name);}catch(e){console.error('✗ '+name+'\n'+e.stack);process.exitCode=1;}}
@@ -564,8 +564,8 @@ found('AI Command selection falls back to the next eligible card instead of aban
  const c=harness({fed:'white-devil',zeon:'rival'});const a=c.unit('hero-gundam',0,0,2);c.unit('gundam-vidar',0,1);c.state.activeUnitId=a.id;c.state.hands.fed=['field-engineers','armor-upgrade','limiter-release'];
  assert.equal(AI.chooseCommandTactic(c.state,a,D,E).id,'field-engineers');assert.equal(AI.chooseCommandTactic(c.state,a,D,E,card=>card.id!=='field-engineers').id,'armor-upgrade');assert.equal(AI.chooseCommandTactic(c.state,a,D,E,()=>false),null);
 });
-found('All 98 unit, tactic and RWS card paths and their unit/RWS icons resolve after asset reorganization',()=>{
- const cards=[...D.units,...D.tactics,...Object.values(D.rwsTypes)];assert.equal(cards.length,98);assert.equal(new Set(cards.map(c=>c.card)).size,98);
+found('All 138 unit, tactic and RWS card paths and their unit/RWS icons resolve after asset reorganization',()=>{
+ const cards=[...D.units,...D.tactics,...Object.values(D.rwsTypes)];cards.push(D.zeongHead,...Object.values(D.reinforcements));assert.equal(cards.length,141);assert.equal(new Set(cards.map(c=>c.card)).size,141);
  for(const card of cards){assert(fs.existsSync(base+card.card),card.card);if(card.icon)assert(fs.existsSync(base+card.icon),card.icon);}
  for(const side of ['red','blue'])for(const kind of ['base','garrison'])assert(fs.existsSync(base+`assets/tokens/${kind}-${side}.png`));
  for(const kind of ['shield','speed','strength','fracture','slow','disarm','energy','mystery'])assert(fs.existsSync(base+`assets/tokens/${kind}.png`));
@@ -801,14 +801,14 @@ found('Twin Buster mixed AoE resolves damage on a clear target only, leaving blo
 });
 found('Mixed defense window exposes all four cards and applies only the selected reduction',()=>{
  const c=harness({fed:'white-devil',zeon:'witch'}),a=c.unit('hero-gundam',3,3),d=c.unit('aerial',3,4),r=E.ownRws(c.state,d);a.vp=99;assert(E.placeRws(c.state,r,4,4));
- c.A=AI;c.load('offerQuickBlock');c.responseCardReady=()=>true;c.getTactic=(id,team)=>({id,ownerTeam:team});let calls=0,done=0;const reductions={[d.id]:1};
+ c.A=AI;c.load('offerQuickBlock');c.responseCardReady=(team,id)=>['quick-block','bit-shield','grunts-guard','federation-shield'].includes(id);c.getTactic=(id,team)=>({id,ownerTeam:team});let calls=0,done=0;const reductions={[d.id]:1};
  c.openResponse=(cards,play,skip,context)=>{assert.deepEqual(Array.from(cards,x=>x.id),['quick-block','bit-shield','grunts-guard','federation-shield']);assert(context.responseContexts['bit-shield']);calls++;play(cards[1]);};c.useResponse=()=>{};c.offerQuickBlock(a,[{target:d,result:{damage:8}}],reductions,()=>done++);assert.equal(calls,1);assert.equal(done,1);assert.equal(reductions[d.id],5);
 });
 found('Invalid Grunt’s Guard cannot hide another valid defensive Response',()=>{
- const c=harness({fed:'white-devil',zeon:'witch'}),a=c.unit('hero-gundam',3,3),d=c.unit('aerial',3,4);a.vp=1;d.vp=20;c.A=AI;c.load('offerQuickBlock');c.responseCardReady=()=>true;c.getTactic=(id,team)=>({id,ownerTeam:team});let done=0;c.openResponse=(cards,play,skip)=>{assert(!cards.some(x=>x.id==='grunts-guard'));skip();};c.offerQuickBlock(a,[{target:d,result:{damage:5}}],{},()=>done++);assert.equal(done,1);
+ const c=harness({fed:'white-devil',zeon:'witch'}),a=c.unit('hero-gundam',3,3),d=c.unit('aerial',3,4);a.vp=1;d.vp=20;c.A=AI;c.load('offerQuickBlock');c.responseCardReady=(team,id)=>['quick-block','bit-shield','grunts-guard','federation-shield'].includes(id);c.getTactic=(id,team)=>({id,ownerTeam:team});let done=0;c.openResponse=(cards,play,skip)=>{assert(!cards.some(x=>x.id==='grunts-guard'));skip();};c.offerQuickBlock(a,[{target:d,result:{damage:5}}],{},()=>done++);assert.equal(done,1);
 });
 found('Grunt’s Guard remains available on lower-VP RWS even if Quick Block is in hand',()=>{
- const c=harness({fed:'white-devil',zeon:'witch'}),a=c.unit('hero-gundam',3,3),d=c.unit('aerial',3,4),r=E.ownRws(c.state,d);a.vp=99;assert(E.placeRws(c.state,r,4,4));c.A=AI;c.load('offerQuickBlock');c.responseCardReady=()=>true;c.getTactic=(id,team)=>({id,ownerTeam:team});const reductions={};c.openResponse=(cards,play)=>{assert.deepEqual(Array.from(cards,x=>x.id),['grunts-guard']);play(cards[0]);};c.offerQuickBlock(a,[{target:r,result:{damage:3}}],reductions,()=>{});assert.equal(reductions[r.id],4);
+ const c=harness({fed:'white-devil',zeon:'witch'}),a=c.unit('hero-gundam',3,3),d=c.unit('aerial',3,4),r=E.ownRws(c.state,d);a.vp=99;assert(E.placeRws(c.state,r,4,4));c.A=AI;c.load('offerQuickBlock');c.responseCardReady=(team,id)=>['quick-block','bit-shield','grunts-guard','federation-shield'].includes(id);c.getTactic=(id,team)=>({id,ownerTeam:team});const reductions={};c.openResponse=(cards,play)=>{assert.deepEqual(Array.from(cards,x=>x.id),['grunts-guard']);play(cards[0]);};c.offerQuickBlock(a,[{target:r,result:{damage:3}}],reductions,()=>{});assert.equal(reductions[r.id],4);
 });
 found('AI chooses the highest-benefit legal defensive Response instead of first card',()=>{
  const c=harness();c.A=AI;c.isAiTeam=()=>true;c.tacticOwner=card=>card.ownerTeam;c.showAiTacticCard=(card,cb)=>cb();c.load('openResponse');let chosen;c.openResponse(['quick-block','bit-shield','grunts-guard'].map(id=>({id,ownerTeam:'zeon'})),card=>chosen=card.id,()=>chosen='skip',{responseContexts:{'quick-block':{blockValue:30,responsePriority:30},'bit-shield':{blockValue:75,responsePriority:75},'grunts-guard':{blockValue:40,responsePriority:40}}});assert.equal(chosen,'bit-shield');
@@ -977,4 +977,57 @@ found('PA01 Stunning Shot moves each unit target up 1 Timeline for Energy 1; Int
  const c=harness({fed:'pa01',zeon:'zeon'});c.exChoose=(o,opts,l,choose)=>choose(opts[0]);const g=c.unit('pa-guncannon',3,3),d=c.unit('zaku-line',3,5);g.energy=1;const before=d.nextAt;
  let done=0;c.paAfterCombat(g,[d],g.weapons[1],{criticals:0},0,()=>done++);assert.equal(done,1);assert.equal(g.energy,0);assert.notEqual(d.nextAt,before);
  const w={...g.weapons[1]};const acc=E.attackAccuracy(c.state,d,g,w);w.tacticAccuracyBonus=-2;assert.equal(E.attackAccuracy(c.state,d,g,w),acc-2);
+});
+// ---- DX01 (Deluxe Set 01) ----
+function dxHarness(fedUnits,zeonUnits){
+ D.customTeams={'custom-1':{name:'A',units:fedUnits,deck:[]},'custom-2':{name:'B',units:zeonUnits,deck:[]}};
+ D.teams['custom-1']={name:'A',short:'A'};D.teams['custom-2']={name:'B',short:'B'};
+ const c=harness({fed:'custom-1',zeon:'custom-2'});
+ c.dx=(id,side,q,r)=>{const u=c.state.units.find(u=>u.originalId===id&&u.team===side);assert(u,id);Object.assign(u,{q,r,zone:'board'});return u;};
+ c.GA_CUSTOM=require(base+'custom-teams.js');return c;
+}
+found('DX01 engine passives: Accuracy +1, Hyper Bazooka vs 9+ VP, Entrenched, Basic Model, Fueled, Damage +5',()=>{
+ const c=dxHarness(['dx-gm','dx-gundam','dx-guntank'],['dx-zeong','dx-zaku-i','dx-oggo']),s=c.state;s.objectives=[];
+ const gm=c.dx('dx-gm','fed',3,3),gun=c.dx('dx-gundam','fed',5,5),tank=c.dx('dx-guntank','fed',8,8),zeong=c.dx('dx-zeong','zeon',3,5),zaku=c.dx('dx-zaku-i','zeon',8,9);
+ const spray=gm.weapons[0];assert.equal(E.attackAccuracy(s,gm,zeong,spray)-E.attackAccuracy(s,gm,zeong,gm.weapons[1]),1);
+ const baz=gun.weapons[1];assert.equal(E.attackStrengthBonus(s,gun,zeong,baz),3);assert.equal(E.attackStrengthBonus(s,gun,zaku,baz),0);
+ assert.equal(E.attackStrengthBonus(s,tank,zaku,tank.weapons[1]),0);assert(E.pushDirectionOptions(s,zaku,tank).length);
+ s.objectives=[{id:'o',q:8,r:7,owner:null}];assert.equal(E.attackStrengthBonus(s,tank,zaku,tank.weapons[1]),2);
+ assert.equal(E.pushDirectionOptions(s,zaku,tank).length,0);assert.equal(E.pullDirectionOptions(s,zaku,tank).length,0);assert(E.pushDirectionOptions(s,gun,tank).length);
+ const t0=gm.nextAt,z0=zaku.nextAt;gm.hp=0;E.defeatUnit(s,gm,'zeon');assert.equal(gm.nextAt,t0+1);zaku.hp=0;E.defeatUnit(s,zaku,'fed');assert.equal(zaku.nextAt,z0+1);
+ tank.zone='reserve';tank.energy=0;E.beginDeploy(s,tank);assert.equal(tank.energy,1);
+ const r=E.attackResultFromDice(s,gun,zeong,{strength:1,critical:'damage5'},[10]);assert.equal(r.damage,6);
+});
+found('DX01 Zeong: Emergency Escape keeps Zeong undefeated as Zeong Head; Head defeat gives 9 VP, Timeline penalty and Zeong in Reserve (FAQ Q.42)',()=>{
+ const c=dxHarness(['dx-gundam'],['dx-zeong']),s=c.state;const z=c.dx('dx-zeong','zeon',3,3);z.energy=2;z.upgrades.shield=1;z.statuses.slow=true;
+ c.exChoose=(o,opts,l,choose)=>choose(opts[0]);c.queueUnitStateFx=()=>{};let out=null;z.hp=0;const vp=s.vp.fed,tl=z.nextAt;
+ assert(c.dxDefeatResponse(z,'fed',d=>out=d,null,null));assert.equal(out,false);assert.equal(z.zone,'board');assert.equal(z.name,'Zeong Head');assert.equal(z.hp,3);assert.equal(z.energy,1);assert.equal(z.upgrades.shield,1);assert(z.statuses.slow);assert.equal(s.vp.fed,vp);assert.equal(z.nextAt,tl);
+ assert.equal(c.dxDefeatResponse(z,'fed',()=>{},null,null),false);
+ z.hp=0;E.defeatUnit(s,z,'fed');assert.equal(s.vp.fed,vp+9);assert.equal(z.nextAt,tl+2);assert.equal(z.zone,'reserve');assert.equal(z.name.startsWith('Zeong'),true);assert.equal(z.zeongHead,false);assert.equal(z.hp,13);assert.equal(z.weapons.length,2);
+});
+found('DX01 Reinforcements join the Reserve at the end of the next round and leave the game when defeated (FAQ Q.47/Q.109)',()=>{
+ const c=dxHarness(['dx-ball'],['dx-oggo']),s=c.state;const ball=c.dx('dx-ball','fed',3,3);s.currentTick=4;const before=s.units.length;
+ c.dxAddReinforcement(ball,{name:'Ball Reinforcements'});assert.equal(s.units.length,before+1);const r=s.units.at(-1);
+ assert.equal(r.hp,5);assert.equal(r.reinforcement,true);assert.equal(r.zone,'reserve');assert.equal(r.nextAt,5);assert.equal(r.originalId,'dx-ball');
+ Object.assign(r,{zone:'board',q:4,r:4,hp:0});const vp=s.vp.zeon;E.defeatUnit(s,r,'zeon');assert.equal(s.vp.zeon,vp+5);assert.equal(r.removedFromGame,true);assert.equal(r.nextAt,Infinity);
+});
+found('DX01 Judgement of Zeon adds 1 to non-combat Damage only, from Zeong or Zeon allies within 4 hexes',()=>{
+ const c=dxHarness(['dx-gundam'],['dx-zeong','dx-zaku-i','dx-oggo']),s=c.state;const z=c.dx('dx-zeong','zeon',3,3),k=c.dx('dx-zaku-i','zeon',3,6),o=c.dx('dx-oggo','zeon',12,10),g=c.dx('dx-gundam','fed',4,4);
+ assert.equal(c.dxJudgement(z,g,'tactic'),1);assert.equal(c.dxJudgement(k,g,'collision'),1);assert.equal(c.dxJudgement(o,g,'ability'),0);assert.equal(c.dxJudgement(z,g,'attack'),0);assert.equal(c.dxJudgement(z,k,'tactic'),0);
+});
+found('DX01 Space Mines: every mine an enemy ends a move next to detonates at once for 2 Damage to each enemy (FAQ Q.143)',()=>{
+ const c=dxHarness(['dx-gundam','dx-guncannon'],['dx-zaku-minelayer']),s=c.state;const m=c.dx('dx-zaku-minelayer','zeon',0,0),g=c.dx('dx-gundam','fed',5,5),gc=c.dx('dx-guncannon','fed',5,7);m.mineSupply=4;
+ s.dxMines=[{id:'a',team:'zeon',ownerId:m.id,q:5,r:4},{id:'b',team:'zeon',ownerId:m.id,q:6,r:5},{id:'c',team:'zeon',ownerId:m.id,q:10,r:10}];
+ c.damageUnitsResolved=(entries,cb)=>{for(const e of entries){e.target.hp-=e.amount;}cb();};c.damageGarrison=()=>({});
+ let done=0;const hp=g.hp;c.dxDetonateMines(g,()=>done++);assert.equal(done,1);assert.equal(g.hp,hp-4);assert.equal(gc.hp,gc.maxHp);assert.deepEqual(s.dxMines.map(x=>x.id),['c']);assert.equal(m.mineSupply,6);
+});
+found('DX01 Formation Defense reduces every defender; Defensive Matrix only for Timeline 3 or less; Federation Shield (DX) gives a Shield',()=>{
+ const c=dxHarness(['dx-gundam','dx-gm','dx-ball'],['dx-zaku-i']),a=c.dx('dx-zaku-i','zeon',3,3),d1=c.dx('dx-gm','fed',3,4),d2=c.dx('dx-ball','fed',4,4);
+ c.A=AI;c.load('offerQuickBlock');c.getTactic=(id,team)=>({id,ownerTeam:team,name:id});c.useResponse=()=>{};
+ let ids=[];c.responseCardReady=(t,id)=>['formation-defense','defensive-matrix','dx-federation-shield'].includes(id);
+ c.openResponse=(cards,play)=>{ids=cards.map(x=>x.id);play(cards.find(x=>x.id==='formation-defense'));};
+ const red={};c.offerQuickBlock(a,[{target:d1,result:{damage:4}},{target:d2,result:{damage:4}}],red,()=>{},{timeline:4});
+ assert.deepEqual(ids,['dx-federation-shield','formation-defense']);assert.equal(red[d1.id],3);assert.equal(red[d2.id],3);
+ c.openResponse=(cards,play)=>{ids=cards.map(x=>x.id);play(cards.find(x=>x.id==='dx-federation-shield'));};const red2={};const sh=d1.upgrades.shield;
+ c.offerQuickBlock(a,[{target:d1,result:{damage:4}}],red2,()=>{},{timeline:3});assert(ids.includes('defensive-matrix'));assert.equal(red2[d1.id],2);assert.equal(d1.upgrades.shield,sh+1);
 });
