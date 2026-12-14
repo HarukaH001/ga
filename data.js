@@ -1061,7 +1061,9 @@
   // Registered against the unobstructed Sleeping Leviathan terrain reference.
   // The terrain is rotationally symmetric around the center hex (7,6): dark crown = level 2, light mesas/ring = level 1.
   const elevation2 = [[7,5],[6,6],[7,6],[8,6],[6,7],[7,7],[8,7]];
+  // Both Bases sit on elevation 1 in Sleeping Leviathan (user ruling 2026-12-15; Azure Fang Bases are ground level).
   const elevation1 = [
+    [7,0],[7,12],
     [1,2],[11,2],
     [1,3],[3,3],[4,3],[6,3],[10,3],
     [7,4],[12,4],
@@ -1105,8 +1107,9 @@
     [10,4],[10,5],[10,6],[10,7],
     [11,4],[11,5],[11,6],[11,7]
   ];
+  // Azure Fang Bases are ground level (user ruling 2026-12-15).
   const azureFangElevation1 = [
-    [0,5],[0,6],[0,8],[0,9],[0,13],
+    [0,5],[0,6],[0,8],[0,9],
     [2,1],[2,6],[2,7],[2,10],
     [3,4],[3,9],[3,10],
     [4,4],[4,10],
@@ -1118,7 +1121,7 @@
     [10,3],[10,9],
     [11,2],[11,3],[11,8],
     [12,3],[12,6],[12,7],[12,12],
-    [14,0],[14,4],[14,5],[14,7],[14,8]
+    [14,4],[14,5],[14,7],[14,8]
   ];
   const azureFangInvalidCells = [[1,13],[3,13],[5,13],[7,13],[9,13],[11,13],[13,13]];
   const azureFang = {
