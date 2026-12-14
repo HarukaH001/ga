@@ -21,8 +21,10 @@ const title=id=>tags[id]?.[0]||'';
 const traits=id=>tags[id]?.slice(1)||[];
 function requirement(card){const unit=sig[card.id]||card.unitOnly;if(unit)return {kind:'signature',unit,label:title(unit)};if(trait[card.id])return {kind:'trait',label:trait[card.id]};return {kind:'universal',label:'Universal'};}
 function eligible(card,ids){const r=requirement(card);return r.kind==='universal'||(r.kind==='signature'?ids.includes(r.unit):ids.some(id=>traits(id).includes(r.label)));}
-function unitIssue(ids){if(!Array.isArray(ids)||ids.length!==3||ids.some(id=>!U.has(id)))return 'Select 3 eligible units.';if(ids.some((id,i)=>ids.indexOf(id)!==i&&!traits(id).includes('Mass Produced')))return 'Duplicate units require Mass Produced.';return '';}
-function deckIssue(ids,deck){if(!Array.isArray(deck)||deck.length!==9||new Set(deck).size!==9)return 'Select 9 different Tactic Cards.';if(deck.some(id=>!T.has(id)||!eligible(T.get(id),ids)))return 'Deck contains an ineligible card.';return '';}
+// 3 units = a 3/9 squad; 4 units = a 4/12 pool (pick 3/9 from it before each game, the rest is the sideboard).
+const isPool=t=>t?.units?.length===4;
+function unitIssue(ids){if(!Array.isArray(ids)||![3,4].includes(ids.length)||ids.some(id=>!U.has(id)))return 'Select 3 eligible units (or 4 for a 4/12 pool).';if(ids.some((id,i)=>ids.indexOf(id)!==i&&!traits(id).includes('Mass Produced')))return 'Duplicate units require Mass Produced.';return '';}
+function deckIssue(ids,deck){const n=ids?.length===4?12:9;if(!Array.isArray(deck)||deck.length!==n||new Set(deck).size!==n)return n===12?'Select 12 different Tactic Cards for a 4-unit pool.':'Select 9 different Tactic Cards.';if(deck.some(id=>!T.has(id)||!eligible(T.get(id),ids)))return 'Deck contains an ineligible card.';return '';}
 // Team names are rendered by legacy HTML templates: reject markup delimiters and control characters.
 function validName(name){return typeof name==='string'&&name.trim().length>0&&Array.from(name.trim()).length<=30&&!/[<>&"'`\u0000-\u001f\u007f]/.test(name);}
 function safeIcon(icon){return typeof icon==='string'&&icon.length<=180000&&/^data:image\/(?:png|webp|jpeg);base64,[A-Za-z0-9+/]+={0,2}$/.test(icon);}
@@ -56,8 +58,8 @@ function save(slots,storage){storage=storage||root.localStorage;const normalized
 function normalizeDraft(entry){
  if(!entry||!entry.team||!Array.isArray(entry.team.units)||!Array.isArray(entry.team.deck))return null;
  const t=entry.team,units=[];
- for(const id of t.units){if(units.length<3&&U.has(id)&&(!units.includes(id)||traits(id).includes('Mass Produced')))units.push(id);}
- const deck=[...new Set(t.deck.filter(id=>T.has(id)&&eligible(T.get(id),units)))].slice(0,9);
+ for(const id of t.units){if(units.length<4&&U.has(id)&&(!units.includes(id)||traits(id).includes('Mass Produced')))units.push(id);}
+ const deck=[...new Set(t.deck.filter(id=>T.has(id)&&eligible(T.get(id),units)))].slice(0,12);
  const team={name:typeof t.name==='string'?t.name.slice(0,30):'',units,deck,icon:safeIcon(t.icon)?t.icon:''};
  const requested=Number.isInteger(entry.step)?Math.max(0,Math.min(2,entry.step)):0;
  const step=unitIssue(units)?0:deckIssue(units,deck)?Math.min(requested,1):requested;
@@ -68,10 +70,12 @@ function loadDraft(slot,storage){try{return normalizeDraft(JSON.parse((storage||
 function saveDraft(slot,entry,storage){const normalized=normalizeDraft(entry);if(!normalized)throw Error('Invalid draft');(storage||root.localStorage).setItem(draftKey(slot),JSON.stringify(normalized));return normalized;}
 function clearDraft(slot,storage){(storage||root.localStorage).removeItem(draftKey(slot));}
 // Squads registered by other modes (VS CLAUDE, Challenger Cup) are kept; only the 5 slots are rebuilt.
-function register(slots){D.customTeams=Object.fromEntries(Object.entries(D.customTeams||{}).filter(([id])=>!isCustom(id)));for(let i=0;i<5;i++){const id=`custom-${i+1}`;delete D.teams[id];delete D.tacticDecks[id];const t=slots[i];if(!t||validate(t))continue;D.customTeams[id]=clean(t);D.teams[id]={name:t.name,short:t.name,color:'#d9b76a',icon:t.icon||DEFAULT_ICON,phaseTwoTacticDraw:3};D.tacticDecks[id]=[...t.deck];}}
+function register(slots){D.customTeams=Object.fromEntries(Object.entries(D.customTeams||{}).filter(([id])=>!isCustom(id)));for(let i=0;i<5;i++){const id=`custom-${i+1}`;delete D.teams[id];delete D.tacticDecks[id];const t=slots[i];if(!t||validate(t)||isPool(t))continue;D.customTeams[id]=clean(t);D.teams[id]={name:t.name,short:t.name,color:'#d9b76a',icon:t.icon||DEFAULT_ICON,phaseTwoTacticDraw:3};D.tacticDecks[id]=[...t.deck];}}
 // Classic DEMO cards are not real printed cards, so they are not tournament legal.
 const isDemo=c=>/\/classic\//.test(c?.card||'');
-function autoDeck(ids,rng=Math.random,{legalOnly=false}={}){const shuffle=a=>{a=[...a];for(let i=a.length-1;i>0;i--){const j=Math.floor(rng()*(i+1));[a[i],a[j]]=[a[j],a[i]];}return a;};const pool=tactics.filter(c=>eligible(c,ids)&&!(legalOnly&&isDemo(c)));return [...shuffle(pool.filter(c=>requirement(c).kind==='signature')), ...shuffle(pool.filter(c=>requirement(c).kind==='trait')), ...shuffle(pool.filter(c=>requirement(c).kind==='universal'))].slice(0,9).map(c=>c.id);}
-const api={KEY,SLOT_PREFIX,loadSlot,saveSlot,same,DRAFT_PREFIX,normalizeDraft,loadDraft,saveDraft,clearDraft,SLOT_COUNT,DEFAULT_ICON,units,tactics,U,T,tags,traits,title,isCustom,requirement,eligible,unitIssue,deckIssue,validName,safeIcon,validate,clean,load,save,register,autoDeck,isDemo};
+function autoDeck(ids,rng=Math.random,{legalOnly=false}={}){const shuffle=a=>{a=[...a];for(let i=a.length-1;i>0;i--){const j=Math.floor(rng()*(i+1));[a[i],a[j]]=[a[j],a[i]];}return a;};const pool=tactics.filter(c=>eligible(c,ids)&&!(legalOnly&&isDemo(c)));return [...shuffle(pool.filter(c=>requirement(c).kind==='signature')), ...shuffle(pool.filter(c=>requirement(c).kind==='trait')), ...shuffle(pool.filter(c=>requirement(c).kind==='universal'))].slice(0,ids.length===4?12:9).map(c=>c.id);}
+// A secret 3/9 pick from a 4/12 pool: units and cards must come from the pool, and every card must be usable by the picked units.
+function pickIssue(pool,s){if(!Array.isArray(s?.units)||!Array.isArray(s?.deck))return 'Pick 3 units and 9 cards.';if(s.units.length!==3)return 'Pick 3 units.';const left=[...pool.units];for(const id of s.units){const i=left.indexOf(id);if(i<0)return 'Units must come from the pool.';left.splice(i,1);}if(s.deck.some(id=>!pool.deck.includes(id)))return 'Cards must come from the pool.';const bad=s.deck.filter(id=>!T.has(id)||!eligible(T.get(id),s.units));if(bad.length)return `These cards need a unit you did not pick: ${bad.map(id=>`${T.get(id)?.name||id} (needs ${T.has(id)?requirement(T.get(id)).label:'?'})`).join(', ')}.`;return unitIssue(s.units)||deckIssue(s.units,s.deck);}
+const api={KEY,SLOT_PREFIX,loadSlot,saveSlot,same,DRAFT_PREFIX,normalizeDraft,loadDraft,saveDraft,clearDraft,SLOT_COUNT,DEFAULT_ICON,units,tactics,U,T,tags,traits,title,isCustom,requirement,eligible,unitIssue,deckIssue,validName,safeIcon,validate,clean,load,save,register,autoDeck,isDemo,isPool,pickIssue};
 root.GA_CUSTOM=api;if(typeof module!=='undefined'&&module.exports)module.exports=api;
 })(typeof window!=='undefined'?window:globalThis);

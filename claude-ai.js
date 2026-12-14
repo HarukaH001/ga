@@ -86,7 +86,7 @@
     const c = C(), D = globalThis.GA_DATA;
     const t = { name: String(squad?.name || fallbackName).replace(/[<>&"'`]/g, "").slice(0, 30) || fallbackName, units: squad?.units, deck: squad?.deck, icon: "" };
     const demo = [...(t.units || []).map(x => c.U.get(x)), ...(t.deck || []).map(x => c.T.get(x))].some(x => x && c.isDemo(x));
-    const issue = c.validate(t) || (demo ? "Use real printed cards only (no Classic DEMO cards)." : "");
+    const issue = c.validate(t) || (t.units.length !== 3 ? "Pick exactly 3 units and 9 cards." : "") || (demo ? "Use real printed cards only (no Classic DEMO cards)." : "");
     if (issue) return issue;
     D.customTeams = { ...(D.customTeams || {}), [id]: c.clean(t) };
     D.teams[id] = { name: t.name, short: t.name, color: "#d9b76a", icon: D.units.find(u => u.id === t.units[0])?.icon || c.DEFAULT_ICON, phaseTwoTacticDraw: 3 };
@@ -112,43 +112,13 @@
     if (deck.some(id => !c.eligible(c.T.get(id), units))) return "Every Tactics card must be usable by a unit in the pool.";
     return "";
   }
-  function pickIssue(pool, s) {
-    if (!Array.isArray(s?.units) || !Array.isArray(s?.deck)) return "Pick 3 units and 9 cards.";
-    const left = [...pool.units];
-    for (const id of s.units) { const i = left.indexOf(id); if (i < 0) return "Units must come from the pool."; left.splice(i, 1); }
-    if (s.deck.some(id => !pool.deck.includes(id))) return "Cards must come from the pool.";
-    const bad = s.deck.filter(id => !C().eligible(C().T.get(id), s.units));
-    if (bad.length) return `These cards need a unit you did not pick: ${bad.map(id => `${id} (needs ${C().requirement(C().T.get(id)).label})`).join(", ")}.`;
-    return C().validate({ name: "x", units: s.units, deck: s.deck });
-  }
+  const pickIssue = (pool, s) => C().pickIssue(pool, s);
   const nameOf = id => C().U.get(id)?.name || C().T.get(id)?.name || id;
   const poolText = p => `${p.units.map(nameOf).join(", ")} | ${p.deck.map(nameOf).join(", ")}`;
   const ccDialog = document.createElement("dialog");
   ccDialog.className = "cc-dialog";
   const ccEsc = s => String(s).replace(/[&<>"']/g, ch => `&#${ch.charCodeAt(0)};`);
 
-  // One screen with checkboxes: units (max nu) and cards (max nd). Resolves {units, deck, extra} or null.
-  function chooser({ title, intro, units, cards, nu, nd, picked, extraHtml, check }) {
-    return new Promise(resolve => {
-      ccDialog.innerHTML = `<form method="dialog"><h2>${title}</h2>${intro || ""}${extraHtml || ""}
-        <h3>Units <span data-n="u"></span>/${nu}</h3><div class="cc-list" data-kind="u">${units.map((u, i) => `<label><input type="checkbox" value="${u.id}" data-i="${i}" ${picked.units.includes(u.id) ? "checked" : ""}> ${ccEsc(u.name)} <small>HP ${u.hp} · VP ${u.vp} · TL ${u.tl}</small></label>`).join("")}</div>
-        <h3>Tactics <span data-n="d"></span>/${nd}</h3><div class="cc-list" data-kind="d">${cards.map(t => `<label><input type="checkbox" value="${t.id}" ${picked.deck.includes(t.id) ? "checked" : ""}> ${ccEsc(t.name)} <small>${t.timing} · ${ccEsc(C().requirement(t).label)}</small></label>`).join("")}</div>
-        <p class="cc-msg" aria-live="polite"></p><menu><button value="cancel" formnovalidate>Cancel</button><button value="ok" class="primary-btn">Confirm</button></menu></form>`;
-      const get = k => [...ccDialog.querySelectorAll(`[data-kind="${k}"] input:checked`)].map(x => x.value);
-      const count = () => { ccDialog.querySelector('[data-n="u"]').textContent = get("u").length; ccDialog.querySelector('[data-n="d"]').textContent = get("d").length; };
-      ccDialog.querySelector("form").addEventListener("change", count); count();
-      ccDialog.querySelector("form").onsubmit = e => {
-        if (e.submitter?.value !== "ok") { ccDialog.close(); resolve(null); return; }
-        e.preventDefault();
-        const out = { units: get("u"), deck: get("d"), extra: Object.fromEntries(new FormData(e.target)) };
-        const issue = check(out);
-        if (issue) { ccDialog.querySelector(".cc-msg").textContent = issue; return; }
-        ccDialog.close(); resolve(out);
-      };
-      ccDialog.oncancel = () => resolve(null);
-      if (!ccDialog.open) ccDialog.showModal();
-    });
-  }
   function ccNotice(html) { ccDialog.innerHTML = `<div class="cc-notice">${html}</div>`; if (!ccDialog.open) ccDialog.showModal(); }
 
   async function askValid(kind, payload, key, issueOf) {
@@ -165,18 +135,30 @@
     let saved = {};
     try { saved = JSON.parse(localStorage.getItem(CC_KEY) || "{}"); } catch { /* start empty */ }
     const maps = [["sleeping-leviathan", "Sleeping Leviathan"], ["azure-fang", "Azure Fang"]];
-    const mine = await chooser({
-      title: "Challenger Cup · your 4/12 pool",
-      intro: "<p>Scenario first, then your registered pool: 4 units and 12 Tactics (real printed cards only). Both pools are open information. Each player then secretly picks 3/9 from their own pool.</p>",
-      extraHtml: `<label>Scenario <select name="map">${maps.map(([v, l]) => `<option value="${v}" ${saved.map === v ? "selected" : ""}>${l}</option>`).join("")}</select></label>
-        <label class="cc-enforce"><input type="checkbox" name="enforce" ${saved.enforce === false ? "" : "checked"}> Enforce chess clock 0:00 (no new activations, OPRG 6.9)</label>`,
-      units: legalUnits(), cards: legalTactics(), nu: 4, nd: 12, picked: { units: saved.units || [], deck: saved.deck || [] },
-      check: o => poolIssue(o),
+    // The human's pool is a 4/12 team saved in MY CUSTOM TEAMS (same builder as every other mode).
+    const pools = (globalThis.GA_CUSTOM_UI?.slots() || []).map((t, i) => [t, i]).filter(([t]) => t && !C().validate(t) && C().isPool(t));
+    if (!pools.length) { ccNotice("<h2>No 4/12 team yet</h2><p>Open 1 PLAYER → MY CUSTOM TEAMS, add 4 units and 12 real Tactics cards, save it, then come back.</p><p>สร้างทีม 4 ยูนิต / 12 การ์ด ใน MY CUSTOM TEAMS ก่อน แล้วกลับมาที่ CHALLENGER CUP</p><form method='dialog'><button class='primary-btn'>OK</button></form>"); return; }
+    const mine = await new Promise(resolve => {
+      ccNotice(`<form method="dialog"><h2>Challenger Cup</h2><p>Both 4/12 pools are open information. Each player then secretly picks 3/9; the rest is the sideboard.</p>
+        <label>Scenario <select name="map">${maps.map(([v, l]) => `<option value="${v}" ${saved.map === v ? "selected" : ""}>${l}</option>`).join("")}</select></label>
+        <div class="cc-pools">${pools.map(([t, i], n) => `<label><input type="radio" name="slot" value="${i}" ${saved.slot === i || (saved.slot === undefined && !n) ? "checked" : ""}> SLOT 0${i + 1} · ${ccEsc(t.name)} <small>${ccEsc(t.units.map(nameOf).join(", "))}</small></label>`).join("")}</div>
+        <label class="cc-enforce"><input type="checkbox" name="enforce" ${saved.enforce === false ? "" : "checked"}> Enforce chess clock 0:00 (no new activations, OPRG 6.9)</label>
+        <p class="cc-msg" aria-live="polite"></p><menu><button value="cancel" formnovalidate>Cancel</button><button value="ok" class="primary-btn">Next</button></menu></form>`);
+      const form = ccDialog.querySelector("form");
+      form.onsubmit = e => {
+        if (e.submitter?.value !== "ok") { ccDialog.close(); resolve(null); return; }
+        e.preventDefault();
+        const extra = Object.fromEntries(new FormData(form)), t = pools.find(([, i]) => i === Number(extra.slot))?.[0];
+        const issue = poolIssue(t);
+        if (issue) { ccDialog.querySelector(".cc-msg").textContent = `${issue} (Classic DEMO cards are not tournament legal.)`; return; }
+        ccDialog.close(); resolve({ extra, team: t });
+      };
+      ccDialog.oncancel = () => resolve(null);
     });
     if (!mine) return;
-    const map = mine.extra.map, mapName = maps.find(m => m[0] === map)[1], pool = { units: mine.units, deck: mine.deck };
+    const map = mine.extra.map, mapName = maps.find(m => m[0] === map)[1], pool = { name: mine.team.name, units: mine.team.units, deck: mine.team.deck };
     const enforce = mine.extra.enforce === "on";
-    localStorage.setItem(CC_KEY, JSON.stringify({ map, enforce, ...pool }));
+    localStorage.setItem(CC_KEY, JSON.stringify({ map, enforce, slot: Number(mine.extra.slot) }));
     ccNotice("<h2>Claude is building its 4/12 pool…</h2>");
     document.body.classList.add("claude-thinking");
     const claudePool = await askValid("pool", { step: "pool", scenario: mapName, rules: "Challenger Cup pool: exactly 4 units (no duplicates unless Mass Produced) and exactly 12 different Tactics cards, each usable by a unit in the pool. Before each game you secretly pick 3 units + 9 cards from it. Real printed cards only.", catalog: catalog() }, "pool", poolIssue);
@@ -184,19 +166,15 @@
     if (!claudePool) { ccNotice("<h2>Claude could not build a legal pool.</h2><p>Try again.</p><form method='dialog'><button class='primary-btn'>OK</button></form>"); return; }
     // Both pick secretly at the same time: Claude sees the scenario and both pools only.
     const claudePickP = askValid("pick", { step: "pick", scenario: mapName, yourPool: { units: claudePool.units, deck: claudePool.deck }, opponentPool: { units: pool.units.map(nameOf), deck: pool.deck.map(nameOf) } }, "squad", s => pickIssue(claudePool, s));
-    const pick = await chooser({
-      title: "Secret pick · 3 units / 9 Tactics",
-      intro: `<p><b>${mapName}</b>. Claude's pool (open): ${ccEsc(poolText(claudePool))}</p>`,
-      units: pool.units.map(id => C().U.get(id)), cards: pool.deck.map(id => C().T.get(id)), nu: 3, nd: 9, picked: { units: [], deck: [] },
-      check: o => pickIssue(pool, o),
-    });
+    ccDialog.close();
+    const pick = await globalThis.GA_CUSTOM_UI.pick(pool, { key: `cc-${mine.extra.slot}`, intro: `<small>${mapName} · Claude: ${ccEsc(poolText(claudePool))}</small>` });
     if (!pick) return;
     ccNotice("<h2>Waiting for Claude's secret pick…</h2>");
     document.body.classList.add("claude-thinking");
     const claudePick = await claudePickP;
     document.body.classList.remove("claude-thinking");
     if (!claudePick) { ccNotice("<h2>Claude could not pick a legal 3/9.</h2><form method='dialog'><button class='primary-btn'>OK</button></form>"); return; }
-    const issue = registerSquad("custom-cc-human", { name: "Your Squad", ...pick }, "Your Squad") || registerSquad("custom-claude", { name: claudePool.name || "Claude", ...claudePick }, "Claude");
+    const issue = registerSquad("custom-cc-human", { name: pool.name, ...pick }, "Your Squad") || registerSquad("custom-claude", { name: claudePool.name || "Claude", ...claudePick }, "Claude");
     if (issue) { ccNotice(`<h2>${ccEsc(issue)}</h2><form method='dialog'><button class='primary-btn'>OK</button></form>`); return; }
     ccNotice(`<h2>Reveal</h2><p><b>You:</b> ${ccEsc(poolText(pick))}</p><p><b>Claude:</b> ${ccEsc(poolText(claudePick))}</p><form method="dialog"><button class="primary-btn">START · ${mapName}</button></form>`);
     await new Promise(r => ccDialog.addEventListener("close", r, { once: true }));

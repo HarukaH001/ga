@@ -3118,3 +3118,4 @@ html[lang=en] .modal-card p,html[lang=en] .rules-list li{overflow-wrap:anywhere;
   #game-modal .tactic-confirm-modal .modal-actions { display:flex; flex-direction:row; gap:8px; margin-top:6px; padding:6px 0 max(2px,env(safe-area-inset-bottom)); background:rgba(5,14,24,.97); }
   #game-modal .tactic-confirm-modal .modal-actions button { flex:1 1 0; min-width:0; height:44px; min-height:44px; padding:4px 8px; font-size:.85rem; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
 }
+.ct-pick-dialog .ct-unit-grid{grid-template-columns:repeat(4,minmax(0,1fr));margin-bottom:12px}.cc-pools{display:grid;gap:6px;margin:10px 0}.cc-pools label{display:flex;gap:8px;align-items:center}
