@@ -49,9 +49,10 @@ def token():
         return None
 
 
-def run_claude(prompt, tok, timeout=240):
+def run_claude(prompt, tok, system="You are a helpful assistant.", timeout=240):
     env = dict(os.environ, CLAUDE_CODE_OAUTH_TOKEN=tok)
-    cmd = [CLAUDE, "-p", "--tools", ""] + (["--model", MODEL] if MODEL else [])
+    # A bare system prompt, no tools, MCP servers or skills: about 7k tokens a call instead of 25k.
+    cmd = [CLAUDE, "-p", "--tools", "", "--system-prompt", system, "--strict-mcp-config", "--disable-slash-commands"] + (["--model", MODEL] if MODEL else [])
     out = subprocess.run(cmd, input=prompt, capture_output=True, text=True, timeout=timeout, env=env, cwd=os.path.expanduser("~"))
     return out.stdout, out.stderr
 
@@ -81,10 +82,10 @@ def player_loop():
         if st.get("kind") != "squad" and len(opts) == 1:  # nothing to decide (Continue, Close...)
             set_action({"seq": seq, "choice": 0}); continue
         head = SQUAD if st.get("kind") == "squad" else PRIMER
-        prompt = (f"{head}\n\nYour notes from the last decision: {note or '(none)'}\n\n"
+        prompt = (f"Your notes from the last decision: {note or '(none)'}\n\n"
                   f"Current game state (JSON):\n{json.dumps(st.get('state'), ensure_ascii=False)}\n\nOptions:\n" + "\n".join(opts))
         try:
-            out, err = run_claude(prompt, tok)
+            out, err = run_claude(prompt, tok, head)
             ans = first_json(out) or {}
             note = str(ans.get("note", note))[:300]
             if st.get("kind") == "squad" and isinstance(ans.get("squad"), dict):
