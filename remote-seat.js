@@ -216,7 +216,9 @@
     const screen = $("#title-screen");
     const box = document.createElement("div");
     box.className = "claude-title-buttons";
-    box.innerHTML = `<button type="button" class="primary-btn" id="title-vs-claude">VS CLAUDE</button><button type="button" class="action-btn" id="title-claude-token">Claude token</button>`;
+    box.innerHTML = `<button type="button" class="primary-btn" id="title-vs-claude">VS CLAUDE</button><button type="button" class="action-btn" id="title-claude-token">Claude token</button>
+      <select id="title-claude-model" aria-label="Claude model"><option value="sonnet">Sonnet</option><option value="opus">Opus</option><option value="haiku">Haiku</option></select>
+      <select id="title-claude-effort" aria-label="Claude effort"><option value="low">Low</option><option value="medium">Medium</option><option value="high">High</option></select>`;
     screen?.appendChild(box);
     const start = () => { team = "zeon"; seq = Date.now(); lastSig = ""; squadError = ""; $("#title-two-player")?.click(); };
     $("#title-vs-claude").addEventListener("click", async () => {
@@ -224,6 +226,10 @@
       if (now?.hasToken) start(); else tokenDialog(start);
     });
     $("#title-claude-token").addEventListener("click", () => tokenDialog());
+    const model = $("#title-claude-model"), effort = $("#title-claude-effort");
+    model.value = s.model; effort.value = s.effort;
+    const save = () => post("/api/claude/settings", { model: model.value, effort: effort.value });
+    model.addEventListener("change", save); effort.addEventListener("change", save);
     // A person choosing 1 Player / 2 Player themselves ends Claude's seat.
     ["#title-one-player", "#title-two-player"].forEach(sel => $(sel)?.addEventListener("click", e => { if (e.isTrusted && !urlTeam) team = null; }));
   }
@@ -244,7 +250,8 @@
   }, 5000);
   const style = document.createElement("style");
   style.textContent = `body.remote-seat-turn #tactic-hand{filter:blur(14px);pointer-events:none}
-    .claude-title-buttons{position:absolute;left:50%;bottom:4%;transform:translateX(-50%);display:flex;gap:10px;z-index:5}
+    .claude-title-buttons{position:absolute;left:50%;bottom:4%;transform:translateX(-50%);display:flex;flex-wrap:wrap;justify-content:center;width:min(92%,440px);gap:8px;z-index:5}
+    .claude-title-buttons select{background:#0d1a26;color:#e6f2ff;border:1px solid #3aa0d8;border-radius:4px;padding:0 6px}
     body:not(.title-active) .claude-title-buttons,#title-screen:has(.show) .claude-title-buttons{display:none}
     .remote-seat-status{position:fixed;top:12px;left:50%;transform:translateX(-50%);z-index:9999;padding:6px 14px;border-radius:14px;background:#d9b76a;color:#111;font:600 13px system-ui;display:none}
     body.remote-seat-turn .remote-seat-status{display:block}

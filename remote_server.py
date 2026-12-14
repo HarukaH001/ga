@@ -7,7 +7,8 @@ Static files plus:
                           state with seq > N and yourTurn arrives
   POST /api/action        player -> server  {seq, choice} or {seq, squad}
   GET  /api/action        page <- server (the pending action, or {})
-  GET  /api/claude/status {hasToken, last, error}
+  GET  /api/claude/status {hasToken, model, effort, last, error, game}
+  POST /api/claude/settings {model, effort}: saved in ~/.config/ga-player.json
   POST /api/claude/token  {token}: checks it with `claude -p`, then saves it
 The Claude player runs in a thread and answers whenever it is the remote
 side's turn and a token is saved. The token is never sent back out.
@@ -19,8 +20,19 @@ from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlparse, parse_qs
 
 CLAUDE = os.environ.get("CLAUDE_BIN") or os.path.expanduser("~/.local/bin/claude")
-MODEL = os.environ.get("CLAUDE_MODEL")
-EFFORT = os.environ.get("CLAUDE_EFFORT")
+SETTINGS_FILE = os.path.expanduser("~/.config/ga-player.json")
+MODELS, EFFORTS = ("sonnet", "opus", "haiku"), ("low", "medium", "high")
+
+
+def settings():
+    """Model/effort chosen in the app, else CLAUDE_MODEL / CLAUDE_EFFORT, else sonnet medium."""
+    try:
+        with open(SETTINGS_FILE) as f:
+            saved = json.load(f)
+    except (OSError, ValueError):
+        saved = {}
+    return {"model": saved.get("model") or os.environ.get("CLAUDE_MODEL") or "sonnet",
+            "effort": saved.get("effort") or os.environ.get("CLAUDE_EFFORT") or "medium"}
 TOKEN_FILE = os.path.expanduser(os.environ.get("GA_TOKEN_FILE", "~/.config/ga-player.env"))
 
 lock = threading.Condition()
@@ -55,7 +67,7 @@ def token():
 def run_claude(prompt, tok, system="You are a helpful assistant.", timeout=240):
     env = dict(os.environ, CLAUDE_CODE_OAUTH_TOKEN=tok)
     # A bare system prompt, no tools, MCP servers or skills: about 7k tokens a call instead of 25k.
-    cmd = [CLAUDE, "-p", "--tools", "", "--system-prompt", system, "--strict-mcp-config", "--disable-slash-commands", "--output-format", "json"] + (["--model", MODEL] if MODEL else []) + (["--effort", EFFORT] if EFFORT else [])
+    cmd = [CLAUDE, "-p", "--tools", "", "--system-prompt", system, "--strict-mcp-config", "--disable-slash-commands", "--output-format", "json"] + ["--model", settings()["model"], "--effort", settings()["effort"]]
     out = subprocess.run(cmd, input=prompt, capture_output=True, text=True, timeout=timeout, env=env, cwd=os.path.expanduser("~"))
     try:
         res = json.loads(out.stdout)
@@ -172,7 +184,7 @@ class Handler(SimpleHTTPRequestHandler):
             with lock:
                 return self.send_json(action)
         if url.path == "/api/claude/status":
-            return self.send_json({"hasToken": bool(token()), **player})
+            return self.send_json({"hasToken": bool(token()), **settings(), **player})
         return super().do_GET()
 
     def do_POST(self):
@@ -182,6 +194,13 @@ class Handler(SimpleHTTPRequestHandler):
             data = self.read_json()
         except ValueError as e:
             return self.send_json({"error": str(e)}, 400)
+        if path == "/api/claude/settings":
+            if data.get("model") not in MODELS or data.get("effort") not in EFFORTS:
+                return self.send_json({"error": "unknown model or effort"}, 400)
+            os.makedirs(os.path.dirname(SETTINGS_FILE), exist_ok=True)
+            with open(SETTINGS_FILE, "w") as f:
+                json.dump({"model": data["model"], "effort": data["effort"]}, f)
+            return self.send_json({"ok": True, **settings()})
         if path == "/api/claude/token":
             tok = str(data.get("token", "")).strip()
             if not re.fullmatch(r"[A-Za-z0-9_\-]{20,400}", tok):
