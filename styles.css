@@ -3085,3 +3085,21 @@ html[lang=en] .modal-card p,html[lang=en] .rules-list li{overflow-wrap:anywhere;
 .permet-source h2,.permet-source p { margin:4px 0; }
 @media(max-width:480px){.permet-source-icon{width:56px;height:56px;flex-basis:56px;}.permet-source{gap:10px;}}
 .ct-filters>.ct-legal{flex:none;display:flex;align-items:center;gap:6px;font-size:.78rem;color:#cfe2f0;cursor:pointer;white-space:nowrap}.custom-team-editor .ct-legal input{min-height:0;width:18px;height:18px;padding:0;margin:0}
+
+/* Mobile modal fit: the card never grows past the screen. Long lists (response picker,
+   choice buttons, dice pickers) scroll inside themselves with at least one row visible,
+   while the heading and the card body keep their share. */
+@media (max-width: 680px), (max-height: 520px) {
+  #game-modal .modal-card:not(.unit-card-modal) { display:flex; flex-direction:column; overflow:hidden; }
+  #game-modal .modal-card:not(.unit-card-modal) > * { flex:none; }
+  #game-modal .modal-card > .response-picker,
+  #game-modal .modal-card > .modal-actions,
+  #game-modal .modal-card > .reroll-picker { flex:0 1 auto; min-height:48px; overflow-y:auto; overscroll-behavior:contain; -webkit-overflow-scrolling:touch; align-content:flex-start; }
+  #game-modal .modal-card > .response-picker { margin:6px 0 8px; }
+  #game-modal .tactic-confirm-modal > .tactic-confirm-layout { flex:1 1 0; min-height:min(300px, 52dvh); max-height:none; }
+  #game-modal .tactic-confirm-modal .tactic-confirm-layout .modal-card-image { max-height:28dvh; }
+  #game-modal .tactic-confirm-modal .modal-actions { flex-direction:column; gap:6px; }
+  #game-modal .tactic-confirm-modal .modal-actions button { flex:none; min-height:40px; padding:6px 10px; }
+  /* Skip / Back stays reachable at the bottom of a long choice list. */
+  #game-modal .modal-card > .modal-actions > .action-btn:last-child { position:sticky; bottom:0; z-index:2; box-shadow:0 -8px 12px rgba(5,14,24,.9); }
+}
