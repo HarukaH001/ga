@@ -245,7 +245,7 @@
   function exChoose(owner,options,label,onChoose,onSkip=null,format=x=>x.name||`${x.q},${x.r}`,score=x=>0,skipLabel="‹ Back / Skip"){
     if(!options.length){if(onSkip)onSkip();return false;}
     if(isAiTeam(owner)){const sorted=options.slice().sort((a,b)=>score(b)-score(a));onChoose(sorted[0]);return true;}
-    const modal=ensureModal();
+    globalThis.GA_DECISION_TEAM=owner;const modal=ensureModal();
     modal.innerHTML=`<div class="modal-card"><span class="eyebrow">${label}</span><h2>เลือก / SELECT</h2><div class="modal-actions">${options.map((x,i)=>`<button class="primary-btn" data-ex-choice="${i}">${format(x)}</button>`).join("")}${onSkip?`<button class="action-btn" data-ex-skip>${skipLabel}</button>`:""}</div></div>`;
     modal.classList.add("show");lockResolutionModal(modal);
     modal.querySelectorAll("[data-ex-choice]").forEach(btn=>btn.addEventListener("click",()=>{closeModal();onChoose(options[Number(btn.dataset.exChoice)]);}));
@@ -1204,7 +1204,7 @@
     return true;
   }
   function assetPath(path) { return window.GA_ASSETS?.[path] || path; }
-  function isAiTeam(team) { return matchMode === "ai" && team === aiTeam; }
+  function isAiTeam(team) { globalThis.GA_DECISION_TEAM=team; return matchMode === "ai" && team === aiTeam; }
   function isAiTurn() { return !!state?.activeUnitId && isAiTeam(activeUnit()?.team); }
   function modeUnit() { return mode?.unitId ? state?.units?.find(unit=>unit.id===mode.unitId) : activeUnit(); }
   function weaponRange(weapon) { return Number.isFinite(weapon?.range)?weapon.range:weapon?.aoe?3:0; }
@@ -1558,6 +1558,7 @@
       showScenarioStep(selectingMode,{fed:firstFaction,zeon:faction});
     };
     factionButtons.forEach(button=>button.addEventListener("click",()=>chooseFaction(button.dataset.faction)));
+    Object.assign(globalThis.GA_BRIDGE||{},{chooseFaction,firstFaction:()=>firstFaction});
     window.GA_CUSTOM_UI?.init(chooseFaction);
     scenarioButtons.forEach(button=>button.addEventListener("click",()=>{
       if(!pendingFactions)return;
@@ -5270,7 +5271,7 @@
       else onSkip();
       return;
     }
-    const modal=ensureModal();
+    globalThis.GA_DECISION_TEAM=tacticOwner(cards[0]);const modal=ensureModal();
     let selected=cards[0];
     const render=()=>{
       modal.innerHTML=`<div class="modal-card tactic-confirm-modal"><span class="eyebrow">RESPONSE WINDOW // ${teamName(tacticOwner(selected))}</span><h2>ตรวจการ์ดก่อนยืนยัน</h2>${cards.length>1?`<div class="response-picker">${cards.map(card=>`<button class="${card.id===selected.id?"selected":""}" data-response-preview="${card.id}">${card.name}</button>`).join("")}</div>`:""}<div class="tactic-confirm-layout"><img class="modal-card-image" src="${globalThis.GA_I18N?.cardPath(selected.card)||selected.card}" alt="${selected.name}"><div><h3>${selected.name}</h3><p>${globalThis.GA_I18N?.language === "en" ? (selected.textEn || selected.text) : selected.text}${englishCardText(selected)}</p>${responseStatusHtml(decisionContext,pendingAttack,tacticOwner(selected))}<div class="modal-actions"><button class="primary-btn" id="confirm-response">Confirm ใช้ Response</button><button class="action-btn" id="skip-response">ไม่ใช้ Response <span>SKIP</span></button></div></div></div></div>`;
@@ -5298,7 +5299,7 @@
   }
 
   function ensureModal() {
-    let modal=$("#game-modal"); if(!modal){modal=document.createElement("div");modal.id="game-modal";modal.className="overlay";document.body.appendChild(modal);}return modal;
+    let modal=$("#game-modal"); if(!modal){modal=document.createElement("div");modal.id="game-modal";modal.className="overlay";document.body.appendChild(modal);}modal.dataset.owner=globalThis.GA_DECISION_TEAM||"";return modal;
   }
   function lockResolutionModal(modal,preferredSelector="button,[href],[tabindex]:not([tabindex='-1'])") {
     if(!modal)return;
@@ -5821,5 +5822,7 @@
     }
     menuOpen=false;menuView="main";renderAll();
   });
+  // Read-only hooks for remote-seat.js (a remote player on a LAN server).
+  globalThis.GA_BRIDGE={state:()=>state,activeUnit,matchMode:()=>matchMode,featureAt,getTactic,teamName};
   initTitle();
 })();
