@@ -53,7 +53,7 @@
     // A unit on the board opens its command menu when clicked.
     const active = B().activeUnit();
     if (active?.zone === "board" && !list.some(o => o.kind !== "tactic")) {
-      const node = $(`#board .unit-node[data-unit-id="${active.id}"]`);
+      const node = $(`#board .unit-node[data-unit-id="${active.id}"]`) || $(`#board g.hex[data-q="${active.q}"][data-r="${active.r}"]`);
       if (node) add(node, "unit", `Open command menu of ${active.name}`);
     }
     return list;
