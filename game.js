@@ -247,6 +247,7 @@
   function exUnitId(unit){return unit?.originalId||unit?.id;}
   function exChoose(owner,options,label,onChoose,onSkip=null,format=x=>x.name||`${x.q},${x.r}`,score=x=>0,skipLabel="‹ Back / Skip"){
     if(!options.length){if(onSkip)onSkip();return false;}
+    if(onSkip&&timedOut(owner)){onSkip();return false;} // OPRG 6.9.7: no discretionary decisions at 0:00
     if(isAiTeam(owner)){const sorted=options.slice().sort((a,b)=>score(b)-score(a));onChoose(sorted[0]);return true;}
     const modal=ensureModal();
     modal.innerHTML=`<div class="modal-card"><span class="eyebrow">${label}</span><h2>เลือก / SELECT</h2><div class="modal-actions">${options.map((x,i)=>`<button class="primary-btn" data-ex-choice="${i}">${format(x)}</button>`).join("")}${onSkip?`<button class="action-btn" data-ex-skip>${skipLabel}</button>`:""}</div></div>`;
@@ -5256,7 +5257,10 @@
     return `<section class="response-inspection" aria-label="${label("สถานะยูนิต","Unit status")}"><strong>${label("สถานะยูนิตก่อนตัดสินใจ","UNIT STATUS BEFORE RESPONSE")}</strong>${primary.map(row).join("")}${others.length?`<details ${primary.length?"":"open"}><summary>${label("ดูสถานะยูนิตอื่นบนกระดาน","Other units on the board")} (${others.length})</summary>${others.map(row).join("")}</details>`:""}</section>`;
   }
 
+  // Challenger Cup with enforcement: a player at 0:00 makes no voluntary choices (OPRG 6.9.7).
+  function timedOut(team) { return ccEnforce&&!!state?.clockOut?.[team]; }
   function openResponse(cards,onPlay,onSkip=closeModal,decisionContext={}) {
+    if(cards?.length&&timedOut(tacticOwner(cards[0]))){onSkip();return;}
     cards=cards.filter(c=>!uniCombatBlocked(tacticOwner(c)));if(!cards.length){onSkip();return;}
     const aiCards=cards.filter(card=>isAiTeam(tacticOwner(card)));
     if(aiCards.length){
