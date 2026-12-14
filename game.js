@@ -5688,7 +5688,7 @@
   function claudeActionOptions(unit) {
     claudeAttackList=claudeAttacks(unit);
     const dashAllowance=D.rules.dash.distance+dashBonus(unit);
-    const tactics=state.activation.tacticUsed[unit.team]?[]:(state.hands?.[unit.team]||[]).map(id=>getTactic(id,unit.team)).filter(c=>c&&!commandTacticIssue(c,unit));
+    const tactics=state.activation.tacticUsed[unit.team]?[]:(state.hands?.[unit.team]||[]).map(id=>getTactic(id,unit.team)).filter(c=>c&&c.timing!=="RESPONSE"&&!commandTacticIssue(c,unit));
     return {step:"action",unit:unit.name,
       attacks:claudeAttackList.map(claudeAttackText),
       dashHexes:[...E.reachable(state,unit,dashAllowance).keys()].map(k=>claudeHexNote(...E.fromKey(k))),

@@ -50,6 +50,7 @@ Before choosing, think like an agent, not a script: look at activationOrder (who
 Reply with ONLY JSON: {"move": [q, r] or null, "note": "<one short line: your plan for this activation>"}""",
     "action": RULES + """
 Step now: PRIMARY ACTION for your active unit. Optionally play one tactic from tacticsUsableNow and/or one command from commandsUsableNow first (only if it helps this turn more than saving it). primary is one of: an attack id like "A2", "dash q,r" (a hex from dashHexes), "rescue" (if canRescue), "energize".
+Check every Command ability in commandsUsableNow against your plan, including free ones (0 Energy) and ones that hurt this unit for a benefit (e.g. extra movement, or damage that turns on its own Strength bonuses). Use one when the gain is worth the cost; do not ignore them by habit.
 Timeline is the main resource: compare VP gained per TL spent. A big TL attack on a cheap target (e.g. TL4 for a 2 VP RWS) is usually worse than a cheap attack, moving into position for next activation, or Energize, unless it denies points or nothing better exists.
 Reply with ONLY JSON: {"tactic": "<id>" or null, "command": 1 or 2 or null, "primary": "<choice>", "note": "<one short line>"}""",
     "response": RULES + """

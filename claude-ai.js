@@ -11,7 +11,8 @@
   const playing = () => !!B()?.claudeMatch() && !document.body.classList.contains("title-active");
 
   const weaponText = w => `${w.name} TL${w.timeline} R${w.range ?? (w.aoe ? "AoE" : "-")} S${w.strength}${w.critical ? " crit:" + w.critical : ""}${w.effect ? " eff:" + w.effect : ""}`;
-  const abilityText = u => [u.command && `Command ${u.command.name} (${u.command.energy ?? 0} Energy): ${u.command.textEn || u.command.text || ""}`,
+  const abilityText = u => [u.command && `Command 1 ${u.command.name} (${u.command.energy ?? 0} Energy): ${u.command.textEn || u.command.text || ""}`,
+    u.command2 && `Command 2 ${u.command2.name} (${u.command2.energy ?? 0} Energy): ${u.command2.textEn || u.command2.text || ""}`,
     u.ongoing && `Ongoing ${u.ongoing.name}: ${u.ongoing.textEn || u.ongoing.text || ""}`].filter(Boolean);
 
   function unitView(u, st) {
