@@ -12,6 +12,7 @@ Static files plus:
 The Claude player runs in a thread and answers whenever it is the remote
 side's turn and a token is saved. The token is never sent back out.
 Usage: python3 remote_server.py [port]   (binds 0.0.0.0, meant for a LAN)
+Env: CLAUDE_MODEL (e.g. sonnet), CLAUDE_EFFORT (low/medium/high), CLAUDE_BIN.
 """
 import json, os, re, subprocess, sys, threading, time
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
@@ -19,6 +20,7 @@ from urllib.parse import urlparse, parse_qs
 
 CLAUDE = os.environ.get("CLAUDE_BIN") or os.path.expanduser("~/.local/bin/claude")
 MODEL = os.environ.get("CLAUDE_MODEL")
+EFFORT = os.environ.get("CLAUDE_EFFORT")
 TOKEN_FILE = os.path.expanduser(os.environ.get("GA_TOKEN_FILE", "~/.config/ga-player.env"))
 
 lock = threading.Condition()
@@ -53,7 +55,7 @@ def token():
 def run_claude(prompt, tok, system="You are a helpful assistant.", timeout=240):
     env = dict(os.environ, CLAUDE_CODE_OAUTH_TOKEN=tok)
     # A bare system prompt, no tools, MCP servers or skills: about 7k tokens a call instead of 25k.
-    cmd = [CLAUDE, "-p", "--tools", "", "--system-prompt", system, "--strict-mcp-config", "--disable-slash-commands", "--output-format", "json"] + (["--model", MODEL] if MODEL else [])
+    cmd = [CLAUDE, "-p", "--tools", "", "--system-prompt", system, "--strict-mcp-config", "--disable-slash-commands", "--output-format", "json"] + (["--model", MODEL] if MODEL else []) + (["--effort", EFFORT] if EFFORT else [])
     out = subprocess.run(cmd, input=prompt, capture_output=True, text=True, timeout=timeout, env=env, cwd=os.path.expanduser("~"))
     try:
         res = json.loads(out.stdout)
