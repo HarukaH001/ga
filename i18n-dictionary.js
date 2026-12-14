@@ -268,6 +268,8 @@
  "เลือก Objective 1 จุด": "Select 1 Objective",
  "เลือก Upgrade Token ที่จะทำลาย": "Select an Upgrade token to destroy",
  "เริ่มเกมใหม่และล้างสถานะปัจจุบัน?": "Restart the game and discard the current match?",
+ "ออกจากเกมนี้แล้วกลับหน้า Title?": "Leave this match and return to the title screen?",
+ "ออกจากเกม": "Leave match",
  "ไม่เคลื่อนที่ · การโจมตียังดำเนินต่อ": "Stay in place · The attack continues.",
  "ความสามารถหลัง Dash จะ Resolve ตามปกติ": "After-Dash abilities resolve normally.",
  "ตรวจความสามารถแล้วกด Confirm เพื่อใช้การ์ด": "Review the ability, then press Confirm to use the card.",

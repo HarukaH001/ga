@@ -30,6 +30,7 @@ function harness(factions={fed:'white-devil',zeon:'zeon'}){
   resolvePendingUnitDamage:(pending,cb)=>{const defeated=E.defeatUnit(state,pending.target,pending.scoringTeam,pending.penaltyOrder);cb?.({...pending,defeated});},
   damageUnitResolved:(source,target,amount,label,sourceType='direct',cb,order)=>{const to={q:target.q,r:target.r};const applied=E.applyDamage(target,amount,{sourceType});const scoringTeam=source?.team&&source.team!==target.team?source.team:(target.team==='fed'?'zeon':'fed');const defeated=E.defeatUnit(state,target,scoringTeam,order);cb?.({...applied,defeated,to});return {...applied,defeated,to};},
   applyDebuff:(u,k)=>{if(u.weapons)u.statuses[k]=true;},
+  claudeActive:()=>false,claudePlan:null,
  };
  vm.createContext(c);
  c.load=(...names)=>{for(const name of names){const start=src.indexOf('  function '+name+'(');assert(start>=0,name);let end=src.indexOf('\n  function ',start+1);const asyncEnd=src.indexOf('\n  async function ',start+1);if(asyncEnd>=0&&asyncEnd<end)end=asyncEnd;vm.runInContext(src.slice(start,end),c);}};

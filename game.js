@@ -21,6 +21,9 @@
   let matchAiMode = "normal";
   let humanTeam = null;
   let aiTeam = null;
+  // VS CLAUDE: Claude plays the AI side. It decides each activation through GA_CLAUDE
+  // (claude-ai.js); the built-in AI still carries out the clicks and fills any gap.
+  let claudeMatch = false, claudePlan = null, claudeWaiting = false, claudeAttackList = [];
   let matchFactions = { fed:"fed", zeon:"zeon" };
   let selectedScenarioId = D.map?.id || "sleeping-leviathan";
   let aiThinkingTimer = null;
@@ -245,7 +248,7 @@
   function exChoose(owner,options,label,onChoose,onSkip=null,format=x=>x.name||`${x.q},${x.r}`,score=x=>0,skipLabel="‹ Back / Skip"){
     if(!options.length){if(onSkip)onSkip();return false;}
     if(isAiTeam(owner)){const sorted=options.slice().sort((a,b)=>score(b)-score(a));onChoose(sorted[0]);return true;}
-    globalThis.GA_DECISION_TEAM=owner;const modal=ensureModal();
+    const modal=ensureModal();
     modal.innerHTML=`<div class="modal-card"><span class="eyebrow">${label}</span><h2>เลือก / SELECT</h2><div class="modal-actions">${options.map((x,i)=>`<button class="primary-btn" data-ex-choice="${i}">${format(x)}</button>`).join("")}${onSkip?`<button class="action-btn" data-ex-skip>${skipLabel}</button>`:""}</div></div>`;
     modal.classList.add("show");lockResolutionModal(modal);
     modal.querySelectorAll("[data-ex-choice]").forEach(btn=>btn.addEventListener("click",()=>{closeModal();onChoose(options[Number(btn.dataset.exChoice)]);}));
@@ -1204,7 +1207,7 @@
     return true;
   }
   function assetPath(path) { return window.GA_ASSETS?.[path] || path; }
-  function isAiTeam(team) { globalThis.GA_DECISION_TEAM=team; return matchMode === "ai" && team === aiTeam; }
+  function isAiTeam(team) { return matchMode === "ai" && team === aiTeam; }
   function isAiTurn() { return !!state?.activeUnitId && isAiTeam(activeUnit()?.team); }
   function modeUnit() { return mode?.unitId ? state?.units?.find(unit=>unit.id===mode.unitId) : activeUnit(); }
   function weaponRange(weapon) { return Number.isFinite(weapon?.range)?weapon.range:weapon?.aoe?3:0; }
@@ -1987,6 +1990,7 @@
 
   function returnToTitle() {
     gameEpoch+=1;
+    claudeMatch=false;claudePlan=null;claudeWaiting=false;document.body.classList.remove("claude-thinking");
     if(aiThinkingTimer){clearTimeout(aiThinkingTimer);aiThinkingTimer=null;}
     aiBusy=false;
     aiPerforming=false;
@@ -5264,6 +5268,16 @@
       // first card was checked, so declining Breaking Blow could incorrectly skip a
       // usable Limiter Release in the same Before Attack Roll window.
       const contextFor=card=>({...context,...decisionContext.responseContexts?.[card.id]});
+      if(claudeActive(tacticOwner(aiCards[0]))){
+        const who=x=>x?.weapons?`${x.name} (HP ${x.hp}/${x.maxHp}, VP ${x.vp}, team ${x.team})`:x?.entityType==="rws"?`RWS ${x.name}`:x?"Garrison":null;
+        const numbers=Object.fromEntries(Object.entries(context).filter(([,v])=>typeof v==="number"||typeof v==="boolean"));
+        claudeAsk("response",{step:"response",attacker:who(decisionContext.attacker||pendingAttack?.attacker),defenders:(decisionContext.defenders||[pendingAttack?.defender]).filter(Boolean).map(who),numbers,
+          cards:aiCards.map(c=>`${c.id}: ${c.name} [${c.timing}${c.trigger?" "+c.trigger:""}] - ${c.textEn||c.text}`)},answer=>{
+          const card=aiCards.find(c=>c.id===answer?.use);
+          if(card)showAiTacticCard(card,()=>onPlay(card));else onSkip();
+        });
+        return;
+      }
       const aiCard=aiCards.filter(card=>A.shouldUseResponse(card,contextFor(card))).sort((a,b)=>(contextFor(b).responsePriority??0)-(contextFor(a).responsePriority??0))[0];
       // Once the AI commits to a Response, reveal the played card and pause the
       // resolution until the human closes it. Declined cards remain private.
@@ -5271,7 +5285,7 @@
       else onSkip();
       return;
     }
-    globalThis.GA_DECISION_TEAM=tacticOwner(cards[0]);const modal=ensureModal();
+    const modal=ensureModal();
     let selected=cards[0];
     const render=()=>{
       modal.innerHTML=`<div class="modal-card tactic-confirm-modal"><span class="eyebrow">RESPONSE WINDOW // ${teamName(tacticOwner(selected))}</span><h2>ตรวจการ์ดก่อนยืนยัน</h2>${cards.length>1?`<div class="response-picker">${cards.map(card=>`<button class="${card.id===selected.id?"selected":""}" data-response-preview="${card.id}">${card.name}</button>`).join("")}</div>`:""}<div class="tactic-confirm-layout"><img class="modal-card-image" src="${globalThis.GA_I18N?.cardPath(selected.card)||selected.card}" alt="${selected.name}"><div><h3>${selected.name}</h3><p>${globalThis.GA_I18N?.language === "en" ? (selected.textEn || selected.text) : selected.text}${englishCardText(selected)}</p>${responseStatusHtml(decisionContext,pendingAttack,tacticOwner(selected))}<div class="modal-actions"><button class="primary-btn" id="confirm-response">Confirm ใช้ Response</button><button class="action-btn" id="skip-response">ไม่ใช้ Response <span>SKIP</span></button></div></div></div></div>`;
@@ -5299,7 +5313,7 @@
   }
 
   function ensureModal() {
-    let modal=$("#game-modal"); if(!modal){modal=document.createElement("div");modal.id="game-modal";modal.className="overlay";document.body.appendChild(modal);}modal.dataset.owner=globalThis.GA_DECISION_TEAM||"";return modal;
+    let modal=$("#game-modal"); if(!modal){modal=document.createElement("div");modal.id="game-modal";modal.className="overlay";document.body.appendChild(modal);}return modal;
   }
   function lockResolutionModal(modal,preferredSelector="button,[href],[tabindex]:not([tabindex='-1'])") {
     if(!modal)return;
@@ -5388,6 +5402,7 @@
 
   function aiWaitForSettled(unit,next,attempt=0) {
     if(!unit||unit.id!==state.activeUnitId||!isAiTeam(unit.team)){aiBusy=false;return;}
+    if(claudeWaiting){scheduleAiCallback(()=>aiWaitForSettled(unit,next,attempt),AI_PACE.poll);return;}
     if(mode){
       const actor=modeUnit();
       const aiOwned=!!actor&&isAiTeam(actor.team);
@@ -5443,12 +5458,17 @@
     if(unit.statuses.slow){handleAction("advance");scheduleAiCallback(onComplete,AI_PACE.between);return;}
     const allowance=D.rules.advance.distance+(unit.upgrades.speed||0)+(unit.movementBonus||0);
     const reachable=E.reachable(state,unit,allowance);
-    let choice=A.chooseMove(state,unit,reachable.keys(),D,E,!onBase(unit));
+    let choice=A.chooseMove(state,unit,reachable.keys(),D,E,!onBase(unit)),claudeChoice=false;
     if((unit.originalId||unit.id)==="delta-plus"&&unit.energy>0&&!uniCombatBlocked(unit.team)&&reachable.size){const path=E.bestMovementPath(state,unit,allowance,{},null,E.allEnemies(state,unit),h=>A.positionScore(state,unit,h.q,h.r,D,E)*.3);if(path){const h=path.at(-1),targets=E.pathAdjacentTargets(path,E.allEnemies(state,unit));if(targets.length){const candidate={...h,score:A.positionScore(state,unit,h.q,h.r,D,E)+targets.length*24};if(state.aiMode!=="hard"||(!E.carriedObjective(state,unit)||A.strategicContext(state,unit.team,E).posture!=="defend")&&candidate.score>(choice?.score??-Infinity))choice=candidate;}}}
     const currentScore=unit.zone==="board"?A.positionScore(state,unit,unit.q,unit.r,D,E):-Infinity;
     const mustMove=onBase(unit);
+    if(claudePlan&&"move" in claudePlan){
+      const m=claudePlan.move;
+      if(Array.isArray(m)&&reachable.has(E.key(m[0],m[1]))&&!(m[0]===unit.q&&m[1]===unit.r)){choice={q:m[0],r:m[1]};claudeChoice=true;}
+      else if(!mustMove){onComplete();return;}
+    }
     if(!choice&&mustMove){resolveBlockedDeployment(unit);return;}
-    if(!choice||(!mustMove&&choice.q===unit.q&&choice.r===unit.r)||(!mustMove&&choice.score<currentScore+4)){
+    if(!choice||(!claudeChoice&&!mustMove&&choice.q===unit.q&&choice.r===unit.r)||(!claudeChoice&&!mustMove&&choice.score<currentScore+4)){
       onComplete();return;
     }
     const started=startMove(allowance,D.rules.advance.timeline,"Advance",moved=>afterUnitMove(unit,"advance",onComplete,moved));
@@ -5459,6 +5479,12 @@
 
   function aiUseTactic(unit,onComplete) {
     if(state.activation.tacticUsed[unit.team]){onComplete();return;}
+    if(claudePlan?.action){
+      const id=claudePlan.action.tactic,card=id&&inHand(unit.team,id)?getTactic(id,unit.team):null;
+      if(!card||commandTacticIssue(card,unit)){onComplete();return;}
+      showAiTacticCard(card,()=>{addLog(`Claude · ใช้ Tactic ${card.name}`);renderAll();useCommandTactic(card);aiWaitForSettled(unit,onComplete);});
+      return;
+    }
     const card=A.chooseCommandTactic(state,unit,D,E,candidate=>!commandTacticIssue(candidate,unit));
     if(!card||commandTacticIssue(card,unit)){onComplete();return;}
     const specialAttack=A.tacticAttacksFrom(state,unit,D,E)[0],ordinary=A.chooseAttack(state,unit,D,E);
@@ -5528,6 +5554,12 @@
   function aiAbilityScore(unit) { return aiAbilityChoice(unit)?.score??-Infinity; }
 
   function aiUseAbility(unit,onComplete,chainDepth=0) {
+    if(claudePlan?.action){
+      const slot=Number(claudePlan.action.command),ability=slot===2?unit.command2:slot===1?unit.command:null;
+      if(chainDepth||!ability||!canUseCommandAbility(unit,ability)){onComplete();return;}
+      addLog(`Claude · ใช้ Command ${ability.name}`);renderAll();
+      useUnitAbility(unit,slot);aiWaitForSettled(unit,onComplete);return;
+    }
     const choice=aiAbilityChoice(unit);
     if(!choice||choice.score<38){onComplete();return;}
     const slot=choice.slot;
@@ -5548,6 +5580,7 @@
   function aiTakePrimary(unit) {
     if(!unit||unit.id!==state.activeUnitId||unit.zone!=="board"){aiBusy=false;return;}
     if(state.activation.actionUsed){aiFinishTurn(unit);return;}
+    if(claudePlan?.action?.primary&&claudePrimary(unit,String(claudePlan.action.primary).trim()))return;
     const normalAttack=A.chooseAttack(state,unit,D,E);
     const tacticAttack=A.tacticAttacksFrom?.(state,unit,D,E)?.[0]||null;
     const attack=tacticAttack&&(!normalAttack||tacticAttack.score>normalAttack.score)?tacticAttack:normalAttack;
@@ -5588,20 +5621,7 @@
     if(strategyAction==="hold"){
       handleAction("energize");scheduleAiCallback(()=>aiFinishTurn(unit),AI_PACE.between);return;
     }
-    if(attack){
-      const beginChosenAttack=()=>{
-        addLog(`AI · ${unit.name} เลือก ${attack.weapon.name}`);renderAll();
-        aiPreferredTargetKey=E.key(attack.target.q,attack.target.r);
-        beginAttack(attack.weapon,{rotation:attack.rotation,onDeclare:attack.tactic?()=>markCommand({...attack.tactic,ownerTeam:unit.team}):null});
-        scheduleAiResolveMode();
-        aiWaitForSettled(unit,()=>aiUseAnnihilateFollowUp(unit));
-      };
-      if(attack.tactic){
-        addLog(`AI · เลือกใช้ Tactic ${attack.tactic.name} — รอผู้เล่นปิดการ์ด`);renderAll();
-        showAiTacticCard(attack.tactic,beginChosenAttack);
-      }else beginChosenAttack();
-      return;
-    }
+    if(attack){aiRunAttack(unit,attack);return;}
     const dashChoice=state.aiMode==="hard"?strategicDash:A.chooseMove(state,unit,dashReachable.keys(),D,E,false);
     const currentScore=state.aiMode==="hard"?strategicCurrent:A.positionScore(state,unit,unit.q,unit.r,D,E);
     // Dash costs real Timeline, so the AI only spends it when the destination is
@@ -5619,6 +5639,77 @@
     scheduleAiCallback(()=>aiFinishTurn(unit),AI_PACE.between);
   }
 
+  function aiRunAttack(unit,attack) {
+    const beginChosenAttack=()=>{
+      addLog(`AI · ${unit.name} เลือก ${attack.weapon.name}`);renderAll();
+      aiPreferredTargetKey=E.key(attack.target.q,attack.target.r);
+      beginAttack(attack.weapon,{rotation:attack.rotation,onDeclare:attack.tactic?()=>markCommand({...attack.tactic,ownerTeam:unit.team}):null});
+      scheduleAiResolveMode();
+      aiWaitForSettled(unit,()=>aiUseAnnihilateFollowUp(unit));
+    };
+    if(attack.tactic){
+      addLog(`AI · เลือกใช้ Tactic ${attack.tactic.name} — รอผู้เล่นปิดการ์ด`);renderAll();
+      showAiTacticCard(attack.tactic,beginChosenAttack);
+    }else beginChosenAttack();
+  }
+
+  // --- VS CLAUDE: legal options for Claude and carrying out its answer ---
+  function claudeActive(team) { return claudeMatch&&isAiTeam(team)&&team===aiTeam&&!!globalThis.GA_CLAUDE; }
+  function claudeAsk(kind,payload,done) {
+    const epoch=gameEpoch;claudeWaiting=true;document.body.classList.add("claude-thinking");
+    globalThis.GA_CLAUDE.ask(kind,payload).catch(()=>null).then(answer=>{
+      claudeWaiting=false;document.body.classList.remove("claude-thinking");
+      if(epoch===gameEpoch&&state?.status==="playing")done(answer||null);
+    });
+  }
+  function claudeHexNote(q,r) {
+    const f=featureAt(q,r),hex=state.board[E.key(q,r)];
+    return `${q},${r}${hex?.elevation?` elev${hex.elevation}`:""}${hex?.terrain==="water"?" water":""}${f&&!["base","garrison"].includes(f.type)?` ${f.type}`:""}`;
+  }
+  function claudeAttackText(a,i) {
+    const t=a.target,name=t.weapons?t.name:t.entityType==="rws"?`RWS ${t.name}`:"Garrison";
+    return `A${i}: ${a.tactic?`[Tactic ${a.tactic.name}] `:""}${a.weapon.name} (TL${a.weapon.timeline}, S${a.weapon.strength}) -> ${name} at ${t.q},${t.r}${a.aoeTargets?.length>1?` (AoE hits ${a.aoeTargets.length})`:""} · expected damage ${(+a.expectedDamage||0).toFixed(1)} · kill chance ${Math.round((a.killChance||0)*100)}%`;
+  }
+  function claudeAttacks(unit) { return [...A.attacksFrom(state,unit,D,E),...(A.tacticAttacksFrom?.(state,unit,D,E)||[])]; }
+  function claudeMoveOptions(unit) {
+    const allowance=D.rules.advance.distance+(unit.upgrades.speed||0)+(unit.movementBonus||0);
+    return {step:"advance",unit:unit.name,mustLeaveBase:onBase(unit),allowance,
+      advanceHexes:[...E.reachable(state,unit,allowance).keys()].map(k=>claudeHexNote(...E.fromKey(k))),
+      attacksFromCurrentHex:claudeAttacks(unit).slice(0,8).map(claudeAttackText)};
+  }
+  function claudeActionOptions(unit) {
+    claudeAttackList=claudeAttacks(unit);
+    const dashAllowance=D.rules.dash.distance+dashBonus(unit);
+    const tactics=state.activation.tacticUsed[unit.team]?[]:(state.hands?.[unit.team]||[]).map(id=>getTactic(id,unit.team)).filter(c=>c&&!commandTacticIssue(c,unit));
+    return {step:"action",unit:unit.name,
+      attacks:claudeAttackList.map(claudeAttackText),
+      dashHexes:[...E.reachable(state,unit,dashAllowance).keys()].map(k=>claudeHexNote(...E.fromKey(k))),
+      canRescue:state.garrisons.some(g=>g.team===unit.team&&E.distance(unit,g)<=1),
+      tacticsUsableNow:tactics.map(c=>`${c.id}: ${c.name} - ${c.textEn||c.text}`),
+      commandsUsableNow:[1,2].filter(slot=>canUseCommandAbility(unit,slot===2?unit.command2:unit.command)).map(slot=>{const a=slot===2?unit.command2:unit.command;return `${slot}: ${a.name} (${a.energy||0} Energy) - ${a.textEn||a.text}`;})};
+  }
+  function claudePrimary(unit,choice) {
+    const a=/^A(\d+)$/i.exec(choice);
+    if(a){
+      const want=claudeAttackList[Number(a[1])];
+      const now=want&&claudeAttacks(unit).find(x=>x.weapon.id===want.weapon.id&&x.target?.id===want.target?.id&&(x.rotation??null)===(want.rotation??null)&&(x.tactic?.id||null)===(want.tactic?.id||null));
+      if(!now)return false;
+      aiRunAttack(unit,now);return true;
+    }
+    const dash=/^dash\s*(\d+)\s*,\s*(\d+)/i.exec(choice);
+    if(dash){
+      const allowance=D.rules.dash.distance+dashBonus(unit),k=E.key(+dash[1],+dash[2]);
+      if(!E.reachable(state,unit,allowance).has(k))return false;
+      if(!startMove(allowance,D.rules.dash.timeline,"Dash",moved=>afterUnitMove(unit,"dash",null,moved),{primaryAction:true}))return false;
+      aiPreferredTargetKey=k;scheduleAiResolveMode();aiWaitForSettled(unit,()=>aiFinishTurn(unit));return true;
+    }
+    if(/^rescue/i.test(choice)&&state.garrisons.some(g=>g.team===unit.team&&E.distance(unit,g)<=1)){
+      rescueGarrison(unit,1,true);if(mode)scheduleAiResolveMode();aiWaitForSettled(unit,()=>aiFinishTurn(unit));return true;
+    }
+    if(/^energize/i.test(choice)){handleAction("energize");scheduleAiCallback(()=>aiFinishTurn(unit),AI_PACE.between);return true;}
+    return false;
+  }
+
   function aiUseAnnihilateFollowUp(unit) {
     if((unit?.originalId||unit?.id)!=="barbatos-lupus-rex"||!unit.attackedWithTailBlade||!canUseCommandAbility(unit,unit.command)){aiFinishTurn(unit);return;}
     const rex=unit.weapons.find(weapon=>weapon.id==="rex-claws");
@@ -5629,6 +5720,7 @@
   }
 
   function aiFinishTurn(unit) {
+    claudePlan=null;
     if(!unit||unit.id!==state.activeUnitId){aiBusy=false;return;}
     if(!state.activation.actionUsed){handleAction("energize");}
     aiBusy=false;
@@ -5642,6 +5734,16 @@
     menuOpen=false;mode=null;renderAll();
     const primary=()=>aiWaitForSettled(unit,()=>aiTakePrimary(unit));
     const afterAdvance=()=>aiWaitForSettled(unit,()=>{if(unit.rwsType)aiUseAbility(unit,()=>aiWaitForSettled(unit,()=>aiUseTactic(unit,primary)));else aiUseTactic(unit,()=>aiWaitForSettled(unit,()=>aiUseAbility(unit,primary)));});
+    if(claudeActive(unit.team)){
+      claudePlan={};
+      const advance=()=>claudeAsk("move",claudeMoveOptions(unit),answer=>{
+        if(answer&&"move" in answer)claudePlan.move=answer.move;
+        aiAdvance(unit,()=>aiWaitForSettled(unit,()=>claudeAsk("action",claudeActionOptions(unit),plan=>{if(plan)claudePlan.action=plan;afterAdvance();})));
+      });
+      if(unit.statuses.slow)aiAdvance(unit,()=>aiWaitForSettled(unit,()=>claudeAsk("action",claudeActionOptions(unit),plan=>{if(plan)claudePlan.action=plan;afterAdvance();})));
+      else advance();
+      return;
+    }
     aiUsePreMoveAbility(unit,()=>aiWaitForSettled(unit,()=>aiAdvance(unit,afterAdvance)));
   }
 
@@ -5743,6 +5845,18 @@
   }
 
   $("#restart-btn").addEventListener("click",()=>{window.GA_CUSTOM_UI.confirm(window.GA_I18N.t("เริ่มเกมใหม่และล้างสถานะปัจจุบัน?"),resetGame);});
+  $("#exit-btn")?.addEventListener("click",()=>{window.GA_CUSTOM_UI.confirm(window.GA_I18N.t("ออกจากเกมนี้แล้วกลับหน้า Title?"),returnToTitle);});
+  // Each side's thinking time: the clock of the team whose unit is active runs.
+  let clockTick=0;
+  const clockText=ms=>{const s=Math.floor(ms/1000),h=Math.floor(s/3600),m=Math.floor(s/60)%60;return `${h?h+":"+String(m).padStart(2,"0"):m}:${String(s%60).padStart(2,"0")}`;};
+  setInterval(()=>{
+    const now=Date.now(),dt=now-(clockTick||now);clockTick=now;
+    if(!state||state.status!=="playing"||document.body.classList.contains("title-active"))return;
+    state.clock??={fed:0,zeon:0};
+    const team=activeUnit()?.team;
+    if(team&&dt<5000)state.clock[team]+=dt; // a sleeping tab or phone does not count
+    for(const t of ["fed","zeon"]){const el=$(`#${t}-clock`);if(el){el.textContent=clockText(state.clock[t]);el.classList.toggle("running",t===team);}}
+  },1000);
   $("#sound-btn")?.addEventListener("click",showSoundMenu);
   // Title screen: plain mute toggle. Battle music picks up soundMuted when a match starts.
   $("#title-sound-btn")?.addEventListener("click",()=>{
@@ -5832,6 +5946,6 @@
     menuOpen=false;menuView="main";renderAll();
   });
   // Read-only hooks for remote-seat.js (a remote player on a LAN server).
-  globalThis.GA_BRIDGE={state:()=>state,activeUnit,matchMode:()=>matchMode,featureAt,getTactic,teamName};
+  globalThis.GA_BRIDGE={state:()=>state,activeUnit,featureAt,getTactic,teamName,setClaudeMatch:on=>{claudeMatch=!!on;},claudeMatch:()=>claudeMatch,aiTeam:()=>aiTeam};
   initTitle();
 })();

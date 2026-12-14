@@ -1,23 +1,19 @@
 #!/usr/bin/env python3
-"""LAN server for the game, a relay for remote-seat.js, and the Claude player.
+"""LAN server for the game and the Claude opponent (VS CLAUDE).
 
 Static files plus:
-  POST /api/state         page -> server  {seq, yourTurn, kind, options, state}
-  GET  /api/state         latest state; ?after=N&wait=S long-polls until a
-                          state with seq > N and yourTurn arrives
-  POST /api/action        player -> server  {seq, choice} or {seq, squad}
-  GET  /api/action        page <- server (the pending action, or {})
-  GET  /api/claude/status {hasToken, model, effort, last, error, game}
+  POST /api/claude/ask      {kind: squad|move|action|response, payload, state}
+                            -> Claude's JSON answer, or {error}
+  GET  /api/claude/status   {hasToken, model, effort, last, error, game}
   POST /api/claude/settings {model, effort}: saved in ~/.config/ga-player.json
-  POST /api/claude/token  {token}: checks it with `claude -p`, then saves it
-The Claude player runs in a thread and answers whenever it is the remote
-side's turn and a token is saved. The token is never sent back out.
+  POST /api/claude/token    {token}: checks it with `claude -p`, then saves it
+The game engine plays the rules; Claude only answers decisions. The token is never sent back out.
 Usage: python3 remote_server.py [port]   (binds 0.0.0.0, meant for a LAN)
 Env: CLAUDE_MODEL (e.g. sonnet), CLAUDE_EFFORT (low/medium/high), CLAUDE_BIN.
 """
 import json, os, re, subprocess, sys, threading, time
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
-from urllib.parse import urlparse, parse_qs
+from urllib.parse import urlparse
 
 CLAUDE = os.environ.get("CLAUDE_BIN") or os.path.expanduser("~/.local/bin/claude")
 SETTINGS_FILE = os.path.expanduser("~/.config/ga-player.json")
@@ -35,24 +31,32 @@ def settings():
             "effort": saved.get("effort") or os.environ.get("CLAUDE_EFFORT") or "medium"}
 TOKEN_FILE = os.path.expanduser(os.environ.get("GA_TOKEN_FILE", "~/.config/ga-player.env"))
 
-lock = threading.Condition()
-latest = {"seq": 0, "yourTurn": False}
-action = {}
-player = {"last": "", "error": "", "game": {}}
+lock = threading.Lock()  # one Claude call at a time
+player = {"last": "", "error": "", "game": {}, "note": ""}
 USAGE_LOG = os.path.expanduser("~/.config/ga-claude-usage.log")
 
-PRIMER = """You are playing Gundam Assemble (hex-grid miniatures skirmish) live against a human, controlling one side through the game's UI.
-Core rules: most VP after 2 Phases wins (tie: last player to act). Each Phase has a 10-space Timeline; units activate in Timeline order and every action moves the unit's token forward by its TL cost. An activation: optional free Advance (move up to 3 + Speed upgrades), then exactly one Primary Action: Attack (weapon TL), Dash (2 TL, 2 hexes), Energize (2 TL, +1 Energy) or Rescue (2 TL, adjacent own Garrison, +2 VP). Max one Tactics card per activation; each Command ability once.
-VP: defeating an enemy unit = its VP; enemy Garrison = 2; Rescue = 2; Objectives score at the end of each Phase for whoever controls them (more allies than enemies on/adjacent captures). Upgrades (shield/speed/strength) are picked up by ending a move on their hex.
-Attack: roll Strength d10, 4+ hits, 9-10 critical, 1 always misses; each hit = 1 damage minus active Shields. Non-adjacent targets need Line of Sight. Engaged units (adjacent enemy at same elevation) must include an engaged enemy as a target and have -1 movement. Defeated units go to Reserve with a +2 TL penalty.
-Play as strongly as a skilled human: think about the Timeline order and the next one or two activations on both sides, trade efficiently, deny Objectives, protect damaged units, and time your Tactics. Do not try to compute long move trees; decide like an expert player at the table.
-The UI offers numbered options (buttons, tactic cards, highlighted hexes). Pick ONE option; you will be asked again after each click. Typical flow: open your active unit's command menu, choose Move/Attack/etc., click a hex, confirm. "move hex q,r" options are reachable hexes; "target hex q,r" options are valid targets. Avoid Back/Cancel unless you mean to undo; avoid re-opening the same thing in a loop.
-Reply with ONLY a JSON object: {"choice": <option number>, "note": "<one short line: your plan, kept for your next decision>"}"""
+RULES = """You play Gundam Assemble (hex-grid miniatures skirmish) live against a human. The game engine runs the rules; you only make the decisions it asks for.
+Rules: most VP after 2 Phases wins (tie: last player to act). Each Phase has a 10-space Timeline; units activate in Timeline order and actions move the unit's token forward by their TL cost. An activation: optional free Advance, then one Primary Action (Attack, Dash, Energize, Rescue). Max one Tactics card per activation; each Command ability once.
+VP: defeating an enemy unit = its VP; enemy Garrison = 2; Rescue = 2; Objectives score at the end of each Phase for whoever controls them. Upgrades are picked up by ending a move on their hex.
+Attack: Strength d10, 4+ hits, 9-10 critical, 1 misses; each hit = 1 damage minus active Shields. Defeated units go to Reserve with a +2 TL penalty.
+Play as strongly as a skilled human: think about the Timeline order and the next one or two activations on both sides, trade efficiently, deny Objectives, protect damaged units, and time your Tactics. Do not compute long move trees.
+Your hand is secret. Only cards you actually play are shown to the opponent."""
 
-SQUAD = """You are about to play Gundam Assemble (hex-grid miniatures skirmish) against a human. Build your squad now.
+PROMPTS = {
+    "move": RULES + """
+Step now: ADVANCE for your active unit (before its Primary Action). Choose a hex from advanceHexes, or null to stay. attacksFromCurrentHex shows what you can hit without moving; each advance hex lists what it would allow.
+Reply with ONLY JSON: {"move": [q, r] or null, "note": "<one short line: your plan for this activation>"}""",
+    "action": RULES + """
+Step now: PRIMARY ACTION for your active unit. Optionally play one tactic from tacticsUsableNow and/or one command from commandsUsableNow first (only if it helps this turn more than saving it). primary is one of: an attack id like "A2", "dash q,r" (a hex from dashHexes), "rescue" (if canRescue), "energize".
+Reply with ONLY JSON: {"tactic": "<id>" or null, "command": 1 or 2 or null, "primary": "<choice>", "note": "<one short line>"}""",
+    "response": RULES + """
+Step now: a RESPONSE window. You may play one of the listed cards or pass. A card costs you that card for the rest of the game and reveals it. Play it only if it changes the outcome: e.g. it saves your unit from being defeated, denies real VP, or wins the fight. Do NOT play damage reduction when the unit is defeated anyway (effective damage still >= its HP after the card), or when it only saves a trivial amount; keep the card for later.
+Reply with ONLY JSON: {"use": "<card id>" or null, "note": "<one short line>"}""",
+    "squad": """You are about to play Gundam Assemble (hex-grid miniatures skirmish) against a human. Build your squad now.
 Pick the strongest legal squad from the catalog, considering the opponent's units if they are known: synergy between units, damage output, durability vs VP given away, Timeline costs, and Tactics that combo with your units.
 Reply with ONLY a JSON object: {"squad": {"name": "<team name, max 30 chars>", "units": ["<3 unit ids>"], "deck": ["<9 tactic ids>"]}, "note": "<one short line: your game plan>"}
-If a lastSquadError is shown, fix that problem."""
+If a lastSquadError is shown, fix that problem.""",
+}
 
 
 def token():
@@ -104,51 +108,35 @@ def first_json(text):
     return None
 
 
-def player_loop():
-    seq, note = -1, ""
-    while True:
-        with lock:
-            while not (latest.get("yourTurn") and latest.get("seq", -1) != seq and not action):
-                lock.wait(30)
-            st = dict(latest)
-        seq = st["seq"]
-        tok = token()
-        if not tok:
-            player["error"] = "no Claude token saved"
-            continue
-        opts = st.get("options") or []
-        if st.get("kind") != "squad" and len(opts) == 1:  # nothing to decide (Continue, Close...)
-            set_action({"seq": seq, "choice": 0}); continue
-        if st.get("kind") == "squad" and not st.get("state", {}).get("lastSquadError"):
-            new_game()
-        head = SQUAD if st.get("kind") == "squad" else PRIMER
-        prompt = (f"Your notes from the last decision: {note or '(none)'}\n\n"
-                  f"Current game state (JSON):\n{json.dumps(st.get('state'), ensure_ascii=False)}\n\nOptions:\n" + "\n".join(opts))
-        try:
-            out, err = run_claude(prompt, tok, head)
-            ans = first_json(out) or {}
-            note = str(ans.get("note", note))[:300]
-            if st.get("kind") == "squad" and isinstance(ans.get("squad"), dict):
-                act = {"seq": seq, "squad": ans["squad"]}
-            else:
-                choice = int(ans["choice"])
-                if not 0 <= choice < len(opts):
-                    raise ValueError(f"choice {choice} out of range")
-                act = {"seq": seq, "choice": choice}
-            player["error"] = ""
-        except Exception as e:  # keep the game moving rather than stall
-            player["error"] = f"{type(e).__name__}: {e}"[:300] + (" | " + (out + err)[-300:] if "out" in locals() else "")
-            act = {"seq": seq, "choice": 0}
-        player["last"] = f"{act} {note}"
-        print(time.strftime("%H:%M:%S"), f"seq {seq}: {opts[act['choice']] if 'choice' in act and act['choice'] < len(opts) else act} | {note}", flush=True)
-        set_action(act)
-
-
-def set_action(act):
-    global action
+def ask(kind, payload, state):
+    """One decision: returns the parsed JSON answer, or {"error": ...}."""
+    tok = token()
+    if not tok:
+        return {"error": "no Claude token saved"}
     with lock:
-        if act["seq"] == latest.get("seq"):
-            action = act
+        if kind == "squad" and not (payload or {}).get("lastSquadError"):
+            new_game()
+            player["note"] = ""
+        state = dict(state or {})
+        fixed = state.pop("fixed", None)
+        system = PROMPTS[kind] + (f"\n\nGame setup, fixed for this game (JSON):\n{json.dumps(fixed, ensure_ascii=False, separators=(',', ':'))}" if fixed else "")
+        prompt = (f"Your notes so far: {player['note'] or '(none)'}\n\n"
+                  f"Game state (JSON):\n{json.dumps(state, ensure_ascii=False, separators=(',', ':'))}\n\n"
+                  f"Decision (JSON):\n{json.dumps(payload, ensure_ascii=False, separators=(',', ':'))}")
+        out = err = ""
+        try:
+            out, err = run_claude(prompt, tok, system)
+            ans = first_json(out)
+            if not isinstance(ans, dict):
+                raise ValueError("no JSON in answer")
+            player["note"] = str(ans.get("note") or player["note"])[:300]
+            player["error"] = ""
+        except Exception as e:
+            player["error"] = f"{type(e).__name__}: {e}"[:300] + " | " + (out + err)[-300:]
+            return {"error": player["error"]}
+        player["last"] = f"{kind}: {json.dumps(ans, ensure_ascii=False)}"[:400]
+        print(time.strftime("%H:%M:%S"), player["last"], flush=True)
+        return ans
 
 
 class Handler(SimpleHTTPRequestHandler):
@@ -172,23 +160,11 @@ class Handler(SimpleHTTPRequestHandler):
 
     def do_GET(self):
         url = urlparse(self.path)
-        q = parse_qs(url.query)
-        if url.path == "/api/state":
-            after = int(q.get("after", ["-1"])[0])
-            deadline = time.time() + min(float(q.get("wait", ["0"])[0]), 120)
-            with lock:
-                while not (latest["seq"] > after and latest.get("yourTurn")) and time.time() < deadline:
-                    lock.wait(deadline - time.time())
-                return self.send_json(latest)
-        if url.path == "/api/action":
-            with lock:
-                return self.send_json(action)
         if url.path == "/api/claude/status":
             return self.send_json({"hasToken": bool(token()), **settings(), **player})
         return super().do_GET()
 
     def do_POST(self):
-        global latest, action
         path = urlparse(self.path).path
         try:
             data = self.read_json()
@@ -216,27 +192,13 @@ class Handler(SimpleHTTPRequestHandler):
             with os.fdopen(fd, "w") as f:
                 f.write(f"CLAUDE_CODE_OAUTH_TOKEN={tok}\n")
             return self.send_json({"ok": True})
-        with lock:
-            if path == "/api/state":
-                latest = data
-                action = {}
-                lock.notify_all()
-                return self.send_json({"ok": True})
-            if path == "/api/action":
-                if data.get("seq") != latest.get("seq") or not latest.get("yourTurn"):
-                    return self.send_json({"error": "stale", "seq": latest.get("seq")}, 409)
-                if "squad" in data and latest.get("kind") == "squad":
-                    action = {"seq": data["seq"], "squad": data["squad"]}
-                    return self.send_json({"ok": True})
-                if not 0 <= int(data.get("choice", -1)) < len(latest.get("options") or []):
-                    return self.send_json({"error": "bad choice"}, 400)
-                action = {"seq": data["seq"], "choice": int(data["choice"])}
-                return self.send_json({"ok": True})
+        if path == "/api/claude/ask":
+            if data.get("kind") not in PROMPTS:
+                return self.send_json({"error": "unknown kind"}, 400)
+            return self.send_json(ask(data["kind"], data.get("payload"), data.get("state")))
         self.send_json({"error": "not found"}, 404)
 
 
 if __name__ == "__main__":
     port = int(sys.argv[1]) if len(sys.argv) > 1 else 8090
-    if "--no-player" not in sys.argv:
-        threading.Thread(target=player_loop, daemon=True).start()
     ThreadingHTTPServer(("0.0.0.0", port), Handler).serve_forever()

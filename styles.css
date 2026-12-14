@@ -147,6 +147,11 @@ body.modal-open { overflow: hidden; overscroll-behavior: none; }
 .match-state { display: grid; grid-template-columns: 130px 155px 130px; align-items: stretch; min-height: 52px; }
 .score, .round-state { display: flex; align-items: center; justify-content: center; gap: 8px; border: 1px solid var(--line); }
 .score strong { font-size: 1.7rem; line-height: 1; }
+.score { position: relative; }
+.side-clock { position: absolute; bottom: 1px; color: var(--muted); font-size: .6rem; font-variant-numeric: tabular-nums; letter-spacing: .04em; }
+.score.fed .side-clock { left: 6px; }
+.score.zeon .side-clock { right: 6px; }
+.side-clock.running { color: var(--gold); font-weight: 800; }
 .score span { font-size: .78rem; font-weight: 900; letter-spacing: .08em; }
 .score small { color: var(--muted); font-size: .65rem; }
 .score.fed { border-left: 3px solid #36b7ff; background: linear-gradient(90deg, rgba(54,183,255,.16), transparent); }
@@ -3097,10 +3102,18 @@ html[lang=en] .modal-card p,html[lang=en] .rules-list li{overflow-wrap:anywhere;
   #game-modal .modal-card > .modal-actions,
   #game-modal .modal-card > .reroll-picker { flex:0 1 auto; min-height:48px; overflow-y:auto; overscroll-behavior:contain; -webkit-overflow-scrolling:touch; align-content:flex-start; }
   #game-modal .modal-card > .response-picker { margin:6px 0 8px; }
-  #game-modal .tactic-confirm-modal > .tactic-confirm-layout { flex:1 1 0; min-height:min(300px, 52dvh); max-height:none; }
-  #game-modal .tactic-confirm-modal .tactic-confirm-layout .modal-card-image { max-height:28dvh; }
-  #game-modal .tactic-confirm-modal .modal-actions { flex-direction:column; gap:6px; }
-  #game-modal .tactic-confirm-modal .modal-actions button { flex:none; min-height:40px; padding:6px 10px; }
   /* Skip / Back stays reachable at the bottom of a long choice list. */
   #game-modal .modal-card > .modal-actions > .action-btn:last-child { position:sticky; bottom:0; z-index:2; box-shadow:0 -8px 12px rgba(5,14,24,.9); }
+}
+
+/* Phone portrait: the tactic / response window is only as tall as its content, never
+   taller than the screen. Fixed parts: card art 24dvh, picker at most 2 rows, buttons
+   44px in one row. Only the card text scrolls, and the buttons always stay in view. */
+@media (max-width: 680px) {
+  #game-modal .tactic-confirm-modal > .response-picker { flex:none; max-height:88px; min-height:40px; }
+  #game-modal .tactic-confirm-modal > .tactic-confirm-layout { display:flex; flex-direction:column; flex:0 1 auto; min-height:0; max-height:none; overflow:hidden; gap:8px; padding:0; }
+  #game-modal .tactic-confirm-layout .modal-card-image { flex:none; height:24dvh; max-height:24dvh; width:auto; max-width:62vw; }
+  #game-modal .tactic-confirm-layout > div { flex:0 1 auto; min-height:0; overflow-y:auto; overscroll-behavior:contain; -webkit-overflow-scrolling:touch; }
+  #game-modal .tactic-confirm-modal .modal-actions { display:flex; flex-direction:row; gap:8px; margin-top:6px; padding:6px 0 max(2px,env(safe-area-inset-bottom)); background:rgba(5,14,24,.97); }
+  #game-modal .tactic-confirm-modal .modal-actions button { flex:1 1 0; min-width:0; height:44px; min-height:44px; padding:4px 8px; font-size:.85rem; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
 }

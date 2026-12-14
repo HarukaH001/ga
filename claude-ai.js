@@ -1,63 +1,14 @@
-// Remote seat: lets a player outside the browser (Claude, through the LAN
-// server remote_server.py) control one side of a 2 Player (hot-seat) game.
-// Start it with the VS CLAUDE title button (Claude is Player 2), or with
-// ?remote=fed / ?remote=zeon. The page posts what that side can click to
-// /api/state and clicks whatever /api/action names.
+// VS CLAUDE: Claude plays the AI side of a 1 Player game, through the LAN
+// server remote_server.py. The game engine asks GA_CLAUDE.ask(kind, payload)
+// at each decision (squad, advance, action, response) and carries out the
+// answer itself; Claude never clicks the UI, and its hand stays hidden.
 (function () {
   "use strict";
-  const urlTeam = new URLSearchParams(location.search).get("remote");
-  let team = ["fed", "zeon"].includes(urlTeam) ? urlTeam : null;
   const B = () => globalThis.GA_BRIDGE;
   const C = () => globalThis.GA_CUSTOM;
   const $ = s => document.querySelector(s);
-  let seq = 0, lastSig = "", options = [], busy = false, squadError = "", diceSince = 0;
-
-  const visible = el => el && el.offsetParent !== null && !el.disabled && !el.closest("[hidden]");
-  const text = el => (el?.innerText || el?.textContent || "").replace(/\s+/g, " ").trim();
-
-  // Team pick: Player 1 (fed) picks on step 1, Player 2 (zeon) on step 2.
-  const teamStep = () => { const f = $("#faction-select.show"); return !!f && f.classList.contains("opponent-step") === (team === "zeon"); };
-
-  function owner() {
-    if (teamStep()) return team;
-    const st = B()?.state();
-    if (!st || st.status !== "playing" || document.body.classList.contains("title-active")) return null;
-    const modal = $("#game-modal.show");
-    if (modal && !$("#dice-roll-overlay.show")) return modal.dataset.owner || B().activeUnit()?.team || null;
-    return B().activeUnit()?.team || null;
-  }
-
-  function collectOptions() {
-    const list = [];
-    const add = (el, kind, label) => list.push({ el, kind, label });
-    if (teamStep()) {
-      document.querySelectorAll("#faction-select [data-faction]").forEach(b => visible(b) && add(b, "team", `Choose preset team: ${text(b).replace(/ SELECT$/, "")}`));
-      return list;
-    }
-    const modal = $("#game-modal.show");
-    const pass = $("#pass-overlay.show");
-    const scope = modal || pass;
-    if (scope) {
-      scope.querySelectorAll("button").forEach(b => visible(b) && add(b, "button", text(b) || b.getAttribute("aria-label") || b.id));
-      return list;
-    }
-    $("#command-menu")?.querySelectorAll("button").forEach(b => visible(b) && add(b, "button", text(b) || b.getAttribute("aria-label") || b.id));
-    $("#tactic-hand")?.querySelectorAll("[data-card]").forEach(c => {
-      const card = B().getTactic(c.dataset.card);
-      add(c, "tactic", `Play tactic ${card?.name || c.dataset.card}`);
-    });
-    $("#board")?.querySelectorAll("g.hex.targetable, g.hex.reachable").forEach(h => {
-      const kind = h.classList.contains("targetable") ? "target" : "move";
-      add(h, "hex", `${kind} hex ${h.dataset.q},${h.dataset.r}`);
-    });
-    // A unit on the board opens its command menu when clicked.
-    const active = B().activeUnit();
-    if (active?.zone === "board" && !list.some(o => o.kind !== "tactic")) {
-      const node = $(`#board .unit-node[data-unit-id="${active.id}"]`) || $(`#board g.hex[data-q="${active.q}"][data-r="${active.r}"]`);
-      if (node) add(node, "unit", `Open command menu of ${active.name}`);
-    }
-    return list;
-  }
+  let squadError = "", squadBusy = false;
+  const playing = () => !!B()?.claudeMatch() && !document.body.classList.contains("title-active");
 
   const weaponText = w => `${w.name} TL${w.timeline} R${w.range ?? (w.aoe ? "AoE" : "-")} S${w.strength}${w.critical ? " crit:" + w.critical : ""}${w.effect ? " eff:" + w.effect : ""}`;
   const abilityText = u => [u.command && `Command ${u.command.name} (${u.command.energy ?? 0} Energy): ${u.command.textEn || u.command.text || ""}`,
@@ -69,7 +20,6 @@
       hp: u.hp, maxHp: u.maxHp, vp: u.vp, nextAt: u.nextAt,
       energy: u.energy, upgrades: u.upgrades,
       statuses: Object.keys(u.statuses || {}).filter(k => u.statuses[k]),
-      weapons: (u.weapons || []).map(weaponText), abilities: abilityText(u),
       active: u.id === st.activeUnitId || undefined,
     };
   }
@@ -96,33 +46,35 @@
     };
   }
 
-  function snapshot() {
-    if (teamStep()) {
-      const first = B().firstFaction?.();
-      return {
-        you: team, step: "squad",
-        rules: "Build the strongest legal squad: exactly 3 units (no duplicate unit ids unless it has the Mass Produced trait) and exactly 9 different Tactics cards; a signature card needs its unit, a trait card needs a unit with that trait. Tournament play: build a Custom squad from the catalog (real printed cards only). The preset team options are only a fallback.",
-        opponent: first ? rosterOf(first) : "not chosen yet (you pick first)",
-        scenario: "chosen after both squads (Sleeping Leviathan or Azure Fang)",
-        lastSquadError: squadError || undefined,
-        catalog: catalog(),
-      };
-    }
-    const st = B().state();
-    const modal = $("#game-modal.show");
+  function squadPayload() {
+    const first = B().firstFaction?.();
     return {
-      you: team, phase: st.phase, round: st.round, vp: st.score || st.vp,
+      step: "squad",
+      rules: "Build the strongest legal squad: exactly 3 units (no duplicate unit ids unless it has the Mass Produced trait) and exactly 9 different Tactics cards; a signature card needs its unit, a trait card needs a unit with that trait. Real printed cards only.",
+      opponent: first ? rosterOf(first) : "unknown",
+      scenario: "chosen after both squads (Sleeping Leviathan or Azure Fang)",
+      lastSquadError: squadError || undefined,
+      catalog: catalog(),
+    };
+  }
+
+  // What Claude may know: the board, both squads, its own hand only.
+  function gameState() {
+    const st = B().state(), me = B().aiTeam(), foe = me === "fed" ? "zeon" : "fed";
+    return {
+      you: me, phase: st.phase, round: st.round, vp: st.score || st.vp, timelineMarker: st.timeline ?? st.marker,
       activeUnit: B().activeUnit()?.name,
       units: st.units.map(u => unitView(u, st)),
       garrisons: (st.garrisons || []).map(g => ({ id: g.id, team: g.team, q: g.q, r: g.r, hp: g.hp })),
       rws: (st.rws || []).filter(r => r.zone === "board").map(r => ({ id: r.id, name: r.name, team: r.team, q: r.q, r: r.r })),
       energyTokens: (st.energy || []).map(x => [x.q, x.r]),
-      upgradeTokens: (st.upgrades || []).map(x => [x.q, x.r]),
+      upgradeTokens: (st.upgrades || []).map(x => [x.q, x.r, x.type].filter(v => v !== undefined)),
       objectives: (st.objectives || []).map(o => ({ id: o.id, q: o.q, r: o.r, owner: o.owner ?? o.team ?? null, carrierId: o.carrierId || undefined })),
-      yourHand: (st.hands?.[team] || []).map(id => { const c = B().getTactic(id); return `${id}: ${c?.name} [${c?.timing || ""}] ${(c?.textEn || c?.text || "").slice(0, 200)}`; }),
+      yourHand: (st.hands?.[me] || []).map(id => { const c = B().getTactic(id, me); return `${id}: ${c?.name} [${c?.timing || ""}]`; }),
+      opponentHandSize: (st.hands?.[foe] || []).length,
       log: (st.log || []).slice(0, 8),
-      map: mapView(),
-      screen: modal ? text(modal).slice(0, 1200) : text($("#command-menu")).slice(0, 600),
+      // Same for the whole game: the server puts it in the cached system prompt.
+      fixed: { map: mapView(), unitCards: Object.fromEntries(st.units.map(u => [u.id, { weapons: (u.weapons || []).map(weaponText), abilities: abilityText(u) }])) },
     };
   }
 
@@ -145,45 +97,27 @@
     catch { return null; }
   }
 
-  async function tick() {
-    if (busy || !B() || !team) return;
-    const who = owner();
-    // Hand-off screen for our own activation: nothing to decide, just continue.
-    if (who === team && $("#pass-overlay.show")) { $("#ready-btn")?.click(); return; }
-    // Our dice results: leave them up a moment so the person can read them, then close.
-    const dice = $("#dice-roll-overlay.show");
-    if (dice) {
-      diceSince = diceSince || Date.now();
-      if (who === team && Date.now() - diceSince > 3000) dice.querySelector(".dice-roll-ok:not(:disabled),.dice-roll-close:not(:disabled)")?.click();
-      return;
-    }
-    diceSince = 0;
-    document.body.classList.toggle("remote-seat-turn", who === team);
-    statusPill.textContent = teamStep() ? "Claude is building its squad…" : "Claude is thinking…";
-    if (who !== team) {
-      if (lastSig !== "wait") { lastSig = "wait"; seq++; options = []; await post("/api/state", { seq, yourTurn: false }); }
-      return;
-    }
-    const opts = collectOptions();
-    const sig = opts.map(o => o.label).join("|") + "#" + text($("#game-modal.show")).slice(0, 200) + squadError;
-    if (sig !== lastSig) {
-      lastSig = sig; seq++; options = opts;
-      await post("/api/state", { seq, yourTurn: true, kind: teamStep() ? "squad" : "play", options: opts.map((o, i) => `${i}: ${o.label}`), state: snapshot() });
-      return;
-    }
-    busy = true;
+  async function ask(kind, payload) {
+    statusPill.textContent = kind === "squad" ? "Claude is building its squad…" : "Claude is thinking…";
+    const res = await post("/api/claude/ask", { kind, payload, state: kind === "squad" ? undefined : gameState() });
+    if (res?.error) console.warn("Claude:", res.error);
+    return res && !res.error ? res : null;
+  }
+  globalThis.GA_CLAUDE = { ask };
+
+  // Claude picks its squad on the second team step of a 1 Player game.
+  async function squadTick() {
+    if (squadBusy || !B()?.claudeMatch() || !$("#faction-select.show.opponent-step")) return;
+    squadBusy = true;
+    document.body.classList.add("claude-thinking");
     try {
-      const res = await fetch(`/api/action?seq=${seq}`);
-      const action = res.ok ? await res.json() : null;
-      if (action?.seq !== seq) return;
-      if (action.squad) { if (!playSquad(action.squad)) lastSig = ""; return; }
-      // The UI re-renders often, so click the fresh element with the same label.
-      const want = options[action.choice]?.label, fresh = collectOptions();
-      const pick = fresh[action.choice]?.label === want ? fresh[action.choice] : fresh.find(o => o.label === want);
-      lastSig = "";
-      if (pick) pick.el.dispatchEvent(new MouseEvent("click", { bubbles: true }));
-    } catch { /* server not reachable: try again next tick */ }
-    finally { busy = false; }
+      for (let i = 0; i < 3; i++) {
+        const ans = await ask("squad", squadPayload());
+        if (!$("#faction-select.show.opponent-step")) return;
+        if (ans?.squad && playSquad(ans.squad)) return;
+      }
+      $("#faction-select [data-faction]:not(:disabled)")?.click(); // fallback: a preset team
+    } finally { squadBusy = false; document.body.classList.remove("claude-thinking"); }
   }
 
   // --- VS CLAUDE title button and token setup (only when served by remote_server.py) ---
@@ -220,7 +154,7 @@
       <select id="title-claude-model" aria-label="Claude model"><option value="sonnet">Sonnet</option><option value="opus">Opus</option><option value="haiku">Haiku</option></select>
       <select id="title-claude-effort" aria-label="Claude effort"><option value="low">Low</option><option value="medium">Medium</option><option value="high">High</option></select>`;
     screen?.appendChild(box);
-    const start = () => { team = "zeon"; seq = Date.now(); lastSig = ""; squadError = ""; $("#title-two-player")?.click(); };
+    const start = () => { squadError = ""; B().setClaudeMatch(true); $("#title-one-player")?.click(); };
     $("#title-vs-claude").addEventListener("click", async () => {
       const now = await status();
       if (now?.hasToken) start(); else tokenDialog(start);
@@ -231,7 +165,7 @@
     const save = () => post("/api/claude/settings", { model: model.value, effort: effort.value });
     model.addEventListener("change", save); effort.addEventListener("change", save);
     // A person choosing 1 Player / 2 Player themselves ends Claude's seat.
-    ["#title-one-player", "#title-two-player"].forEach(sel => $(sel)?.addEventListener("click", e => { if (e.isTrusted && !urlTeam) team = null; }));
+    ["#title-one-player", "#title-two-player"].forEach(sel => $(sel)?.addEventListener("click", e => { if (e.isTrusted) B().setClaudeMatch(false); }));
   }
 
   const statusPill = document.createElement("div");
@@ -244,24 +178,22 @@
   usageBadge.hidden = true;
   document.body.appendChild(usageBadge);
   setInterval(async () => {
-    const g = team && !document.body.classList.contains("title-active") ? (await status())?.game : null;
+    const g = playing() ? (await status())?.game : null;
     usageBadge.hidden = !g?.calls;
     if (g?.calls) usageBadge.textContent = `${g.model || "Claude"}: ${g.calls} calls · ${(g.total / 1e6).toFixed(2)}M tokens (in ${((g.input + g.cacheWrite) / 1e6).toFixed(2)}M, cached ${(g.cacheRead / 1e6).toFixed(2)}M, out ${(g.output / 1e3).toFixed(1)}k)`;
   }, 5000);
   const style = document.createElement("style");
-  style.textContent = `body.remote-seat-turn #tactic-hand{filter:blur(14px);pointer-events:none}
+  style.textContent = `
     .claude-title-buttons{position:absolute;left:50%;bottom:4%;transform:translateX(-50%);display:flex;flex-wrap:wrap;justify-content:center;width:min(92%,440px);gap:8px;z-index:5}
     .claude-title-buttons select{background:#0d1a26;color:#e6f2ff;border:1px solid #3aa0d8;border-radius:4px;padding:0 6px}
     body:not(.title-active) .claude-title-buttons,#title-screen:has(.show) .claude-title-buttons{display:none}
     .remote-seat-status{position:fixed;top:12px;left:50%;transform:translateX(-50%);z-index:9999;padding:6px 14px;border-radius:14px;background:#d9b76a;color:#111;font:600 13px system-ui;display:none}
-    body.remote-seat-turn .remote-seat-status{display:block}
+    body.claude-thinking .remote-seat-status{display:block}
     .remote-seat-usage{position:fixed;right:10px;bottom:8px;z-index:9999;padding:3px 10px;border-radius:10px;background:rgba(0,0,0,.65);color:#d9b76a;font:12px system-ui}
     .claude-token-dialog{max-width:440px;background:#0d1a26;color:#e6f2ff;border:1px solid #3aa0d8;border-radius:8px}
     .claude-token-dialog input{width:100%;box-sizing:border-box;padding:8px;margin:6px 0}
     .claude-token-dialog menu{display:flex;gap:8px;justify-content:flex-end;padding:0}`;
   document.head.appendChild(style);
-  // Test hook: lets a test driver play the local side the same way.
-  globalThis.GA_REMOTE_SEAT = { owner: () => owner(), options: () => collectOptions().map(o => o.label), click: i => collectOptions()[i]?.el.dispatchEvent(new MouseEvent("click", { bubbles: true })), setTeam: t => { team = t; } };
   initTitleButtons();
-  setInterval(tick, 600);
+  setInterval(squadTick, 600);
 })();
