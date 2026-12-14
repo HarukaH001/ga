@@ -142,7 +142,7 @@
   const SIDE_COLORS = Object.freeze({ blue:"#36b7ff", red:"#ff405a" });
   function sidePalette(team) { return E.matchSidePalette(state?.factions||matchFactions,team); }
   function sideColor(team) { return SIDE_COLORS[sidePalette(team)]; }
-  function addLog(message) { state.log.unshift(message); state.log = state.log.slice(0, 14); }
+  function addLog(message) { state.log.unshift(message); state.log = state.log.slice(0, 14); (state.history||=[]).push(`P${state.phase} R${state.round}: ${message}`); }
   function totalUpgrades(unit) { return Object.values(unit.upgrades).reduce((a,b) => a+b, 0); }
   function getTactic(id,ownerTeam=null) {
     const card=D.tactics.find(item => item.id === id);

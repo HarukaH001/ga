@@ -108,6 +108,19 @@
   }
   globalThis.GA_CLAUDE = { ask };
 
+  // After a VS CLAUDE game, send the whole game log (both sides) so the server can
+  // update Claude's playbook, the knowledge it carries from game to game.
+  let lastStatus = "";
+  setInterval(() => {
+    const st = B()?.state(), status = st?.status || "";
+    if (status === "finished" && lastStatus === "playing" && B().claudeMatch()) {
+      const me = B().aiTeam(), foe = me === "fed" ? "zeon" : "fed";
+      const squad = team => st.units.filter(u => u.team === team).map(u => u.name).join(", ");
+      post("/api/claude/review", { result: { claudeVP: st.vp[me], humanVP: st.vp[foe], map: globalThis.GA_DATA?.map?.name, claudeSquad: squad(me), humanSquad: squad(foe), claudeTactics: globalThis.GA_DATA?.tacticDecks?.["custom-claude"] }, log: st.history || [] });
+    }
+    lastStatus = status;
+  }, 2000);
+
   // Claude picks its squad on the second team step of a 1 Player game.
   async function squadTick() {
     if (squadBusy || !B()?.claudeMatch() || !$("#faction-select.show.opponent-step")) return;

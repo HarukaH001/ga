@@ -35,6 +35,8 @@ lock = threading.Lock()  # one Claude call at a time
 player = {"last": "", "error": "", "game": {}, "note": ""}
 USAGE_LOG = os.path.expanduser("~/.config/ga-claude-usage.log")
 DECISION_LOG = os.path.expanduser("~/.config/ga-claude-decisions.log")
+PLAYBOOK = os.path.expanduser("~/.config/ga-claude-playbook.md")
+GAMES_DIR = os.path.expanduser("~/.config/ga-games")
 
 RULES = """You play Gundam Assemble (hex-grid miniatures skirmish) live against a human. The game engine runs the rules; you only make the decisions it asks for.
 Rules: most VP after 2 Phases wins (tie: last player to act). Each Phase has a 10-space Timeline; units activate in Timeline order and actions move the unit's token forward by their TL cost. An activation: optional free Advance, then one Primary Action (Attack, Dash, Energize, Rescue). Max one Tactics card per activation; each Command ability once.
@@ -56,6 +58,10 @@ Reply with ONLY JSON: {"tactic": "<id>" or null, "command": 1 or 2 or null, "pri
     "response": RULES + """
 Step now: a RESPONSE window. You may play one of the listed cards or pass. A card costs you that card for the rest of the game and reveals it. Play it only if it changes the outcome: e.g. it saves your unit from being defeated, denies real VP, or wins the fight. Do NOT play damage reduction when the unit is defeated anyway (effective damage still >= its HP after the card), or when it only saves a trivial amount; keep the card for later.
 Reply with ONLY JSON: {"use": "<card id>" or null, "note": "<one short line>"}""",
+    "review": """You coach an AI player of Gundam Assemble (hex-grid miniatures skirmish). After each game you update its PLAYBOOK: the knowledge it reads before every decision in later games, because it has no memory between games.
+You get: the current playbook, the result, the full game log of both sides, and the AI's own decisions with its reasons.
+The human opponent is an expert (a certified judge). Their play is the main lesson: learn their squad choices, openings, positioning, Timeline use, Objective timing, Tactics timing and what beat the AI. Also record the AI's own mistakes and what worked.
+Write the updated playbook in Markdown, at most 6000 characters, with sections: Meta and squads, Unit and card notes, Principles, Mistakes to avoid, Opponent tendencies. Keep lessons that still hold, merge duplicates, drop weak ones; prefer concrete, reusable rules ("Barbatos: ...") over game narration. Reply with ONLY the playbook.""",
     "squad": """You are about to play Gundam Assemble (hex-grid miniatures skirmish) against a human. Build your squad now.
 Pick the strongest legal squad from the catalog, considering the opponent's units if they are known: synergy between units, damage output, durability vs VP given away, Timeline costs, and Tactics that combo with your units.
 Reply with ONLY a JSON object: {"squad": {"name": "<team name, max 30 chars>", "units": ["<3 unit ids>"], "deck": ["<9 tactic ids>"]}, "note": "<one short line: your game plan>"}
@@ -112,6 +118,42 @@ def first_json(text):
     return None
 
 
+def playbook_text():
+    try:
+        with open(PLAYBOOK) as f:
+            return "\n\nYOUR PLAYBOOK (lessons from earlier games; follow it unless the board says otherwise):\n" + f.read()
+    except OSError:
+        return ""
+
+
+def review(data):
+    """Archive the finished game, then rewrite the playbook from it (runs in a thread)."""
+    tok = token()
+    os.makedirs(GAMES_DIR, exist_ok=True)
+    game = {"result": data.get("result"), "log": data.get("log"), "decisions": player.get("decisions", [])}
+    with open(os.path.join(GAMES_DIR, time.strftime("%Y%m%d-%H%M%S") + ".json"), "w") as f:
+        json.dump(game, f, ensure_ascii=False)
+    if not tok:
+        return
+    try:
+        with open(PLAYBOOK) as f:
+            current = f.read()
+    except OSError:
+        current = "(empty: this is the first game)"
+    prompt = (f"Current playbook:\n{current}\n\nResult (JSON):\n{json.dumps(game['result'], ensure_ascii=False)}\n\n"
+              f"Full game log, oldest first:\n" + "\n".join(map(str, game["log"] or []))[-60000:] +
+              "\n\nAI decisions with reasons:\n" + "\n".join(game["decisions"])[-30000:])
+    with lock:
+        out, err = run_claude(prompt, tok, PROMPTS["review"], timeout=600)
+    out = out.strip()
+    if len(out) > 200 and "#" in out:
+        with open(PLAYBOOK, "w") as f:
+            f.write(out[:8000])
+        player["last"] = "playbook updated"
+    else:
+        player["error"] = "review failed: " + (out + err)[-300:]
+
+
 def ask(kind, payload, state):
     """One decision: returns the parsed JSON answer, or {"error": ...}."""
     tok = token()
@@ -121,9 +163,10 @@ def ask(kind, payload, state):
         if kind == "squad" and not (payload or {}).get("lastSquadError"):
             new_game()
             player["note"] = ""
+            player["decisions"] = []
         state = dict(state or {})
         fixed = state.pop("fixed", None)
-        system = PROMPTS[kind] + (f"\n\nGame setup, fixed for this game (JSON):\n{json.dumps(fixed, ensure_ascii=False, separators=(',', ':'))}" if fixed else "")
+        system = PROMPTS[kind] + playbook_text() + (f"\n\nGame setup, fixed for this game (JSON):\n{json.dumps(fixed, ensure_ascii=False, separators=(',', ':'))}" if fixed else "")
         prompt = (f"Your notes so far: {player['note'] or '(none)'}\n\n"
                   f"Game state (JSON):\n{json.dumps(state, ensure_ascii=False, separators=(',', ':'))}\n\n"
                   f"Decision (JSON):\n{json.dumps(payload, ensure_ascii=False, separators=(',', ':'))}")
@@ -140,6 +183,7 @@ def ask(kind, payload, state):
             return {"error": player["error"]}
         player["last"] = f"{kind}: {json.dumps(ans, ensure_ascii=False)}"[:400]
         print(time.strftime("%H:%M:%S"), player["last"], flush=True)
+        player.setdefault("decisions", []).append(player["last"])
         with open(DECISION_LOG, "a") as f:
             f.write(time.strftime("%Y-%m-%d %H:%M:%S ") + player["last"] + "\n")
         return ans
@@ -198,8 +242,11 @@ class Handler(SimpleHTTPRequestHandler):
             with os.fdopen(fd, "w") as f:
                 f.write(f"CLAUDE_CODE_OAUTH_TOKEN={tok}\n")
             return self.send_json({"ok": True})
+        if path == "/api/claude/review":
+            threading.Thread(target=review, args=(data,), daemon=True).start()
+            return self.send_json({"ok": True})
         if path == "/api/claude/ask":
-            if data.get("kind") not in PROMPTS:
+            if data.get("kind") not in PROMPTS or data.get("kind") == "review":
                 return self.send_json({"error": "unknown kind"}, 400)
             return self.send_json(ask(data["kind"], data.get("payload"), data.get("state")))
         self.send_json({"error": "not found"}, 404)
