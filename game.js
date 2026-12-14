@@ -5674,7 +5674,14 @@
   function claudeMoveOptions(unit) {
     const allowance=D.rules.advance.distance+(unit.upgrades.speed||0)+(unit.movementBonus||0);
     return {step:"advance",unit:unit.name,mustLeaveBase:onBase(unit),allowance,
-      advanceHexes:[...E.reachable(state,unit,allowance).keys()].map(k=>claudeHexNote(...E.fromKey(k))),
+      advanceHexes:[...E.reachable(state,unit,allowance).keys()].map(k=>{
+        const [q,r]=E.fromKey(k),at={q:unit.q,r:unit.r};
+        // What this hex would allow: the best attacks from there, and enemies that could reach it next.
+        Object.assign(unit,{q,r});let best=[];
+        try{best=claudeAttacks(unit).sort((a,b)=>(b.score||0)-(a.score||0)).slice(0,2).map(a=>claudeAttackText(a,"").replace(/^A: /,""));}finally{Object.assign(unit,at);}
+        const threats=state.units.filter(e=>e.team!==unit.team&&e.zone==="board"&&E.distance(e,{q,r})<=3+Math.max(1,...e.weapons.map(weaponRange))).map(e=>e.name);
+        return `${claudeHexNote(q,r)}${best.length?` | can then attack: ${best.join(" / ")}`:" | no attack from here"}${threats.length?` | enemies that could hit it next: ${threats.join(", ")}`:""}`;
+      }),
       attacksFromCurrentHex:claudeAttacks(unit).slice(0,8).map(claudeAttackText)};
   }
   function claudeActionOptions(unit) {

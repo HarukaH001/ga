@@ -71,7 +71,9 @@
       upgradeTokens: (st.upgrades || []).map(x => [x.q, x.r, x.type].filter(v => v !== undefined)),
       objectives: (st.objectives || []).map(o => ({ id: o.id, q: o.q, r: o.r, owner: o.owner ?? o.team ?? null, carrierId: o.carrierId || undefined })),
       yourHand: (st.hands?.[me] || []).map(id => { const c = B().getTactic(id, me); return `${id}: ${c?.name} [${c?.timing || ""}]`; }),
-      opponentHandSize: (st.hands?.[foe] || []).length,
+      // Who acts next: lowest Timeline first (ties alternate, last actor goes last).
+      activationOrder: st.units.filter(u => u.zone !== "out").sort((a, b) => a.nextAt - b.nextAt).map(u => `${u.name} (${u.team === me ? "yours" : "enemy"}) TL${u.nextAt}`),
+            opponentHandSize: (st.hands?.[foe] || []).length,
       log: (st.log || []).slice(0, 8),
       // Same for the whole game: the server puts it in the cached system prompt.
       fixed: { map: mapView(), unitCards: Object.fromEntries(st.units.map(u => [u.id, { weapons: (u.weapons || []).map(weaponText), abilities: abilityText(u) }])) },

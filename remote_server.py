@@ -45,7 +45,8 @@ Your hand is secret. Only cards you actually play are shown to the opponent."""
 
 PROMPTS = {
     "move": RULES + """
-Step now: ADVANCE for your active unit (before its Primary Action). Choose a hex from advanceHexes, or null to stay. attacksFromCurrentHex shows what you can hit without moving; each advance hex lists what it would allow.
+Step now: ADVANCE for your active unit (before its Primary Action). Plan the whole activation now: pick the hex AND the action you will take from it. attacksFromCurrentHex shows what you can hit without moving; each advance hex shows the best attacks from there and which enemies could hit it next. Usually close in and use a cheap attack (low TL) rather than a big one from far away.
+Before choosing, think like an agent, not a script: look at activationOrder (who acts next on each side), what the opponent will most likely do with its next activations, what your other units will do, Objectives at the end of the Phase, and where this unit is safe or threatened. Put the planned action and the reason in note; you will see it at the next step.
 Reply with ONLY JSON: {"move": [q, r] or null, "note": "<one short line: your plan for this activation>"}""",
     "action": RULES + """
 Step now: PRIMARY ACTION for your active unit. Optionally play one tactic from tacticsUsableNow and/or one command from commandsUsableNow first (only if it helps this turn more than saving it). primary is one of: an attack id like "A2", "dash q,r" (a hex from dashHexes), "rescue" (if canRescue), "energize".
