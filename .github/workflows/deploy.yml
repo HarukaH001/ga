@@ -1,21 +1,38 @@
-# Deploy on merge: the Pi runs a self-hosted GitHub Actions runner (labels: self-hosted, pi).
-# It polls GitHub over HTTPS, so nothing on the Pi is opened to the internet.
-name: Deploy to Pi
+# Runs only in the private repo HarukaH001/ga-hangar, on the Pi's self-hosted runner (labels: self-hosted, pi).
+# The runner polls GitHub over HTTPS, so nothing on the Pi is opened to the internet.
+# Pi remotes in ~/ga: origin = ga-hangar (private), fork = HarukaH001/ga (public fork), upstream = oilxiii/ga.
+name: Deploy and sync
 on:
   push:
-    branches: [claude/rules-fixes-pa01]
+    branches: [main]
+  schedule:
+    - cron: "17 */6 * * *"
   workflow_dispatch:
-concurrency: deploy-pi
+concurrency: pi
 jobs:
   deploy:
+    # Every merge to main: deploy on the Pi, then share it on the public fork (the contribution to the original owner).
+    if: github.repository == 'HarukaH001/ga-hangar' && github.event_name != 'schedule'
     runs-on: [self-hosted, pi]
     steps:
       - name: Pull and restart ga-game
         run: |
           cd ~/ga
-          git pull --ff-only
+          git pull --ff-only origin main
           export XDG_RUNTIME_DIR=/run/user/$(id -u)
           systemctl --user restart ga-game
           sleep 5
           systemctl --user is-active ga-game
           git log --oneline -1
+      - name: Push main to the public fork
+        run: cd ~/ga && git push fork main:claude/rules-fixes-pa01
+  upstream:
+    # Every 6 hours: copy the original repo's main into the "upstream" branch here, to merge by hand when wanted.
+    if: github.repository == 'HarukaH001/ga-hangar' && github.event_name != 'push'
+    runs-on: [self-hosted, pi]
+    steps:
+      - name: Mirror oilxiii/ga main to the upstream branch
+        run: |
+          cd ~/ga
+          git fetch upstream main
+          git push origin FETCH_HEAD:refs/heads/upstream
