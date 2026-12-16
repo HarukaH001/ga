@@ -36,6 +36,8 @@ MODELS, EFFORTS = ("sonnet", "opus", "haiku"), ("low", "medium", "high")
 PROVIDERS = {"claude-code": ("CLAUDE_CODE_OAUTH_TOKEN", "sonnet"), "anthropic": ("ANTHROPIC_API_KEY", "claude-sonnet-5-5"),
              "openai": ("OPENAI_API_KEY", "gpt-6.2-sol"), "gemini": ("GEMINI_API_KEY", "gemini-3.8-flash")}
 API_MODEL = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:-]{0,79}")
+# Below the minimum for this game (Gemini 3.5 Flash-Lite picked a DEMO squad and wasted AoE, 2026-12-16).
+TOO_WEAK = re.compile(r"lite|nano", re.I)
 import access, html
 from urllib.parse import parse_qs
 
@@ -51,6 +53,8 @@ def settings():
         saved = {}
     provider = saved.get("provider") if saved.get("provider") in PROVIDERS else "claude-code"
     model = saved.get("model") or (os.environ.get("CLAUDE_MODEL") if provider == "claude-code" else None) or PROVIDERS[provider][1]
+    if TOO_WEAK.search(model):
+        model = PROVIDERS[provider][1]
     return {"provider": provider, "model": model,
             "effort": saved.get("effort") or os.environ.get("CLAUDE_EFFORT") or "medium"}
 TOKEN_FILE = os.path.expanduser(os.environ.get("GA_TOKEN_FILE", "~/.config/ga-player.env"))
@@ -76,11 +80,14 @@ Your hand is secret. Only cards you actually play are shown to the opponent."""
 
 PROMPTS = {
     "move": RULES + """
-Step now: ADVANCE for your active unit (before its Primary Action). Plan the whole activation now: pick the hex AND the action you will take from it. attacksFromCurrentHex shows what you can hit without moving; each advance hex shows the best attacks from there and which enemies could hit it next. Usually close in and use a cheap attack (low TL) rather than a big one from far away.
-Before choosing, think like an agent, not a script: look at activationOrder (who acts next on each side), what the opponent will most likely do with its next activations, what your other units will do, Objectives at the end of the Phase, and where this unit is safe or threatened. Put the planned action and the reason in note; you will see it at the next step.
-Reply with ONLY JSON: {"move": [q, r] or null, "note": "<one short line: your plan for this activation>", "plan": "<2-4 short lines: what each of your units does over its next activations, the enemy reply you expect, and what you do if they do something else>"}""",
+Step now: your active unit's WHOLE ACTIVATION, decided in this one answer: the Advance hex, then an optional Tactic and Command, then the Primary Action. The engine carries it all out and asks you again only if a roll earlier in the activation changes things or the plan becomes impossible.
+First REVIEW your plan: compare "Your plan from earlier activations" with sinceYourLastActivation (what both sides did since). Say what went as planned and what went off plan (an enemy move you did not expect, a miss, a kill you did not get), and what that changes.
+Then plan the activation. Each advance hex lists the attacks possible from there, with ids (A0, A1, ... unique across all hexes); attacksFromCurrentHex is for staying put. An AoE lists every unit it hits: against a lined-up group it usually beats a single-target shot. Usually close in and use a cheap attack (low TL) rather than a big one from far away.
+Look at activationOrder (who acts next on each side), what the opponent will most likely do with its next activations, what your other units will do, Objectives at the end of the Phase, and where this unit is safe or threatened.
+primary is one of: an attack id listed for the hex you move to (or attacksFromCurrentHex when move is null), "dash q,r" (counted from the new hex), "rescue" (adjacent allied Garrison after the move), "energize". tactic: an id from tacticsUsableNow or null; command: 1, 2 or null (checked after the move, before the Primary Action). Check every Command, including free ones and ones that cost this unit HP for a benefit.
+Reply with ONLY JSON: {"review": "<1-2 lines: on plan / off plan since your last activation, and why>", "move": [q, r] or null, "tactic": "<id>" or null, "command": 1 or 2 or null, "primary": "<choice>", "note": "<one short line: this activation and why>", "plan": "<2-4 short lines, updated: what each of your units does over its next activations, the enemy reply you expect, and what you do if they do something else>"}""",
     "action": RULES + """
-Step now: PRIMARY ACTION for your active unit. Optionally play one tactic from tacticsUsableNow and/or one command from commandsUsableNow first (only if it helps this turn more than saving it). primary is one of: an attack id like "A2", "dash q,r" (a hex from dashHexes), "rescue" (if canRescue), "energize".
+Step now: PRIMARY ACTION for your active unit. If replanBecause is given, your whole-activation plan from this activation needs changing for that reason: look at sinceYourLastActivation for the roll, then finish the activation. Optionally play one tactic from tacticsUsableNow and/or one command from commandsUsableNow first (only if it helps this turn more than saving it). primary is one of: an attack id like "A2", "dash q,r" (a hex from dashHexes), "rescue" (if canRescue), "energize".
 Check every Command ability in commandsUsableNow against your plan, including free ones (0 Energy) and ones that hurt this unit for a benefit (e.g. extra movement, or damage that turns on its own Strength bonuses). Use one when the gain is worth the cost; do not ignore them by habit.
 Timeline is the main resource: compare VP gained per TL spent. A big TL attack on a cheap target (e.g. TL4 for a 2 VP RWS) is usually worse than a cheap attack, moving into position for next activation, or Energize, unless it denies points or nothing better exists.
 Reply with ONLY JSON: {"tactic": "<id>" or null, "command": 1 or 2 or null, "primary": "<choice>", "note": "<one short line>", "plan": "<2-4 short lines, updated: your units' next activations, expected enemy reply, fallback>"}""",
@@ -93,10 +100,10 @@ The human opponent is an expert (a certified judge). Their play is the main less
 Write the updated playbook in Markdown, at most 6000 characters, with sections: Meta and squads, Unit and card notes, Principles, Mistakes to avoid, Opponent tendencies. Keep lessons that still hold, merge duplicates, drop weak ones; prefer concrete, reusable rules ("Barbatos: ...") over game narration. Reply with ONLY the playbook.""",
     "pool": """You are entering a Gundam Assemble Challenger Cup match against an expert human. Register your 4/12 pool: 4 units and 12 Tactics cards from the catalog. You may copy the opponent's units when you judge that stronger, but rarely: copying is not practice. yourRecentGames shows what you played and how it went, so vary it to learn the meta. Before the game you will secretly pick 3 units + 9 cards from this pool, after seeing the opponent's pool, so the pool should give strong, flexible 3/9 options for the given scenario (cover the roles, keep answers to likely opponents). Follow your playbook's meta notes.
 If lastError is shown, fix that problem.
-Reply with ONLY JSON: {"pool": {"name": "<team name, max 30 chars>", "units": ["<4 unit ids>"], "deck": ["<12 tactic ids>"]}, "note": "<one short line: your plan>"}""",
+Reply with ONLY JSON: {"pool": {"name": "<team name, max 30 chars>", "units": ["<4 unit ids>"], "deck": ["<12 tactic ids: only the text before the colon of a catalog line>"]}, "note": "<one short line: your plan>"}""",
     "pick": """Challenger Cup secret pick for Gundam Assemble. From YOUR pool choose 3 units and 9 Tactics cards. Every card must be usable by the 3 units you pick: a signature card needs its exact unit, a trait card needs a picked unit with that trait. You know the scenario and the opponent's whole 4/12 pool (open information), but not their pick: choose the 3/9 that does best against the likely 3/9s they can make on this map.
 If lastError is shown, fix that problem.
-Reply with ONLY JSON: {"squad": {"units": ["<3 unit ids>"], "deck": ["<9 tactic ids>"]}, "note": "<one short line: your game plan>"}""",
+Reply with ONLY JSON: {"squad": {"units": ["<3 unit ids>"], "deck": ["<9 tactic ids: only the text before the colon of a catalog line>"]}, "note": "<one short line: your game plan>"}""",
     "squad": """You are about to play Gundam Assemble (hex-grid miniatures skirmish) against a human. Build your squad now.
 Pick the strongest legal squad from the catalog, considering the opponent's units if they are known: synergy between units, damage output, durability vs VP given away, Timeline costs, and Tactics that combo with your units.
 Explore the meta: do not repeat your last squad. Copying the opponent's squad is allowed when you judge it stronger, but rarely (at most one game in four): copying is not practice. yourRecentGames lists your recent squads and results; play a squad you have not tried recently at least every third game, and keep what won.
@@ -298,10 +305,19 @@ def review(data):
         player["error"] = "review failed: " + (out + err)[-300:]
 
 
+def fallbacks():
+    """The provider in use, then (owner only) every other provider with a saved key, on its default model."""
+    cur = settings()
+    if access.current().get("role") == "guest":
+        return [cur]
+    keys = secrets_file()
+    return [cur] + [{"provider": p, "model": m, "effort": "medium"} for p, (env, m) in PROVIDERS.items() if p != cur["provider"] and keys.get(env)]
+
+
 def ask(kind, payload, state):
-    """One decision: returns the parsed JSON answer, or {"error": ...}."""
-    tok = token()
-    if not tok:
+    """One decision: returns the parsed JSON answer, or {"error": ...}. On a failed call (quota, bad key) the next provider with a key tries."""
+    uses = [u for u in fallbacks() if token(u["provider"])]
+    if not uses:
         return {"error": "no token or API key saved for " + settings()["provider"]}
     with lock:
         if (kind == "squad" and not (payload or {}).get("lastSquadError")) or (kind == "pool" and not (payload or {}).get("lastError")):
@@ -315,18 +331,25 @@ def ask(kind, payload, state):
                   + (f"yourRecentGames:\n{recent_games()}\n\n" if kind in ("squad", "pool") else "") +
                   f"Game state (JSON):\n{json.dumps(state, ensure_ascii=False, separators=(',', ':'))}\n\n"
                   f"Decision (JSON):\n{json.dumps(payload, ensure_ascii=False, separators=(',', ':'))}")
-        out = err = ""
-        try:
-            out, err = run_claude(prompt, tok, system)
-            ans = first_json(out)
-            if not isinstance(ans, dict):
-                raise ValueError("no JSON in answer")
-            player["note"] = str(ans.get("note") or player["note"])[:300]
-            player["plan"] = str(ans.get("plan") or player["plan"])[:800]
-            player["error"] = ""
-        except Exception as e:
-            player["error"] = f"{type(e).__name__}: {e}"[:300] + " | " + (out + err)[-300:]
+        errors = []
+        for use in uses:
+            out = err = ""
+            try:
+                out, err = run_claude(prompt, token(use["provider"]), system, use=use)
+                ans = first_json(out)
+                if not isinstance(ans, dict):
+                    raise ValueError("no JSON in answer")
+                break
+            except Exception as e:
+                errors.append(f"{use['provider']} {use['model']}: {type(e).__name__}: {e}"[:200] + " | " + (out + err)[-200:])
+        else:
+            player["error"] = " || ".join(errors)[:900]
             return {"error": player["error"]}
+        player["note"] = str(ans.get("note") or player["note"])[:300]
+        player["plan"] = str(ans.get("plan") or player["plan"])[:800]
+        player["error"] = ""
+        if errors:  # answered, but by a fallback provider: tell the player
+            ans["fallback"] = f"{uses[0]['provider']} failed, {use['provider']} {use['model']} answered"
         player["last"] = f"{kind}: {json.dumps(ans, ensure_ascii=False)}"[:1200]
         print(time.strftime("%H:%M:%S"), player["last"], flush=True)
         player.setdefault("decisions", []).append(player["last"])
@@ -504,6 +527,8 @@ class Handler(SimpleHTTPRequestHandler):
             provider = data.get("provider", "claude-code")
             model = str(data.get("model", ""))
             ok_model = model in MODELS if provider == "claude-code" else bool(API_MODEL.fullmatch(model))
+            if TOO_WEAK.search(model):
+                return self.send_json({"error": "model too weak for this game: pick a Flash or larger model"}, 400)
             if provider not in PROVIDERS or not ok_model or data.get("effort") not in EFFORTS:
                 return self.send_json({"error": "unknown provider, model or effort"}, 400)
             os.makedirs(os.path.dirname(SETTINGS_FILE), exist_ok=True)

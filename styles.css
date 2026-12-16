@@ -3193,3 +3193,28 @@ body.peek-board #dice-roll-overlay.show { visibility:hidden !important; pointer-
 .ct-preview-stage{touch-action:pan-y pinch-zoom}
 .ct-preview-stage img{-webkit-user-drag:none;user-select:none}
 
+/* Title menu: its own block under the art (portrait) or beside it (wide), so no button sits on another. */
+.title-screen { --title-menu-h: 64px; flex-direction: column; gap: 6px; }
+.title-screen:has(#title-vs-claude) { --title-menu-h: 206px; }
+.title-stage { flex: none; width: min(100vw, calc((100dvh - var(--title-menu-h)) * .5625)); }
+.title-menu { box-sizing: border-box; width: min(100vw, 480px); padding: 0 8px max(6px, env(safe-area-inset-bottom)); display: grid; gap: 6px; }
+.title-menu-row { display: flex; flex-wrap: wrap; gap: 6px; justify-content: center; }
+.title-menu-row:empty { display: none; }
+.title-menu-row > * { flex: 1 1 30%; min-width: 0; min-height: 38px; margin: 0; box-sizing: border-box; }
+.title-menu-play > * { flex-basis: 40%; min-height: 46px; font-size: 1rem; }
+.title-menu-tools > * { flex-basis: 40%; }
+.title-menu select { background: #0d1a26; color: #e6f2ff; border: 1px solid #3aa0d8; border-radius: 4px; padding: 0 6px; font: 600 13px system-ui; }
+.title-menu-settings > * { flex-basis: 20%; }
+.title-screen:has(.faction-select.show, .scenario-select.show) .title-menu { display: none; }
+.title-screen:has(.faction-select.show, .scenario-select.show) .title-stage { width: min(100vw, calc(100dvh * .5625)); }
+@media (min-aspect-ratio: 1/1) {
+  .title-screen { flex-direction: row; gap: 14px; }
+  .title-stage { width: min(100vw, calc(100dvh * .5625)); }
+  .title-menu { width: min(400px, calc(100vw - 100dvh * .5625 - 20px)); max-height: 100dvh; overflow-y: auto; padding: 8px; }
+}
+.team-builder-dialog { width: min(720px, 96vw); max-height: 92dvh; background: #0d1a26; color: #e6f2ff; border: 1px solid #3aa0d8; border-radius: 8px; padding: 10px; }
+.team-builder-dialog header { display: flex; align-items: center; gap: 8px; }
+.team-builder-dialog h2 { flex: 1; margin: 0; font-size: 1rem; }
+.team-builder-dialog [data-tb-close] { background: #13283a; color: #e6f2ff; border: 1px solid #3aa0d8; border-radius: 4px; padding: 4px 12px; font-size: 1.1rem; cursor: pointer; }
+.team-builder-dialog .custom-team-drawer > summary { display: none; }
+.title-menu .action-btn { justify-content: center; text-align: center; font-size: .8rem; }

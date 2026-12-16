@@ -126,6 +126,10 @@
   function rematch(rec) {
     if (!rec?.sides?.fed?.faction) return;
     dialog.close?.();
+    if (rec.mode === "cc" && globalThis.GA_CLAUDE?.challengerCup) { // new scenario + fresh 3/9 pick from the pools
+      track("rematch", rec.id || "last", { mode: rec.mode });
+      return globalThis.GA_CLAUDE.challengerCup(true);
+    }
     const claude = rec.mode === "claude" || rec.mode === "cc";
     if (claude) api("/api/claude/newgame", {});
     const ids = { fed: teamId(rec, "fed"), zeon: teamId(rec, "zeon") };
@@ -156,8 +160,8 @@
   const dialog = document.createElement("dialog");
   dialog.className = "mh-dialog";
   dialog.dataset.noLocalize = "";
-  const MODES = { claude: "VS CLAUDE", cc: "CHALLENGER CUP", ai: "1P vs BOT", hotseat: "2 PLAYER" };
-  const who = p => ({ human: "คุณ", claude: "Claude", bot: "BOT" }[p] || "");
+  const MODES = { claude: "VS AI", cc: "CHALLENGER CUP", ai: "1P vs BOT", hotseat: "2 PLAYER" };
+  const who = p => ({ human: "คุณ", claude: "AI", bot: "BOT" }[p] || "");
 
   async function openHistory(id) {
     track("history_open", id || "list");
@@ -175,6 +179,30 @@
   }
   function bindClose() { dialog.querySelector('[data-mh="close"]').onclick = () => dialog.close(); }
 
+  // Claude's decision lines are "kind: {json}" (cut at 1200 chars, so the JSON may be broken): show them as plain sentences.
+  const KINDS = { move: "เดิน", action: "แอคชัน", response: "Response", squad: "จัดทีม", pool: "สร้าง pool 4/12", pick: "เลือก 3/9" };
+  const LABELS = { move: "ไปที่", tactic: "ใช้การ์ด", use: "ใช้การ์ด", command: "Command", primary: "แอคชันหลัก", squad: "ทีม", pool: "Pool", note: "แผนตอนนี้", plan: "แผนต่อไป" };
+  const cardName = id => unitCard(id)?.name || tacticCard(id)?.name || id;
+  function decisionValue(k, v) {
+    if (v === null || v === undefined || v === "") return k === "move" ? "อยู่กับที่" : "ไม่ใช้";
+    if (k === "move" && Array.isArray(v)) return `ช่อง (${v.join(", ")})`;
+    if ((k === "tactic" || k === "use") && typeof v === "string") return cardName(v);
+    if (v && typeof v === "object" && (v.units || v.deck)) return `${v.name ? v.name + ": " : ""}${(v.units || []).map(cardName).join(", ")}${v.deck?.length ? " | " + v.deck.map(cardName).join(", ") : ""}`;
+    return typeof v === "string" ? v : JSON.stringify(v);
+  }
+  function decisionHtml(line) {
+    const m = /^(\w+):\s*([\s\S]*)$/.exec(String(line));
+    if (!m) return esc(line);
+    let ans;
+    try { ans = JSON.parse(m[2]); } catch {
+      ans = {}; // truncated JSON: keep the string fields that survived
+      for (const [, k, v] of m[2].matchAll(/"(\w+)":\s*"((?:[^"\\]|\\.)*)/g)) { try { ans[k] = JSON.parse(`"${v}"`); } catch { ans[k] = v; } }
+      if (!Object.keys(ans).length) return `<b>${esc(KINDS[m[1]] || m[1])}</b> ${esc(m[2])}`;
+    }
+    const rows = Object.entries(ans).filter(([k]) => k !== "note" && k !== "plan").map(([k, v]) => `${esc(LABELS[k] || k)}: <b>${esc(decisionValue(k, v))}</b>`);
+    return `<b>${esc(KINDS[m[1]] || m[1])}</b>${rows.length ? " · " + rows.join(" · ") : ""}${ans.note ? `<div class="mh-why">💭 ${esc(ans.note)}</div>` : ""}${ans.plan ? `<div class="mh-plan">${esc(LABELS.plan)}: ${esc(typeof ans.plan === "string" ? ans.plan : JSON.stringify(ans.plan))}</div>` : ""}`;
+  }
+
   const cardImg = (c, used) => c ? `<figure class="${used ? "mh-used" : ""}"><img loading="lazy" src="${esc(globalThis.GA_I18N?.cardPath(c.card) || c.card)}" alt="${esc(c.name)}"><figcaption>${esc(c.name)}${used ? " · ใช้แล้ว" : ""}</figcaption></figure>` : "";
 
   async function showGame(id) {
@@ -191,11 +219,11 @@
     };
     const legacy = g.result || {};
     dialog.innerHTML = `<header><button type="button" data-mh="back">‹ ประวัติ</button><h2>${esc(g.saved)} · ${esc(MODES[g.mode] || g.mode)} · ${esc(g.scenarioName || legacy.map || "")}</h2><button type="button" data-mh="close" aria-label="ปิด">×</button></header>
-      ${full ? `<div class="mh-actions"><button type="button" class="primary-btn" data-mh="rematch">REMATCH สู้ซ้ำ (ทีมเดิม แผนที่เดิม)</button><a class="action-btn" href="/api/history/${esc(g.id)}" target="_blank" rel="noopener">JSON</a></div>
+      ${full ? `<div class="mh-actions"><button type="button" class="primary-btn" data-mh="rematch">${g.mode === "cc" ? "REMATCH สู้ซ้ำ (เลือกด่าน + ทีมจาก pool ใหม่)" : "REMATCH สู้ซ้ำ (ทีมเดิม แผนที่เดิม)"}</button><a class="action-btn" href="/api/history/${esc(g.id)}" target="_blank" rel="noopener">JSON</a></div>
         <div class="mh-sides">${side("fed")}${side("zeon")}</div>`
-        : `<p>เกมเก่า (เก็บก่อนมีระบบนี้): คุณ ${esc(legacy.humanSquad)} ${legacy.humanVP} VP · Claude ${esc(legacy.claudeSquad)} ${legacy.claudeVP} VP</p>`}
+        : `<p>เกมเก่า (เก็บก่อนมีระบบนี้): คุณ ${esc(legacy.humanSquad)} ${legacy.humanVP} VP · AI ${esc(legacy.claudeSquad)} ${legacy.claudeVP} VP</p>`}
       <details open><summary>Battle report (${(g.log || []).length})</summary><ol class="mh-log">${(g.log || []).map(l => `<li>${esc(l)}</li>`).join("")}</ol></details>
-      ${(g.decisions || []).length ? `<details><summary>เหตุผลของ Claude (${g.decisions.length})</summary><ol class="mh-log">${g.decisions.map(l => `<li>${esc(l)}</li>`).join("")}</ol></details>` : ""}`;
+      ${(g.decisions || []).length ? `<details><summary>เหตุผลของ AI (${g.decisions.length})</summary><ol class="mh-log mh-decisions">${g.decisions.map(l => `<li>${decisionHtml(l)}</li>`).join("")}</ol></details>` : ""}`;
     bindClose();
     dialog.querySelector('[data-mh="back"]').onclick = () => openHistory();
     dialog.querySelector('[data-mh="rematch"]')?.addEventListener("click", () => rematch(g));
@@ -205,8 +233,6 @@
 
   const style = document.createElement("style");
   style.textContent = `
-    .mh-title-btn{position:absolute;top:12px;left:12px;z-index:6}
-    body:not(.title-active) .mh-title-btn,#title-screen:has(.show) .mh-title-btn{display:none}
     .mh-result{display:flex;gap:8px;justify-content:center;margin-top:8px}
     .mh-dialog{width:min(980px,96vw);max-height:92dvh;background:#0d1a26;color:#e6f2ff;border:1px solid #3aa0d8;border-radius:8px;padding:12px}
     .mh-dialog header{display:flex;align-items:center;gap:8px;position:sticky;top:-12px;background:#0d1a26;padding:4px 0;z-index:1}
@@ -224,7 +250,8 @@
     .mh-used img{outline:2px solid #ffd76a}.mh-used figcaption{color:#ffd76a}
     .mh-copy{display:flex;flex-wrap:wrap;gap:6px;align-items:center}.mh-copy select{background:#0d1a26;color:#e6f2ff;border:1px solid #3aa0d8;padding:4px}
     .mh-msg{color:#ffd76a}.mh-log{font-size:.8rem;max-height:40dvh;overflow:auto;padding-left:2.4em}
-    .mh-dialog summary{cursor:pointer;margin:8px 0 4px;color:#d9b76a}`;
+    .mh-dialog summary{cursor:pointer;margin:8px 0 4px;color:#d9b76a}
+    .mh-decisions li{margin:0 0 8px}.mh-why{color:#e6f2ff;margin-top:2px}.mh-plan{color:#8fa9bf;white-space:pre-line;margin-top:2px}`;
 
   (async () => {
     if (!Array.isArray(await api("/api/history"))) return; // static host: no server, no history
@@ -234,7 +261,7 @@
     const btn = document.createElement("button");
     btn.type = "button"; btn.className = "action-btn mh-title-btn"; btn.textContent = "HISTORY ประวัติ";
     btn.onclick = () => openHistory();
-    $("#title-screen")?.appendChild(btn);
+    $(".title-menu-tools")?.appendChild(btn);
   })();
-  globalThis.GA_HISTORY = { openHistory, rematch, buildRecord };
+  globalThis.GA_HISTORY = { openHistory, rematch, buildRecord, decisionHtml };
 })();
