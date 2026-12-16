@@ -55,6 +55,7 @@ assert s["provider"] == "claude-code" and not s["hasToken"]
 assert api("POST", "/api/claude/settings", {"provider": "openai", "model": "gpt-6.2-sol", "effort": "high"})[0] == 200
 assert api("POST", "/api/claude/settings", {"provider": "openai", "model": "../x y", "effort": "high"})[0] == 400
 assert api("POST", "/api/claude/settings", {"provider": "claude-code", "model": "gpt-6.2-sol", "effort": "high"})[0] == 400
+assert api("POST", "/api/claude/settings", {"provider": "gemini", "model": "gemini-3.5-flash-lite", "effort": "high"})[0] == 400  # below the minimum model
 assert api("POST", "/api/claude/settings", {"provider": "openai", "model": "gpt-6.2-sol", "effort": "low"}, guest)[0] == 403
 st, s = api("GET", "/api/claude/status")
 assert s["provider"] == "openai" and s["model"] == "gpt-6.2-sol" and s["hasToken"]
@@ -90,4 +91,16 @@ cf = lambda b: (lambda r: (r[0], json.loads(r[2])))(req("POST", "/api/claude/tok
 assert cf({"provider": "gemini", "token": "AIza" + "y" * 30})[0] == 400
 assert cf({"provider": "gemini", "sealed": base64.b64encode(b"x" * 512).decode()})[0] == 400
 assert "y" * 30 not in open(os.environ["GA_TOKEN_FILE"]).read()
+# Failover: Gemini (in use) answers 429, the next provider with a key (OpenAI) answers and says so.
+import urllib.error, io
+def flaky(url, body, headers, timeout):
+    if "googleapis" in url:
+        raise urllib.error.HTTPError(url, 429, "quota", {}, io.BytesIO(b"quota exhausted"))
+    return {"output": [{"type": "message", "content": [{"type": "output_text", "text": '{"primary": "energize"}'}]}], "usage": {}}
+rs.post_json = flaky
+st, ans = api("POST", "/api/claude/ask", {"kind": "move", "payload": {}, "state": {}})
+assert ans["primary"] == "energize" and "gemini failed, openai" in ans["fallback"], ans
+rs.post_json = lambda *a: (_ for _ in ()).throw(urllib.error.HTTPError("u", 401, "bad", {}, io.BytesIO(b"bad key")))
+st, ans = api("POST", "/api/claude/ask", {"kind": "move", "payload": {}, "state": {}})
+assert "gemini" in ans["error"] and "openai" in ans["error"], ans
 print("providers ok")
