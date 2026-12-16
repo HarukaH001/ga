@@ -378,7 +378,7 @@
     gemini: { label: "Gemini", key: "Gemini API key", models: [["gemini-3.8-flash", "Gemini 3.8 Flash"], ["gemini-4-carbon", "Gemini 4 Carbon"], ["gemini-4-neon", "Gemini 4 Neon"], ["gemini-4-hydrogen", "Gemini 4 Hydrogen"]],
       help: "Create a key at aistudio.google.com (Get API key).", placeholder: "AIza..." },
     openrouter: { label: "OpenRouter", key: "OpenRouter API key", models: [["openrouter/auto", "OpenRouter Auto"]],
-      help: "Create a key at openrouter.ai/keys.", placeholder: "sk-or-v1-..." },
+      help: "Read-only: only lists models and their effort levels, never plays. Create a key at openrouter.ai/keys.", placeholder: "sk-or-v1-..." },
   };
 
   function tokenDialog(onSaved, provider = "claude-code", saved = false) {

@@ -51,9 +51,9 @@ env = open(os.environ["GA_TOKEN_FILE"]).read()
 assert all(f"{rs.PROVIDERS[p][0]}={k}" in env for p, k in keys.items()), env
 assert calls[0][2]["x-api-key"] == keys["anthropic"] and calls[1][2]["authorization"] == "Bearer " + keys["openai"] and calls[2][2]["x-goog-api-key"] == keys["gemini"]
 st, s = api("GET", "/api/claude/status")
-assert s["keys"] == {"claude-code": False, "anthropic": True, "openai": True, "gemini": True}, s["keys"]
+assert s["keys"] == {"claude-code": False, "anthropic": True, "openai": True, "gemini": True, "openrouter": False}, s["keys"]
 assert not any(k in json.dumps(s) for k in keys.values())
-assert s["provider"] == "claude-code" and not s["hasToken"]
+assert s["provider"] == "anthropic" and s["hasToken"]  # no Claude Code token: the first brand with a key
 
 # Settings: provider + free-text model for APIs; junk rejected; guests stay on Claude Code haiku medium.
 assert api("POST", "/api/claude/settings", {"provider": "openai", "model": "gpt-6.2-sol", "effort": "high"})[0] == 200
@@ -136,3 +136,23 @@ assert api("POST", "/api/claude/token", {"provider": "openai", "remove": True})[
 assert "OPENAI_API_KEY" not in open(os.environ["GA_TOKEN_FILE"]).read() and "GEMINI_API_KEY" in open(os.environ["GA_TOKEN_FILE"]).read()
 assert api("GET", "/api/claude/status")[1]["keys"]["openai"] is False
 print("remove key ok")
+# OpenRouter: a read-only catalog key. Saving it answers (no dropped connection = no 502), it never becomes a brand,
+# and its reasoning.supported_efforts set each native model's effort levels (lowest first; none = not a thinking model).
+OR = [{"id": "google/gemini-3.8-flash", "pricing": {"prompt": "1e-7", "completion": "4e-7"}, "reasoning": {"supported_efforts": ["high", "medium", "low", "minimal"]}},
+      {"id": "google/gemini-3.8-flash-image", "pricing": {"prompt": "1e-7", "completion": "4e-7"}},
+      {"id": "openai/gpt-6.2-sol", "pricing": {"prompt": "1e-6", "completion": "8e-6"}, "reasoning": {"supported_efforts": None, "mandatory": True}},
+      {"id": "anthropic/claude-sonnet-5.5", "pricing": {"prompt": "2e-6", "completion": "1e-5"}, "reasoning": {"supported_efforts": ["max", "xhigh", "high", "medium", "low"]}}]
+rs._http_get_json = lambda url, h: {"data": OR}
+LISTS["gemini"] = ["gemini-3.8-flash", "gemini-3.8-flash-image"]
+st, res = api("POST", "/api/claude/token", {"provider": "openrouter", "token": "sk-or-v1-" + "d" * 40})
+assert st == 200 and res["ok"], res
+api("POST", "/api/claude/token", {"provider": "anthropic", "token": "sk-ant-api03-" + "a" * 30})
+s = api("GET", "/api/claude/status")[1]
+cat = {p: {e["id"]: e["efforts"] for e in es} for p, es in s["modelCatalog"].items()}
+assert "openrouter" not in s["models"] and not any("/" in m for ms in s["models"].values() for m in ms), s["models"]
+assert cat["gemini"] == {"gemini-3.8-flash": ["minimal", "low", "medium", "high"], "gemini-3.8-flash-image": []}, cat
+assert cat["anthropic"]["claude-sonnet-5-5"] == ["low", "medium", "high", "xhigh", "max"], cat
+assert rs.or_efforts(OR[2]) == ["minimal", "low", "medium", "high", "xhigh"]
+assert rs.resolve_effort_choice("gemini", "gemini-3.8-flash-image", "low") is None  # non-thinking: no effort sent
+assert api("POST", "/api/claude/settings", {"provider": "openrouter", "model": "openrouter/auto"})[0] == 400
+print("openrouter catalog ok")
