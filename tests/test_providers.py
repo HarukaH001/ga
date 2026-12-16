@@ -131,7 +131,7 @@ print("providers ok")
 # Model lists keep only the newest of each family, within one major version of the provider's newest.
 assert rs.latest_only(["claude-3-5-haiku-20241022", "claude-haiku-4-5", "claude-haiku-5-5", "claude-sonnet-4-5", "claude-sonnet-5-5", "claude-opus-4-8", "claude-opus-5-5"]) == ["claude-haiku-5-5", "claude-opus-5-5", "claude-sonnet-5-5"]
 assert rs.latest_only(["gpt-4o", "gpt-5-mini", "gpt-5.2-sol", "gpt-6.2-sol", "gpt-6-luna", "gpt-6.3-astra-preview"]) == ["gpt-6-luna", "gpt-6.2-sol"]
-assert rs.latest_only(["gemini-3.8-flash", "gemini-3.8-flash-image", "gemini-3.8-flash-tts", "gemini-3.8-flash-native-audio", "gemini-embedding-001", "gemma-3-27b-it", "gpt-6.2-codex"]) == ["gemini-3.8-flash"]  # no specialised models
+assert rs.latest_only(["gemini-3.8-flash", "gemini-3.8-flash-tts", "gemini-3.8-flash-native-audio", "gemini-embedding-001", "gemma-3-27b-it", "gpt-6.2-codex"]) == ["gemini-3.8-flash"]  # no specialised models
 print("model lists ok")
 # Remove a key: gone from the env file and from status; guests can't.
 assert api("POST", "/api/claude/token", {"provider": "openai", "remove": True}, guest)[0] == 403
@@ -142,21 +142,21 @@ print("remove key ok")
 # OpenRouter: a read-only catalog key. Saving it answers (no dropped connection = no 502), it never becomes a brand,
 # and its reasoning.supported_efforts set each native model's effort levels (lowest first; none = not a thinking model).
 OR = [{"id": "google/gemini-3.8-flash", "pricing": {"prompt": "1e-7", "completion": "4e-7"}, "reasoning": {"supported_efforts": ["high", "medium", "low", "minimal"]}},
-      {"id": "google/gemini-3.8-flash-image", "pricing": {"prompt": "1e-7", "completion": "4e-7"}},
+      {"id": "google/gemini-3.8-pro", "pricing": {"prompt": "1e-7", "completion": "4e-7"}},
       {"id": "openai/gpt-6.2-sol", "pricing": {"prompt": "1e-6", "completion": "8e-6"}, "reasoning": {"supported_efforts": None, "mandatory": True}},
       {"id": "anthropic/claude-sonnet-5.5", "pricing": {"prompt": "2e-6", "completion": "1e-5"}, "reasoning": {"supported_efforts": ["max", "xhigh", "high", "medium", "low"]}}]
 rs._http_get_json = lambda url, h: {"data": OR}
-LISTS["gemini"] = ["gemini-3.8-flash", "gemini-3.8-flash-image"]
+LISTS["gemini"] = ["gemini-3.8-flash", "gemini-3.8-pro"]
 st, res = api("POST", "/api/claude/token", {"provider": "openrouter", "token": "sk-or-v1-" + "d" * 40})
 assert st == 200 and res["ok"], res
 api("POST", "/api/claude/token", {"provider": "anthropic", "token": "sk-ant-api03-" + "a" * 30})
 s = api("GET", "/api/claude/status")[1]
 cat = {p: {e["id"]: e["efforts"] for e in es} for p, es in s["modelCatalog"].items()}
 assert "openrouter" not in s["models"] and not any("/" in m for ms in s["models"].values() for m in ms), s["models"]
-assert cat["gemini"] == {"gemini-3.8-flash": ["minimal", "low", "medium", "high"], "gemini-3.8-flash-image": []}, cat
+assert cat["gemini"] == {"gemini-3.8-flash": ["minimal", "low", "medium", "high"], "gemini-3.8-pro": []}, cat
 assert cat["anthropic"]["claude-sonnet-5-5"] == ["low", "medium", "high", "xhigh", "max"], cat
 assert rs.or_efforts(OR[2]) == ["minimal", "low", "medium", "high", "xhigh"]
-assert rs.resolve_effort_choice("gemini", "gemini-3.8-flash-image", "low") is None  # non-thinking: no effort sent
+assert rs.resolve_effort_choice("gemini", "gemini-3.8-pro", "low") is None  # non-thinking: no effort sent
 assert api("POST", "/api/claude/settings", {"provider": "openrouter", "model": "openrouter/auto"})[0] == 400
 print("openrouter catalog ok")
 # A model that rejects the effort (HTTP 400) is asked again without one, at its own default.
@@ -167,7 +167,7 @@ def picky(url, body, headers, timeout):
         raise urllib.error.HTTPError(url, 400, "bad", {}, io.BytesIO(b"thinking level not supported"))
     return {"candidates": [{"content": {"parts": [{"text": "ok"}]}}], "usageMetadata": {}}
 rs.post_json = picky
-assert rs.run_claude("hi", "k", use={"provider": "gemini", "model": "gemini-3.8-flash-image", "effort": "low"}) == ("ok", "") and seen == [{"thinkingConfig": {"thinkingLevel": "low"}}, {}], seen
+assert rs.run_claude("hi", "k", use={"provider": "gemini", "model": "gemini-3.8-pro", "effort": "low"}) == ("ok", "") and seen == [{"thinkingConfig": {"thinkingLevel": "low"}}, {}], seen
 print("effort retry ok")
 # Key test: only the newest models, and a model that refuses (not a key error) moves on to the next one.
 LISTS["gemini"] = ["gemini-2.0-flash-lite", "gemini-3.5-flash-lite", "gemini-3.8-flash"]
