@@ -14,7 +14,8 @@ Static files plus:
 The game engine plays the rules; Claude only answers decisions. The token is never sent back out.
 Friends only (access.py): every path is a bare 404 without a session cookie, made from a one-use
 invite link /i/<code> (owner: "Invite friend" on the title screen; first owner link: python3 access.py owner).
-  GET  /api/me  {name, role, locked?}   POST /api/access/device {id? (owner only)} -> 10-minute device link
+  GET  /login, POST /auth/google {credential, code?}: Google sign-in (GA_GOOGLE_CLIENT_ID), see access.py
+  GET  /api/me  {name, role, google, googleClientId, locked?}   POST /api/access/device {id? (owner only)} -> 10-minute device link
   owner only: GET /api/access, POST /api/access/invite, POST /api/access/revoke {id}
 Usage: python3 remote_server.py [port]   (binds 0.0.0.0, meant for a LAN)
 Env: CLAUDE_MODEL (e.g. sonnet), CLAUDE_EFFORT (low/medium/high), CLAUDE_BIN.
@@ -231,6 +232,23 @@ def ask(kind, payload, state):
         return ans
 
 
+def page(body):
+    return """<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow"><title>Hangar</title>
+<style>body{background:#06111d;color:#e6f2ff;font:16px system-ui;display:grid;place-content:center;justify-items:center;gap:8px;min-height:90vh;margin:0}
+form{display:grid;gap:10px;width:min(320px,90vw)}input,button{font:inherit;padding:10px;border-radius:6px;border:1px solid #3aa0d8}
+input{background:#0d1a26;color:#e6f2ff}button{background:#3aa0d8;color:#06111d;font-weight:700}#gmsg{color:#ff8a8a}</style>""" + body
+
+
+def google_button(code):
+    """Google Identity Services button; its credential goes to /auth/google (with the invite code, if any)."""
+    return f"""<script src="https://accounts.google.com/gsi/client" async></script>
+<div id="g_id_onload" data-client_id="{html.escape(access.google_client_id())}" data-callback="gaGoogle" data-auto_prompt="false"></div>
+<div class="g_id_signin" data-type="standard" data-text="continue_with"></div><p id="gmsg"></p>
+<script>function gaGoogle(r){{fetch('/auth/google',{{method:'POST',headers:{{'content-type':'application/json'}},body:JSON.stringify({{credential:r.credential,code:{json.dumps(code)}}})}})
+.then(x=>x.json()).then(j=>{{if(j.ok)location='/';else document.getElementById('gmsg').textContent=j.error}})}}</script>"""
+
+
 class Handler(SimpleHTTPRequestHandler):
     server_version, sys_version = "httpd", ""  # don't advertise Python to scanners
 
@@ -239,7 +257,7 @@ class Handler(SimpleHTTPRequestHandler):
 
     def end_headers(self):
         self.send_header("x-robots-tag", "noindex, nofollow")
-        self.send_header("referrer-policy", "no-referrer")  # keeps invite codes out of Referer
+        self.send_header("referrer-policy", "strict-origin")  # invite codes stay out of Referer; Google sign-in needs the origin
         if self.cookie_out:
             secure = "; Secure" if self.headers.get("x-forwarded-proto") == "https" else ""
             self.send_header("set-cookie", f"{access.COOKIE}={self.cookie_out}; Path=/; Max-Age={access.COOKIE_AGE}; HttpOnly; SameSite=Lax{secure}")
@@ -267,6 +285,12 @@ class Handler(SimpleHTTPRequestHandler):
         if path.startswith("/i/"):
             self.invite_page(path[3:])
             return False
+        if path == "/login" and self.command == "GET" and access.google_client_id():
+            self.bare(200, page('<p>เข้าเล่นด้วย Google ที่ผูกไว้ / Sign in with your linked Google account</p>' + google_button("")).encode(), "text/html")
+            return False
+        if path == "/auth/google" and self.command == "POST":
+            self.google_auth(user)
+            return False
         if not user:
             self.bare(404)
             return False
@@ -274,7 +298,7 @@ class Handler(SimpleHTTPRequestHandler):
         if path in ("/", "/index.html"):
             self.cookie_out = user["token"]  # slide the 400-day cookie forward
         if path == "/api/me":
-            me = {"name": user["name"], "role": user["role"], **({} if owner else {"locked": access.GUEST})}
+            me = {"name": user["name"], "role": user["role"], "google": user["google"], "googleClientId": access.google_client_id(), **({} if owner else {"locked": access.GUEST})}
             self.send_json(me)
             return False
         if path in ("/api/claude/settings", "/api/claude/token", "/api/access", "/api/access/invite", "/api/access/revoke") and not owner:
@@ -303,6 +327,20 @@ class Handler(SimpleHTTPRequestHandler):
             return False
         return True
 
+    def google_auth(self, user):
+        """POST {credential, code?}: signed in -> link Google to this player; else log in a linked or invited Google account."""
+        try:
+            data = self.read_json()
+        except ValueError:
+            return self.bare(404)
+        claims = access.google_claims(str(data.get("credential") or ""))
+        res = claims and access.google_login(claims, str(data.get("code") or "") or None, user and user["id"])
+        if not res:
+            return self.send_json({"error": "บัญชี Google นี้ยังไม่ได้รับเชิญ / This Google account isn't invited"}, 403)
+        if res != "linked":
+            self.cookie_out = res
+        self.send_json({"ok": True})
+
     def invite_page(self, code):
         if self.command == "POST":
             n = int(self.headers.get("content-length") or 0)
@@ -318,13 +356,8 @@ class Handler(SimpleHTTPRequestHandler):
         # A device link still needs a button press: link previews (LINE etc.) must not use it up.
         field = (f'<p>เพิ่มเครื่องนี้ให้ <b>{html.escape(info["name"])}</b> / Add this device</p>' if info["name"] else
                  '<label for="n">ใส่ชื่อที่จะใช้เล่น / Your name</label><input id="n" name="name" maxlength="30" required autofocus autocomplete="nickname">')
-        page = """<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="robots" content="noindex,nofollow"><title>Invite</title>
-<style>body{background:#06111d;color:#e6f2ff;font:16px system-ui;display:grid;place-items:center;min-height:90vh;margin:0}
-form{display:grid;gap:10px;width:min(320px,90vw)}input,button{font:inherit;padding:10px;border-radius:6px;border:1px solid #3aa0d8}
-input{background:#0d1a26;color:#e6f2ff}button{background:#3aa0d8;color:#06111d;font-weight:700}</style>
-<form method="post">""" + field + """<button>เข้าเล่น / Play</button></form>"""
-        self.bare(200, page.encode(), "text/html")
+        google = "" if info["name"] or not access.google_client_id() else "<p>หรือ / or</p>" + google_button(code)
+        self.bare(200, page('<form method="post">' + field + '<button>เข้าเล่น / Play</button></form>' + google).encode(), "text/html")
 
     def send_json(self, obj, code=200):
         body = json.dumps(obj, ensure_ascii=False).encode()

@@ -17,7 +17,7 @@
     const input = d.querySelector("input"), copy = d.querySelector("[data-copy]");
     const users = async () => {
       const r = await api("/api/access");
-      d.querySelector(".ga-users").innerHTML = (r?.users || []).map(u => `<li>${esc(u.name)} <small>${esc(u.role)} · ${u.devices} device(s) · ${esc(u.created)}</small> <button type="button" class="action-btn" data-dev="${esc(u.id)}">Device link</button>${u.role === "guest" ? ` <button type="button" class="action-btn" data-rm="${esc(u.id)}">Remove</button>` : ""}</li>`).join("") + (r?.pendingInvites ? `<li><small>${r.pendingInvites} link(s) not used yet</small></li>` : "");
+      d.querySelector(".ga-users").innerHTML = (r?.users || []).map(u => `<li>${esc(u.name)} <small>${esc(u.role)}${u.email ? " · " + esc(u.email) : ""} · ${u.devices} device(s) · ${esc(u.created)}</small> <button type="button" class="action-btn" data-dev="${esc(u.id)}">Device link</button>${u.role === "guest" ? ` <button type="button" class="action-btn" data-rm="${esc(u.id)}">Remove</button>` : ""}</li>`).join("") + (r?.pendingInvites ? `<li><small>${r.pendingInvites} link(s) not used yet</small></li>` : "");
     };
     d.querySelector("[data-new]").addEventListener("click", async () => {
       const r = await api("/api/access/invite", {});
@@ -63,6 +63,33 @@
     d.showModal();
   }
 
+  // Link this player to a Google account once; then /login signs them in on any device.
+  function googleDialog(clientId) {
+    const d = document.createElement("dialog");
+    d.className = "claude-token-dialog ga-invite-dialog";
+    d.innerHTML = `<form method="dialog"><h2>Link Google</h2>
+      <p>ผูกบัญชี Google ไว้ครั้งเดียว ต่อไปเข้าเครื่องไหนก็ได้ที่ <b>${esc(location.origin)}/login</b></p>
+      <div class="ga-gbtn"></div><p class="ga-gmsg" aria-live="polite"></p><menu><button value="close">Close</button></menu></form>`;
+    d.addEventListener("close", () => d.remove());
+    document.body.appendChild(d);
+    d.showModal();
+    const msg = d.querySelector(".ga-gmsg");
+    const render = () => {
+      google.accounts.id.initialize({ client_id: clientId, callback: async r => {
+        const res = await api("/auth/google", { credential: r.credential });
+        msg.textContent = res?.ok ? "ผูกแล้ว / Linked" : (res?.error || "error");
+        if (res?.ok) $("#ga-link-google")?.remove();
+      } });
+      google.accounts.id.renderButton(d.querySelector(".ga-gbtn"), { type: "standard", text: "continue_with" });
+    };
+    if (window.google?.accounts?.id) return render();
+    const sc = document.createElement("script");
+    sc.src = "https://accounts.google.com/gsi/client";
+    sc.onload = render;
+    sc.onerror = () => { msg.textContent = "Could not load Google sign-in."; };
+    document.head.appendChild(sc);
+  }
+
   api("/api/me").then(me => {
     if (!me?.role) return; // not served by remote_server.py
     document.body.classList.add(me.role === "owner" ? "ga-owner" : "ga-guest");
@@ -71,14 +98,16 @@
       const box = $(".claude-title-buttons");
       if (box || ++tries > 40) clearInterval(t);
       if (!box) return;
-      const add = (text, fn) => {
+      const add = (text, fn, id) => {
         const b = document.createElement("button");
         b.type = "button"; b.className = "action-btn"; b.textContent = text;
+        if (id) b.id = id;
         b.addEventListener("click", fn);
         box.appendChild(b);
       };
       if (me.role === "owner") add("Invite friend", inviteDialog);
       add("Add device", () => linkDialog("Add device"));
+      if (me.googleClientId && !me.google) add("Link Google", () => googleDialog(me.googleClientId), "ga-link-google");
     }, 250);
   });
 
