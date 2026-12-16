@@ -1,7 +1,7 @@
 // Home menu (title screen): PLAY, TEAM, SETTING.
 // PLAY: pick from top to bottom 1. opponent (BOT / AI / PLAYER) 2. mode (Standard / Challenger Cup, AI only)
 //       3. bot difficulty, or the AI agent + effort 4. the AI's team style; then choose a team (or open the team builder).
-// SETTING: Thai assets, Agent setup (owner: keys, each tested on the provider's cheapest model; guest default + allow list), account links.
+// SETTING: music/SFX volume, Thai assets, Agent setup (owner: keys, each tested on the provider's cheapest model; guest default + allow list), account links.
 (() => {
   "use strict";
   const $ = s => document.querySelector(s);
@@ -34,7 +34,10 @@
       <h3>2. โหมด</h3>${tiles("mode", [["standard", "STANDARD", "ทีม 3/9"], ["cc", "CHALLENGER CUP", pref.opponent === "ai" ? "pool 4/12 · นาฬิกา 30:00" : "VS AI เท่านั้น", pref.opponent !== "ai"]], pref.mode)}`;
     if (pref.opponent === "bot") html += `<h3>3. ความยาก</h3>${tiles("bot", [["normal", "NORMAL", "STANDARD"], ["hard", "HARD", "TACTICAL"]], pref.bot)}`;
     if (pref.opponent === "ai") {
-      html += `<h3>3. Agent · ความจริงจัง</h3>${list.length ? `<select data-agent aria-label="AI model">${list.map(([p, m]) => `<option value="${esc(p)}|${esc(m)}" ${`${p}|${m}` === pref.agent ? "selected" : ""}>${esc(label(p, m))}</option>`).join("")}</select>`
+      // Brand first, then only that brand's models.
+      const prov = pref.agent.split("|")[0], provs = [...new Set(list.map(([p]) => p))];
+      html += `<h3>3. Agent · ความจริงจัง</h3>${list.length ? tiles("prov", provs.map(p => [p, esc(AI().PROVIDERS[p]?.label || p)]), prov)
+        + tiles("model", list.filter(([p]) => p === prov).map(([p, m]) => [`${p}|${m}`, esc(m)]), pref.agent)
         : `<p class="home-hint">ยังไม่มีโมเดลให้เลือก: เจ้าของต้องใส่ key ใน SETTING ก่อน</p>`}
         ${st.owner ? tiles("effort", [["low", "LOW", "เร็ว ประหยัด"], ["medium", "MEDIUM", "สมดุล"], ["high", "HIGH", "คิดลึก"]], pref.effort) : `<p class="home-hint">ความจริงจัง: ${esc(st.effort)} (เจ้าของกำหนด)</p>`}
         <h3>4. แนวทีมของ AI</h3>${tiles("style", [["aggro", "AGGRO", "บุกเร็ว"], ["mid", "MID", "ยืดหยุ่น"], ["balance", "BALANCE", "สมดุล"], ["defensive", "DEFENSIVE", "ตั้งรับ"], ["custom", "CUSTOM", "เขียนเอง"], ["", "ปล่อย AI เลือก", ""]], style.style || "")}
@@ -51,10 +54,11 @@
     const tile = e.target.closest(".home-tile"), group = tile?.closest("[data-pick]")?.dataset.pick;
     if (!tile || tile.disabled) return;
     if (group === "style") { const s = loadStyle(); localStorage.setItem(AI().STYLE_KEY, JSON.stringify({ ...s, style: tile.dataset.v })); }
+    else if (group === "prov") { pref.agent = choices().find(([p]) => p === tile.dataset.v).join("|"); save(); }
+    else if (group === "model") { pref.agent = tile.dataset.v; save(); }
     else { pref[group] = tile.dataset.v; save(); }
     renderPlay();
   });
-  play.addEventListener("change", e => { if (e.target.matches("[data-agent]")) { pref.agent = e.target.value; save(); } });
   play.addEventListener("input", e => { if (e.target.matches("[data-custom]")) localStorage.setItem(AI().STYLE_KEY, JSON.stringify({ style: "custom", custom: e.target.value })); });
 
   async function go() {
@@ -84,8 +88,9 @@
     box.querySelector(".agent-keys").innerHTML = Object.entries(P).map(([p, x]) => `<div class="agent-key-row"><span>${esc(x.label)} · ${st.keys?.[p] ? `✓ key · ${(st.models?.[p] || []).length} models` : "no key"}</span><button type="button" class="action-btn" data-key="${esc(p)}">${st.keys?.[p] ? "Replace key" : "Set key"}</button></div>`).join("");
     const all = Object.entries(st.models || {}).flatMap(([p, ms]) => ms.filter(m => !WEAK.test(m)).map(m => [p, m]));
     const d = st.guestDefault || {}, allowed = new Set((st.guestAllow || []).map(a => a.join("|")));
-    const opts = [[d.provider, d.model], ...all.filter(([p, m]) => p !== d.provider || m !== d.model)];
-    box.querySelector(".guest-default").innerHTML = `<select data-gdef aria-label="Guest default model">${opts.map(([p, m]) => `<option value="${esc(p)}|${esc(m)}" ${p === d.provider && m === d.model ? "selected" : ""}>${esc(label(p, m))}</option>`).join("")}</select>
+    const opts = [[d.provider, d.model], ...all.filter(([p, m]) => p !== d.provider || m !== d.model)], gp = guestProv || d.provider;
+    box.querySelector(".guest-default").innerHTML = `<select data-gprov aria-label="Guest default brand">${[...new Set(opts.map(([p]) => p))].map(p => `<option value="${esc(p)}" ${p === gp ? "selected" : ""}>${esc(P[p]?.label || p)}</option>`).join("")}</select>
+      <select data-gdef aria-label="Guest default model">${opts.filter(([p]) => p === gp).map(([p, m]) => `<option value="${esc(p)}|${esc(m)}" ${p === d.provider && m === d.model ? "selected" : ""}>${esc(m)}</option>`).join("")}</select>
       <select data-geff aria-label="Guest effort">${["low", "medium", "high"].map(v => `<option ${v === d.effort ? "selected" : ""}>${v}</option>`).join("")}</select>`;
     box.querySelector(".guest-allow").innerHTML = all.map(([p, m]) => `<label><input type="checkbox" data-gallow value="${esc(p)}|${esc(m)}" ${allowed.has(`${p}|${m}`) ? "checked" : ""}> ${esc(label(p, m))}</label>`).join("") || `<p class="home-hint">Set a key to list models.</p>`;
   }
@@ -101,8 +106,14 @@
     const key = e.target.closest("[data-key]")?.dataset.key;
     if (key) AI().tokenDialog(async () => { await refresh(); renderAgent(); }, key, !!st.keys?.[key]);
   });
-  settings.addEventListener("change", e => { if (e.target.matches("[data-gdef],[data-geff],[data-gallow]")) saveGuest(); });
+  let guestProv = "";
+  settings.addEventListener("change", e => {
+    if (e.target.matches("[data-gprov]")) { guestProv = e.target.value; renderAgent(); return saveGuest(); } // the brand's first model becomes the default
+    if (e.target.matches("[data-gdef],[data-geff],[data-gallow]")) saveGuest();
+  });
 
   $("#title-play")?.addEventListener("click", async () => { await refresh(); renderPlay(); play.showModal(); });
-  $("#title-settings")?.addEventListener("click", async () => { await refresh(); renderAgent(); settings.showModal(); });
+  const showVolume = () => settings.querySelectorAll("[data-volume]").forEach(r => { r.value = Math.round((B()?.volume()[r.dataset.volume] ?? 1) * 100); r.nextElementSibling.value = `${r.value}%`; });
+  settings.addEventListener("input", e => { const r = e.target.closest("[data-volume]"); if (r) { B().setVolume(r.dataset.volume, r.value / 100); r.nextElementSibling.value = `${r.value}%`; } });
+  $("#title-settings")?.addEventListener("click", async () => { showVolume(); await refresh(); renderAgent(); settings.showModal(); });
 })();

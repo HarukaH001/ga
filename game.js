@@ -42,6 +42,18 @@
   let advanceUndo = null;
   let responseModalRestoreFocus = null;
   let soundMuted = false;
+  // SETTING > Sound: music and SFX levels (0-1) scale each player's base volume; kept per browser.
+  const VOLUME_KEY = "ga-volume-v1";
+  let volume = { music: 1, sfx: 1 };
+  try { volume = { ...volume, ...JSON.parse(localStorage.getItem(VOLUME_KEY) || "{}") }; } catch (_) { /* defaults */ }
+  // Music plays only while the page is visible and focused: paused on hide/blur, the same tracks resume on return.
+  const musicTracks = new Set(), pausedAway = new Set();
+  const focused = () => !document.hidden && document.hasFocus();
+  const musicAway = () => musicTracks.forEach(a => { if (!a.paused) { a.pause(); pausedAway.add(a); } });
+  const musicBack = () => { if (!focused()) return; pausedAway.forEach(a => a.play()?.catch?.(() => {})); pausedAway.clear(); };
+  document.addEventListener("visibilitychange", () => document.hidden ? musicAway() : musicBack());
+  window.addEventListener("blur", musicAway);
+  window.addEventListener("focus", musicBack);
   let losInspection = { enabled:false };
   const AI_PACE = Object.freeze({ firstTurn: 1450, turnStart: 1200, target: 650, poll: 900, between: 620, finish: 820 });
   const AI_WATCHDOG_ATTEMPTS = 12;
@@ -1235,7 +1247,7 @@
       if (!AudioCtx) return null;
       ctx = new AudioCtx();
       master = ctx.createGain();
-      master.gain.value = soundMuted ? 0 : 0.28;
+      master.gain.value = soundMuted ? 0 : 0.28 * volume.sfx;
       master.connect(ctx.destination);
       return ctx;
     }
@@ -1329,9 +1341,10 @@
     }
     function setMuted(muted) {
       soundMuted=!!muted;
-      if(master)master.gain.value=soundMuted?0:0.28;
+      applyVolume();
     }
-    return { unlock, setMuted, shot, hit, explosion, capture, upgrade, debuff, dash, objectiveScore, phaseShift, menuConfirm, menuDenied };
+    function applyVolume() { if(master)master.gain.value=soundMuted?0:0.28*volume.sfx; }
+    return { unlock, setMuted, applyVolume, shot, hit, explosion, capture, upgrade, debuff, dash, objectiveScore, phaseShift, menuConfirm, menuDenied };
   })();
 
   const BGM = (() => {
@@ -1351,7 +1364,8 @@
       const audio = new Audio(sources[key]);
       audio.loop = true;
       audio.preload = "auto";
-      audio.volume = 0.05;
+      audio.volume = 0.05 * volume.music;
+      musicTracks.add(audio);
       audio.muted = soundMuted;
       audio.setAttribute("playsinline", "");
       tracks.set(key,audio);
@@ -1364,7 +1378,7 @@
       });
     }
     function start() {
-      if(selection==="off" || soundMuted)return;
+      if(selection==="off" || soundMuted || !focused())return;
       const track=ensure(selection);
       if(!track)return;
       pauseOthers(selection);
@@ -1390,7 +1404,8 @@
       if(!muted)start();
     }
     function getSelection(){ return selection; }
-    return { start, stop, select, setMuted, getSelection };
+    const applyVolume = () => tracks.forEach(track => { track.volume = 0.05 * volume.music; });
+    return { start, stop, select, setMuted, getSelection, applyVolume };
   })();
 
   const TitleBGM = (() => {
@@ -1400,14 +1415,15 @@
       audio = new Audio("assets/audio/title-bgm.mp3");
       audio.loop = true;
       audio.preload = "auto";
-      audio.volume = 0.12;
+      audio.volume = 0.12 * volume.music;
+      musicTracks.add(audio);
       audio.muted = soundMuted;
       audio.setAttribute("playsinline", "");
       return audio;
     }
     function start() {
       const track=ensure();
-      if(!track.paused)return;
+      if(!track.paused||!focused())return;
       const promise=track.play();
       if(promise?.catch)promise.catch(()=>{});
     }
@@ -1417,7 +1433,8 @@
       audio.currentTime=0;
     }
     function setMuted(muted) { ensure().muted=!!muted; }
-    return { start, stop, setMuted };
+    const applyVolume = () => { if (audio) audio.volume = 0.12 * volume.music; };
+    return { start, stop, setMuted, applyVolume };
   })();
 
   function buildTitleStars() {
@@ -6119,6 +6136,6 @@
     menuOpen=false;menuView="main";renderAll();
   });
   // Read-only hooks for remote-seat.js (a remote player on a LAN server).
-  globalThis.GA_BRIDGE={state:()=>state,activeUnit,featureAt,getTactic,teamName,setClaudeMatch:on=>{claudeMatch=!!on;},setCcClock:(on,enforce)=>{ccClock=!!on;ccEnforce=!!on&&!!enforce;},claudeMatch:()=>claudeMatch,aiTeam:()=>aiTeam,matchInfo:()=>({mode:matchMode,aiMode:matchAiMode,ccClock,ccEnforce,humanTeam,aiTeam})};
+  globalThis.GA_BRIDGE={volume:()=>({...volume}),setVolume:(kind,v)=>{volume[kind]=Math.max(0,Math.min(1,Number(v)||0));try{localStorage.setItem(VOLUME_KEY,JSON.stringify(volume));}catch(_){/* private mode */}SFX.applyVolume();BGM.applyVolume();TitleBGM.applyVolume();},state:()=>state,activeUnit,featureAt,getTactic,teamName,setClaudeMatch:on=>{claudeMatch=!!on;},setCcClock:(on,enforce)=>{ccClock=!!on;ccEnforce=!!on&&!!enforce;},claudeMatch:()=>claudeMatch,aiTeam:()=>aiTeam,matchInfo:()=>({mode:matchMode,aiMode:matchAiMode,ccClock,ccEnforce,humanTeam,aiTeam})};
   initTitle();
 })();
