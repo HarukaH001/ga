@@ -8,9 +8,10 @@
   const esc = s => String(s ?? "").replace(/[&<>"']/g, ch => `&#${ch.charCodeAt(0)};`);
   const AI = () => globalThis.GA_CLAUDE, B = () => globalThis.GA_BRIDGE;
   const PREF = "ga-play-v1", WEAK = /lite|nano/i; // WEAK mirrors the server's TOO_WEAK
+  const BYPASS_OR = new Set(["claude-code"]);
   const play = $("#play-dialog"), settings = $("#settings-dialog");
   if (!play || !settings) return;
-  let pref = { opponent: "bot", mode: "standard", bot: "normal", agent: "", effort: "medium", map: "random", mapTiming: "after", p1: null, p2: null, aiPool: "new", enforce: true };
+  let pref = { opponent: "bot", mode: "standard", bot: "normal", agent: "", effort: null, map: "random", mapTiming: "after", p1: null, p2: null, aiPool: "new", enforce: true };
   try { pref = { ...pref, ...JSON.parse(localStorage.getItem(PREF) || "{}") }; } catch { /* defaults */ }
   let st = null; // /api/claude/status; null on a static host (no AI there)
   const save = () => { try { localStorage.setItem(PREF, JSON.stringify(pref)); } catch { /* private mode */ } };
@@ -34,24 +35,50 @@
   // Models a player may pick: the owner gets every model of every provider with a key, a guest the owner's allow list.
   const choices = () => !st ? [] : st.owner ? Object.entries(st.models || {}).flatMap(([p, ms]) => ms.filter(m => !WEAK.test(m)).map(m => [p, m])) : st.guestAllow || [];
 
+  function modelEfforts(p, m) {
+    if (!p || !m) return [];
+    if (BYPASS_OR.has(p)) {
+      const fromCat = st?.modelCatalog?.[p]?.find(x => x.id === m)?.efforts;
+      const base = Array.isArray(fromCat) && fromCat.length ? fromCat : ["low", "medium", "high"];
+      return ["low", ...base.filter(e => e !== "low")];
+    }
+    const entry = st?.modelCatalog?.[p]?.find(x => x.id === m);
+    if (entry && Array.isArray(entry.efforts)) return entry.efforts;
+    if (st?.provider === p && st?.model === m && Array.isArray(st?.efforts)) return st.efforts;
+    return [];
+  }
+
+  function syncEffortForAgent(p, m, curEffort) {
+    const opts = modelEfforts(p, m);
+    if (!opts.length) return null;
+    if (curEffort && opts.includes(curEffort)) return curEffort;
+    if (st?.provider === p && st?.model === m && opts.includes(st?.effort)) return st.effort;
+    return opts[0];
+  }
+
   function renderPlay() {
     if (!st && pref.opponent === "ai") pref.opponent = "bot";
     if (pref.opponent === "bot") pref.mode = "standard"; // the bot can't build a 4/12 pool
     const list = choices(), cur = `${st?.provider}|${st?.model}`;
     if (!list.some(([p, m]) => `${p}|${m}` === pref.agent)) pref.agent = list.some(([p, m]) => `${p}|${m}` === cur) ? cur : list[0] ? list[0].join("|") : "";
+    const [selProv, selModel] = pref.agent ? pref.agent.split("|") : ["", ""];
+    const availEfforts = modelEfforts(selProv, selModel);
+    pref.effort = syncEffortForAgent(selProv, selModel, pref.effort);
     const style = loadStyle();
     let html = `<header><h2>PLAY · เล่น</h2><button type="button" data-close aria-label="Close">×</button></header>
-      <h3>1. เล่นกับอะไร</h3>${tiles("opponent", [["bot", "VS BOT", "บอทในเครื่อง"], ["ai", "VS AI", st ? "Claude · GPT · Gemini" : "ต้องเล่นผ่านเซิร์ฟเวอร์", !st], ["player", "VS PLAYER", "2 คน เครื่องเดียว"], ["online", "ONLINE", "เร็ว ๆ นี้", true]], pref.opponent)}
+      <h3>1. เล่นกับอะไร</h3>${tiles("opponent", [["bot", "VS BOT", "บอทในเครื่อง"], ["ai", "VS AI", st ? "Claude · GPT · Gemini · OpenRouter" : "ต้องเล่นผ่านเซิร์ฟเวอร์", !st], ["player", "VS PLAYER", "2 คน เครื่องเดียว"], ["online", "ONLINE", "เร็ว ๆ นี้", true]], pref.opponent)}
       <h3>2. โหมด</h3>${tiles("mode", [["standard", "STANDARD", "ทีม 3/9"], ["cc", "CHALLENGER CUP", pref.opponent === "bot" ? "VS AI / PLAYER" : "pool 4/12 · นาฬิกา 30:00", pref.opponent === "bot"]], pref.mode)}`;
     if (pref.opponent === "bot") html += `<h3>3. ความยาก</h3>${tiles("bot", [["normal", "NORMAL", "STANDARD"], ["hard", "HARD", "TACTICAL"]], pref.bot)}`;
     if (pref.opponent === "ai") {
       // Brand first, then only that brand's models.
-      const prov = pref.agent.split("|")[0], provs = [...new Set(list.map(([p]) => p))];
+      const prov = selProv, provs = [...new Set(list.map(([p]) => p))];
       html += `<h3>Agent</h3>${list.length ? row("ยี่ห้อ · Brand", tiles("prov", provs.map(p => [p, esc(AI().PROVIDERS[p]?.label || p)]), prov))
         + row("โมเดล · Model", tiles("model", list.filter(([p]) => p === prov).map(([p, m]) => [`${p}|${m}`, esc(m)]), pref.agent))
-        : `<p class="home-hint">ยังไม่มีโมเดลให้เลือก: เจ้าของต้องใส่ key ใน SETTING ก่อน</p>`}
-        ${row("ความจริงจัง · Effort", st.owner ? tiles("effort", [["low", "LOW", "เร็ว ประหยัด"], ["medium", "MEDIUM", "สมดุล"], ["high", "HIGH", "คิดลึก"]], pref.effort) : `<p class="home-hint">${esc(st.effort)} (เจ้าของกำหนด)</p>`)}
-        <h3>4. แนวทีมของ AI</h3>${tiles("style", [["aggro", "AGGRO", "บุกเร็ว"], ["mid", "MID", "ยืดหยุ่น"], ["balance", "BALANCE", "สมดุล"], ["defensive", "DEFENSIVE", "ตั้งรับ"], ["custom", "CUSTOM", "เขียนเอง"], ["", "ปล่อย AI เลือก", ""]], style.style || "")}
+        : `<p class="home-hint">ยังไม่มีโมเดลให้เลือก: เจ้าของต้องตั้งค่า OpenRouter key ใน SETTING ก่อน</p>`}
+        ${availEfforts.length ? (st.owner
+          ? row("ความจริงจัง · Effort", tiles("effort", availEfforts.map((v, idx) => [v, esc(v.toUpperCase()), idx === 0 ? "ต่ำสุด" : ""]), pref.effort))
+          : `<p class="home-hint">${esc(st.effort ?? availEfforts[0])} (เจ้าของกำหนด)</p>`) : ""}`;
+      html += `<h3>4. แนวทีมของ AI</h3>${tiles("style", [["aggro", "AGGRO", "บุกเร็ว"], ["mid", "MID", "ยืดหยุ่น"], ["balance", "BALANCE", "สมดุล"], ["defensive", "DEFENSIVE", "ตั้งรับ"], ["custom", "CUSTOM", "เขียนเอง"], ["", "ปล่อย AI เลือก", ""]], style.style || "")}
         ${style.style === "custom" ? `<textarea data-custom rows="3" maxlength="400" placeholder="เช่น เน้นยูนิตบิน ยึด objective ไกล">${esc(style.custom || "")}</textarea>` : ""}`;
     }
     // Everything about the match is set here: pools (Challenger Cup), then the scenario or random; team picking comes after.
@@ -80,8 +107,19 @@
     const tile = e.target.closest(".home-tile"), group = tile?.closest("[data-pick]")?.dataset.pick;
     if (!tile || tile.disabled) return;
     if (group === "style") { const s = loadStyle(); localStorage.setItem(AI().STYLE_KEY, JSON.stringify({ ...s, style: tile.dataset.v })); }
-    else if (group === "prov") { pref.agent = choices().find(([p]) => p === tile.dataset.v).join("|"); save(); }
-    else if (group === "model") { pref.agent = tile.dataset.v; save(); }
+    else if (group === "prov") {
+      const nextPair = choices().find(([p]) => p === tile.dataset.v);
+      pref.agent = nextPair ? nextPair.join("|") : "";
+      const [np, nm] = pref.agent ? pref.agent.split("|") : ["", ""];
+      pref.effort = syncEffortForAgent(np, nm, pref.effort);
+      save();
+    }
+    else if (group === "model") {
+      pref.agent = tile.dataset.v;
+      const [mp, mm] = pref.agent.split("|");
+      pref.effort = syncEffortForAgent(mp, mm, pref.effort);
+      save();
+    }
     else { pref[group] = tile.dataset.v; save(); }
     renderPlay();
   });
@@ -103,7 +141,7 @@
     }
     const [provider, model] = pref.agent.split("|");
     if (provider) { // owner: the server-wide setting; guest: their own pick, checked against the allow list
-      const r = await AI().post("/api/claude/settings", st.owner ? { provider, model, effort: pref.effort } : { provider, model });
+      const r = await AI().post("/api/claude/settings", { provider, model, effort: pref.effort });
       if (!r || r.error) { msg.textContent = r?.error || "บันทึกโมเดลไม่สำเร็จ"; return; }
     }
     play.close();
@@ -111,39 +149,75 @@
   }
 
   // ---------- SETTING ----------
+  function canSetupProvider(p) {
+    if (p === "openrouter" || BYPASS_OR.has(p)) return true;
+    if (st?.enabledProviders && p in st.enabledProviders) return !!st.enabledProviders[p];
+    if (st?.hasOpenRouterKey) return true;
+    return !!st?.keys?.[p];
+  }
+
   function renderAgent() {
     const box = settings.querySelector(".agent-setup");
     box.hidden = !st?.owner;
     if (!st?.owner) return;
     const P = AI().PROVIDERS;
-    box.querySelector(".agent-keys").innerHTML = Object.entries(P).map(([p, x]) => `<div class="agent-key-row"><span>${esc(x.label)} · ${st.keys?.[p] ? `✓ key · ${(st.models?.[p] || []).length} models` : "no key"}</span><button type="button" class="action-btn" data-key="${esc(p)}">${st.keys?.[p] ? "Replace" : "Set key"}</button>${st.keys?.[p] ? `<button type="button" class="action-btn" data-unkey="${esc(p)}">Remove</button>` : ""}</div>`).join("");
+    const hasOr = !!(st.hasOpenRouterKey || st.keys?.openrouter);
+    box.querySelector(".agent-keys").innerHTML = Object.entries(P).map(([p, x]) => {
+      const unlocked = canSetupProvider(p);
+      const statusText = st.keys?.[p]
+        ? `✓ key · ${(st.models?.[p] || []).length} models`
+        : unlocked ? "ready" : "ต้องใส่ OpenRouter key ก่อน";
+      return `<div class="agent-key-row"><span>${esc(x.label)} · ${esc(statusText)}</span><button type="button" class="action-btn" data-key="${esc(p)}" ${unlocked ? "" : "disabled"}>${st.keys?.[p] ? "Replace" : "Set key"}</button>${st.keys?.[p] ? `<button type="button" class="action-btn" data-unkey="${esc(p)}">Remove</button>` : ""}</div>`;
+    }).join("") + (!hasOr ? `<p class="home-hint">ตั้งค่า OpenRouter key ก่อน เพื่อปลดล็อกผู้ให้บริการอื่น (ยกเว้นผู้ให้บริการที่ข้าม OpenRouter gate)</p>` : "");
+
     const fmt = b => b ? `${b.tokens >= 1e6 ? (b.tokens / 1e6).toFixed(2) + "M" : Math.round(b.tokens / 1e3) + "k"}${b.cost ? ` · $${b.cost.toFixed(2)}` : ""}` : "—";
     const used = Object.entries(st.usage || {});
     box.querySelector(".agent-usage").innerHTML = used.length ? `<table class="usage-table"><tr><th></th><th>วันนี้</th><th>เดือนนี้</th><th>ทั้งหมด</th></tr>${used.map(([p, u]) => `<tr><th>${esc(P[p]?.label || p)}</th><td>${fmt(u.today)}</td><td>${fmt(u.month)}</td><td>${fmt(u.all)}</td></tr>`).join("")}</table>` : `<p class="home-hint">ยังไม่มีการใช้งาน</p>`;
+
     const all = Object.entries(st.models || {}).flatMap(([p, ms]) => ms.filter(m => !WEAK.test(m)).map(m => [p, m]));
     const d = st.guestDefault || {}, allowed = new Set((st.guestAllow || []).map(a => a.join("|")));
-    const opts = [[d.provider, d.model], ...all.filter(([p, m]) => p !== d.provider || m !== d.model)], gp = guestProv || d.provider;
-    box.querySelector(".guest-default").innerHTML = `<select data-gprov aria-label="Guest default brand">${[...new Set(opts.map(([p]) => p))].map(p => `<option value="${esc(p)}" ${p === gp ? "selected" : ""}>${esc(P[p]?.label || p)}</option>`).join("")}</select>
-      <select data-gdef aria-label="Guest default model">${opts.filter(([p]) => p === gp).map(([p, m]) => `<option value="${esc(p)}|${esc(m)}" ${p === d.provider && m === d.model ? "selected" : ""}>${esc(m)}</option>`).join("")}</select>
-      <select data-geff aria-label="Guest effort">${["low", "medium", "high"].map(v => `<option ${v === d.effort ? "selected" : ""}>${v}</option>`).join("")}</select>`;
+    const opts = all.length ? all : (d.provider && d.model ? [[d.provider, d.model]] : []);
+    const gp = guestProv && opts.some(([p]) => p === guestProv) ? guestProv : (opts.some(([p]) => p === d.provider) ? d.provider : (opts[0]?.[0] || ""));
+    const gm = opts.some(([p, m]) => p === gp && p === d.provider && m === d.model)
+      ? d.model
+      : (opts.find(([p]) => p === gp)?.[1] || "");
+    const gEfforts = modelEfforts(gp, gm);
+    const curGeff = gEfforts.includes(d.effort) ? d.effort : (gEfforts[0] || "");
+    box.querySelector(".guest-default").innerHTML = opts.length
+      ? `<select data-gprov aria-label="Guest default brand">${[...new Set(opts.map(([p]) => p))].map(p => `<option value="${esc(p)}" ${p === gp ? "selected" : ""}>${esc(P[p]?.label || p)}</option>`).join("")}</select>
+      <select data-gdef aria-label="Guest default model">${opts.filter(([p]) => p === gp).map(([p, m]) => `<option value="${esc(p)}|${esc(m)}" ${p === gp && m === gm ? "selected" : ""}>${esc(m)}</option>`).join("")}</select>
+      ${gEfforts.length ? `<select data-geff aria-label="Guest effort">${gEfforts.map(v => `<option value="${esc(v)}" ${v === curGeff ? "selected" : ""}>${v}</option>`).join("")}</select>` : `<span class="home-hint">No effort option</span>`}`
+      : `<p class="home-hint">Set a key to list models.</p>`;
+
     box.querySelector(".guest-allow").innerHTML = all.map(([p, m]) => `<label><input type="checkbox" data-gallow value="${esc(p)}|${esc(m)}" ${allowed.has(`${p}|${m}`) ? "checked" : ""}> ${esc(label(p, m))}</label>`).join("") || `<p class="home-hint">Set a key to list models.</p>`;
   }
+
   async function saveGuest() {
-    const [provider, model] = settings.querySelector("[data-gdef]").value.split("|");
+    const gdefEl = settings.querySelector("[data-gdef]");
+    if (!gdefEl?.value) return;
+    const [provider, model] = gdefEl.value.split("|");
+    const geffEl = settings.querySelector("[data-geff]");
+    const effort = geffEl ? geffEl.value : null;
     const allow = [...settings.querySelectorAll("[data-gallow]:checked")].map(c => c.value.split("|"));
-    const r = await AI().post("/api/claude/guest", { default: { provider, model, effort: settings.querySelector("[data-geff]").value }, allow });
+    const r = await AI().post("/api/claude/guest", { default: { provider, model, effort }, allow });
     settings.querySelector(".agent-setup .home-msg").textContent = r?.ok ? "บันทึกแล้ว" : r?.error || "บันทึกไม่สำเร็จ";
     await refresh(); renderAgent();
   }
+
   settings.addEventListener("click", e => {
     if (e.target.closest("[data-close]")) return settings.close();
-    const key = e.target.closest("[data-key]")?.dataset.key;
-    if (key) AI().tokenDialog(async () => { await refresh(); renderAgent(); }, key, !!st.keys?.[key]);
+    const keyBtn = e.target.closest("[data-key]");
+    if (keyBtn && !keyBtn.disabled) {
+      const key = keyBtn.dataset.key;
+      AI().tokenDialog(async () => { await refresh(); renderAgent(); }, key, !!st.keys?.[key]);
+      return;
+    }
     const unkey = e.target.closest("[data-unkey]")?.dataset.unkey;
     if (unkey) globalThis.GA_CUSTOM_UI.confirm(`ลบ key ของ ${AI().PROVIDERS[unkey].label} ออกจากเซิร์ฟเวอร์?`, async () => {
       await AI().post("/api/claude/token", { provider: unkey, remove: true }); await refresh(); renderAgent();
     });
   });
+
   let guestProv = "";
   settings.addEventListener("change", e => {
     if (e.target.matches("[data-gprov]")) { guestProv = e.target.value; renderAgent(); return saveGuest(); } // the brand's first model becomes the default

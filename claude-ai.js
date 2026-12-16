@@ -79,7 +79,7 @@
       yourHand: (st.hands?.[me] || []).map(id => { const c = B().getTactic(id, me); return `${id}: ${c?.name} [${c?.timing || ""}]`; }),
       // Who acts next: lowest Timeline first (ties alternate, last actor goes last).
       activationOrder: st.units.filter(u => u.zone !== "out").sort((a, b) => a.nextAt - b.nextAt).map(u => `${u.name} (${u.team === me ? "yours" : "enemy"}) TL${u.nextAt}`),
-            opponentHandSize: (st.hands?.[foe] || []).length,
+      opponentHandSize: (st.hands?.[foe] || []).length,
       // Both sides' moves, rolls and results since Claude's last activation, for its plan review.
       sinceYourLastActivation: (st.history || []).slice(seen > (st.history || []).length ? 0 : seen).slice(-40),
       // Same for the whole game: the server puts it in the cached system prompt.
@@ -109,7 +109,6 @@
   // --- Challenger Cup (OPRG 6.7.4 / 6.9, Thai event format: one 4/12 pool for every round) ---
   const CC_KEY = "ga-cc-pool-v1";
   const legalUnits = () => C().units.filter(u => !C().isDemo(u));
-  const legalTactics = () => C().tactics.filter(t => !C().isDemo(t));
   function poolIssue(p) {
     const c = C(), units = p?.units, deck = p?.deck;
     if (!Array.isArray(units) || units.length !== 4 || units.some(id => !c.U.has(id) || c.isDemo(c.U.get(id)))) return "Pick exactly 4 legal units.";
@@ -198,12 +197,12 @@
     let claudePool = keptPool;
     if (keptPool) await post("/api/claude/newgame", {}); // the pool call is skipped, so reset Claude's per-game notes here
     if (!claudePool) {
-    ccNotice("<h2>AI is building its 4/12 pool…</h2>");
-    document.body.classList.add("claude-thinking");
-    // The pool is for every round, so it never sees a scenario (no map-tailored 4th unit or cards).
-    claudePool = await askValid("pool", { step: "pool", scenario: `unknown: the pool is used for every round; the scenario will be one of: ${scenarioNames()}`, rules: "Challenger Cup pool: exactly 4 units (no duplicates unless Mass Produced) and exactly 12 different Tactics cards, each usable by a unit in the pool. Before each game you secretly pick 3 units + 9 cards from it. Real printed cards only.", catalog: catalog() }, "pool", poolIssue);
-    document.body.classList.remove("claude-thinking");
-    if (!claudePool) { ccNotice(`<h2>AI could not build a legal pool.</h2><p>${ccEsc(failReason)}</p><p>Try again, or pick a stronger model.</p><form method='dialog'><button class='primary-btn'>OK</button></form>`); return; }
+      ccNotice("<h2>AI is building its 4/12 pool…</h2>");
+      document.body.classList.add("claude-thinking");
+      // The pool is for every round, so it never sees a scenario (no map-tailored 4th unit or cards).
+      claudePool = await askValid("pool", { step: "pool", scenario: `unknown: the pool is used for every round; the scenario will be one of: ${scenarioNames()}`, rules: "Challenger Cup pool: exactly 4 units (no duplicates unless Mass Produced) and exactly 12 different Tactics cards, each usable by a unit in the pool. Before each game you secretly pick 3 units + 9 cards from it. Real printed cards only.", catalog: catalog() }, "pool", poolIssue);
+      document.body.classList.remove("claude-thinking");
+      if (!claudePool) { ccNotice(`<h2>AI could not build a legal pool.</h2><p>${ccEsc(failReason)}</p><p>Try again, or pick a stronger model.</p><form method='dialog'><button class='primary-btn'>OK</button></form>`); return; }
     }
     localStorage.setItem(CC_KEY, JSON.stringify({ map, enforce, slot: Number(mine.extra.slot), claudePool }));
     // Both pick secretly at the same time: the AI sees both pools, and the scenario only if it was chosen before the picks.
@@ -374,6 +373,8 @@
       help: "Create a key at platform.openai.com (API keys).", placeholder: "sk-..." },
     gemini: { label: "Gemini", key: "Gemini API key", models: [["gemini-3.8-flash", "Gemini 3.8 Flash"], ["gemini-4-carbon", "Gemini 4 Carbon"], ["gemini-4-neon", "Gemini 4 Neon"], ["gemini-4-hydrogen", "Gemini 4 Hydrogen"]],
       help: "Create a key at aistudio.google.com (Get API key).", placeholder: "AIza..." },
+    openrouter: { label: "OpenRouter", key: "OpenRouter API key", models: [["openrouter/auto", "OpenRouter Auto"]],
+      help: "Create a key at openrouter.ai/keys.", placeholder: "sk-or-v1-..." },
   };
 
   function tokenDialog(onSaved, provider = "claude-code", saved = false) {
