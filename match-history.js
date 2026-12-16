@@ -156,8 +156,8 @@
   const dialog = document.createElement("dialog");
   dialog.className = "mh-dialog";
   dialog.dataset.noLocalize = "";
-  const MODES = { claude: "VS CLAUDE", cc: "CHALLENGER CUP", ai: "1P vs BOT", hotseat: "2 PLAYER" };
-  const who = p => ({ human: "คุณ", claude: "Claude", bot: "BOT" }[p] || "");
+  const MODES = { claude: "VS AI", cc: "CHALLENGER CUP", ai: "1P vs BOT", hotseat: "2 PLAYER" };
+  const who = p => ({ human: "คุณ", claude: "AI", bot: "BOT" }[p] || "");
 
   async function openHistory(id) {
     track("history_open", id || "list");
@@ -193,9 +193,9 @@
     dialog.innerHTML = `<header><button type="button" data-mh="back">‹ ประวัติ</button><h2>${esc(g.saved)} · ${esc(MODES[g.mode] || g.mode)} · ${esc(g.scenarioName || legacy.map || "")}</h2><button type="button" data-mh="close" aria-label="ปิด">×</button></header>
       ${full ? `<div class="mh-actions"><button type="button" class="primary-btn" data-mh="rematch">REMATCH สู้ซ้ำ (ทีมเดิม แผนที่เดิม)</button><a class="action-btn" href="/api/history/${esc(g.id)}" target="_blank" rel="noopener">JSON</a></div>
         <div class="mh-sides">${side("fed")}${side("zeon")}</div>`
-        : `<p>เกมเก่า (เก็บก่อนมีระบบนี้): คุณ ${esc(legacy.humanSquad)} ${legacy.humanVP} VP · Claude ${esc(legacy.claudeSquad)} ${legacy.claudeVP} VP</p>`}
+        : `<p>เกมเก่า (เก็บก่อนมีระบบนี้): คุณ ${esc(legacy.humanSquad)} ${legacy.humanVP} VP · AI ${esc(legacy.claudeSquad)} ${legacy.claudeVP} VP</p>`}
       <details open><summary>Battle report (${(g.log || []).length})</summary><ol class="mh-log">${(g.log || []).map(l => `<li>${esc(l)}</li>`).join("")}</ol></details>
-      ${(g.decisions || []).length ? `<details><summary>เหตุผลของ Claude (${g.decisions.length})</summary><ol class="mh-log">${g.decisions.map(l => `<li>${esc(l)}</li>`).join("")}</ol></details>` : ""}`;
+      ${(g.decisions || []).length ? `<details><summary>เหตุผลของ AI (${g.decisions.length})</summary><ol class="mh-log">${g.decisions.map(l => `<li>${esc(l)}</li>`).join("")}</ol></details>` : ""}`;
     bindClose();
     dialog.querySelector('[data-mh="back"]').onclick = () => openHistory();
     dialog.querySelector('[data-mh="rematch"]')?.addEventListener("click", () => rematch(g));

@@ -94,7 +94,7 @@
     return "";
   }
   function playSquad(squad) {
-    squadError = registerSquad("custom-claude", squad, "Claude");
+    squadError = registerSquad("custom-claude", squad, "AI");
     if (squadError) return false;
     B().chooseFaction("custom-claude");
     return true;
@@ -121,11 +121,24 @@
 
   function ccNotice(html) { ccDialog.innerHTML = `<div class="cc-notice">${html}</div>`; if (!ccDialog.open) ccDialog.showModal(); }
 
+  // Weaker models copy a whole catalog line ("id: name [timing] ...") or a card name instead of the id.
+  function fixIds(s) {
+    if (!s || typeof s !== "object") return s;
+    const c = C(), toId = (map, list) => v => {
+      const t = String(v ?? "").trim(), head = t.split(":")[0].trim(), low = t.toLowerCase();
+      return map.has(t) ? t : map.has(head) ? head : list.find(x => x.name?.toLowerCase() === low)?.id ?? t;
+    };
+    return { ...s, units: Array.isArray(s.units) ? s.units.map(toId(c.U, c.units)) : s.units, deck: Array.isArray(s.deck) ? s.deck.map(toId(c.T, c.tactics)) : s.deck };
+  }
+  globalThis.GA_CLAUDE_FIX_IDS = fixIds;
+
+  let failReason = "";
   async function askValid(kind, payload, key, issueOf) {
     for (let i = 0; i < 3; i++) {
       const ans = await ask(kind, payload);
-      const val = ans?.[key], issue = val ? issueOf(val) : "no answer";
+      const val = fixIds(ans?.[key]), issue = val ? issueOf(val) : lastAskError || "no answer";
       if (!issue) return val;
+      failReason = issue;
       payload = { ...payload, lastError: issue };
     }
     return null;
@@ -159,24 +172,24 @@
     const map = mine.extra.map, mapName = maps.find(m => m[0] === map)[1], pool = { name: mine.team.name, units: mine.team.units, deck: mine.team.deck };
     const enforce = mine.extra.enforce === "on";
     localStorage.setItem(CC_KEY, JSON.stringify({ map, enforce, slot: Number(mine.extra.slot) }));
-    ccNotice("<h2>Claude is building its 4/12 pool…</h2>");
+    ccNotice("<h2>AI is building its 4/12 pool…</h2>");
     document.body.classList.add("claude-thinking");
     const claudePool = await askValid("pool", { step: "pool", scenario: mapName, rules: "Challenger Cup pool: exactly 4 units (no duplicates unless Mass Produced) and exactly 12 different Tactics cards, each usable by a unit in the pool. Before each game you secretly pick 3 units + 9 cards from it. Real printed cards only.", catalog: catalog() }, "pool", poolIssue);
     document.body.classList.remove("claude-thinking");
-    if (!claudePool) { ccNotice("<h2>Claude could not build a legal pool.</h2><p>Try again.</p><form method='dialog'><button class='primary-btn'>OK</button></form>"); return; }
+    if (!claudePool) { ccNotice(`<h2>AI could not build a legal pool.</h2><p>${ccEsc(failReason)}</p><p>Try again, or pick a stronger model.</p><form method='dialog'><button class='primary-btn'>OK</button></form>`); return; }
     // Both pick secretly at the same time: Claude sees the scenario and both pools only.
     const claudePickP = askValid("pick", { step: "pick", scenario: mapName, yourPool: { units: claudePool.units, deck: claudePool.deck }, opponentPool: { units: pool.units.map(nameOf), deck: pool.deck.map(nameOf) } }, "squad", s => pickIssue(claudePool, s));
     ccDialog.close();
-    const pick = await globalThis.GA_CUSTOM_UI.pick(pool, { key: `cc-${mine.extra.slot}`, intro: `<small>${mapName} · Claude: ${ccEsc(poolText(claudePool))}</small>` });
+    const pick = await globalThis.GA_CUSTOM_UI.pick(pool, { key: `cc-${mine.extra.slot}`, intro: `<small>${mapName} · AI: ${ccEsc(poolText(claudePool))}</small>` });
     if (!pick) return;
-    ccNotice("<h2>Waiting for Claude's secret pick…</h2>");
+    ccNotice("<h2>Waiting for the AI's secret pick…</h2>");
     document.body.classList.add("claude-thinking");
     const claudePick = await claudePickP;
     document.body.classList.remove("claude-thinking");
-    if (!claudePick) { ccNotice("<h2>Claude could not pick a legal 3/9.</h2><form method='dialog'><button class='primary-btn'>OK</button></form>"); return; }
-    const issue = registerSquad("custom-cc-human", { name: pool.name, ...pick }, "Your Squad") || registerSquad("custom-claude", { name: claudePool.name || "Claude", ...claudePick }, "Claude");
+    if (!claudePick) { ccNotice(`<h2>AI could not pick a legal 3/9.</h2><p>${ccEsc(failReason)}</p><form method='dialog'><button class='primary-btn'>OK</button></form>`); return; }
+    const issue = registerSquad("custom-cc-human", { name: pool.name, ...pick }, "Your Squad") || registerSquad("custom-claude", { name: claudePool.name || "AI", ...claudePick }, "AI");
     if (issue) { ccNotice(`<h2>${ccEsc(issue)}</h2><form method='dialog'><button class='primary-btn'>OK</button></form>`); return; }
-    ccNotice(`<h2>Reveal</h2><p><b>You:</b> ${ccEsc(poolText(pick))}</p><p><b>Claude:</b> ${ccEsc(poolText(claudePick))}</p><form method="dialog"><button class="primary-btn">START · ${mapName}</button></form>`);
+    ccNotice(`<h2>Reveal</h2><p><b>You:</b> ${ccEsc(poolText(pick))}</p><p><b>AI:</b> ${ccEsc(poolText(claudePick))}</p><form method="dialog"><button class="primary-btn">START · ${mapName}</button></form>`);
     await new Promise(r => ccDialog.addEventListener("close", r, { once: true }));
     ccStarting = true;
     B().setClaudeMatch(true); B().setCcClock(true, enforce);
@@ -193,11 +206,13 @@
     catch { return null; }
   }
 
+  let lastAskError = "";
   async function ask(kind, payload) {
     const setup = ["squad", "pool", "pick"].includes(kind);
-    statusPill.textContent = setup ? "Claude is building its squad…" : "Claude is thinking…";
+    statusPill.textContent = setup ? "AI is building its squad…" : "AI is thinking…";
     const res = await post("/api/claude/ask", { kind, payload, state: setup ? undefined : gameState() });
-    if (res?.error) console.warn("Claude:", res.error);
+    lastAskError = res ? res.error || "" : "no reply from the game server";
+    if (lastAskError) console.warn("AI:", lastAskError);
     return res && !res.error ? res : null;
   }
   globalThis.GA_CLAUDE = { ask };
@@ -224,7 +239,7 @@
       for (let i = 0; i < 3; i++) {
         const ans = await ask("squad", squadPayload());
         if (!$("#faction-select.show.opponent-step")) return;
-        if (ans?.squad && playSquad(ans.squad)) return;
+        if (ans?.squad && playSquad(fixIds(ans.squad))) return;
       }
       $("#faction-select [data-faction]:not(:disabled)")?.click(); // fallback: a preset team
     } finally { squadBusy = false; document.body.classList.remove("claude-thinking"); }
@@ -285,10 +300,10 @@
     const screen = $("#title-screen");
     const box = document.createElement("div");
     box.className = "claude-title-buttons";
-    box.innerHTML = `<button type="button" class="primary-btn" id="title-vs-claude">VS CLAUDE</button><button type="button" class="primary-btn" id="title-cc">CHALLENGER CUP</button><button type="button" class="action-btn" id="title-claude-token">Claude token</button>
+    box.innerHTML = `<button type="button" class="primary-btn" id="title-vs-claude">VS AI</button><button type="button" class="primary-btn" id="title-cc">CHALLENGER CUP</button><button type="button" class="action-btn" id="title-claude-token">AI key</button>
       <select id="title-claude-provider" aria-label="AI provider">${Object.entries(PROVIDERS).map(([v, p]) => `<option value="${v}">${p.label}</option>`).join("")}</select>
       <select id="title-claude-model" aria-label="AI model"></select>
-      <select id="title-claude-effort" aria-label="Claude effort"><option value="low">Low</option><option value="medium">Medium</option><option value="high">High</option></select>`;
+      <select id="title-claude-effort" aria-label="AI effort"><option value="low">Low</option><option value="medium">Medium</option><option value="high">High</option></select>`;
     screen?.appendChild(box);
     const start = () => { squadError = ""; B().setCcClock(false); B().setClaudeMatch(true); $("#title-one-player")?.click(); };
     $("#title-cc").addEventListener("click", async () => {
@@ -330,7 +345,7 @@
   setInterval(async () => {
     const g = playing() ? (await status())?.game : null;
     usageBadge.hidden = !g?.calls;
-    if (g?.calls) usageBadge.textContent = `${g.model || "Claude"}: ${g.calls} calls · ${(g.total / 1e6).toFixed(2)}M tokens (in ${((g.input + g.cacheWrite) / 1e6).toFixed(2)}M, cached ${(g.cacheRead / 1e6).toFixed(2)}M, out ${(g.output / 1e3).toFixed(1)}k)`;
+    if (g?.calls) usageBadge.textContent = `${g.model || "AI"}: ${g.calls} calls · ${(g.total / 1e6).toFixed(2)}M tokens (in ${((g.input + g.cacheWrite) / 1e6).toFixed(2)}M, cached ${(g.cacheRead / 1e6).toFixed(2)}M, out ${(g.output / 1e3).toFixed(1)}k)`;
   }, 5000);
   const style = document.createElement("style");
   style.textContent = `
