@@ -463,6 +463,16 @@ def ask(kind, payload, state):
         return ans
 
 
+def remix_version():
+    """Our own build label: date + short hash of the deployed ga-hangar commit (shown as "Fork <upstream> Remix <this>")."""
+    try:
+        return subprocess.run(["git", "log", "-1", "--format=%cd-%h", "--date=format:%y%m%d"], capture_output=True, text=True,
+                              cwd=os.path.dirname(os.path.abspath(__file__)), timeout=5).stdout.strip()
+    except (OSError, subprocess.TimeoutExpired):
+        return ""
+REMIX = remix_version()  # the Pi restarts the server on every deploy
+
+
 def page(body, lead="Members only · เฉพาะเพื่อนที่ได้รับเชิญ"):
     """Sign-in pages strangers can reach: a neutral "Hangar" card, no game name or art (friends-only, nothing for scanners to recognise)."""
     return """<!doctype html><html lang="th"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
@@ -485,17 +495,23 @@ input:focus{border-color:#5fd0ff;box-shadow:0 0 0 3px rgba(95,208,255,.2)}
 button{font:inherit;font-weight:700;padding:13px;border-radius:10px;border:0;cursor:pointer;color:#04121f;background:linear-gradient(180deg,#6fd8ff,#2f93cf);box-shadow:0 6px 18px rgba(47,147,207,.35)}
 button:active{transform:translateY(1px)}
 .or{display:flex;align-items:center;gap:10px;margin:20px 0 14px;color:#6f8fa8;font-size:.8rem}.or::before,.or::after{content:"";flex:1;height:1px;background:#21405c}
-.g{display:flex;justify-content:center;min-height:44px}#gmsg{color:#ff9a9a;font-size:.85rem;min-height:1.2em;margin:8px 0 0}
+.g{display:flex;justify-content:center;min-height:44px}#gmsg{color:#ff9a9a;font-size:.85rem;min-height:1.2em;margin:8px 0 0}#gmsg.busy{color:#8fd8ff}
 </style><main class="card"><div class="mark" aria-hidden="true"></div><h1>HANGAR</h1><p class="lead">""" + html.escape(lead) + "</p>" + body + "</main></html>"
 
 
 def google_button(code):
-    """Google Identity Services button; its credential goes to /auth/google (with the invite code, if any)."""
+    """Google Identity Services: One Tap (FedCM sheet on Android, signs in with one tap, no second chooser) plus the button as fallback.
+    The credential goes to /auth/google (with the invite code, if any); the server's token check takes a moment, so the
+    card shows "signing in" at once and ignores further taps (users tapped twice when nothing seemed to happen)."""
     return f"""<script src="https://accounts.google.com/gsi/client" async></script>
-<div id="g_id_onload" data-client_id="{html.escape(access.google_client_id())}" data-callback="gaGoogle" data-auto_prompt="false"></div>
-<div class="g"><div class="g_id_signin" data-type="standard" data-theme="filled_black" data-shape="pill" data-size="large" data-text="continue_with" data-width="300"></div></div><p id="gmsg"></p>
-<script>function gaGoogle(r){{fetch('/auth/google',{{method:'POST',headers:{{'content-type':'application/json'}},body:JSON.stringify({{credential:r.credential,code:{json.dumps(code)}}})}})
-.then(x=>x.json()).then(j=>{{if(j.ok)location='/';else document.getElementById('gmsg').textContent=j.error}})}}</script>"""
+<div id="g_id_onload" data-client_id="{html.escape(access.google_client_id())}" data-callback="gaGoogle" data-auto_prompt="true"
+ data-use_fedcm_for_prompt="true" data-itp_support="true" data-cancel_on_tap_outside="false" data-context="signin"></div>
+<div class="g"><div class="g_id_signin" data-type="standard" data-theme="filled_black" data-shape="pill" data-size="large" data-text="continue_with" data-width="300"></div></div><p id="gmsg" aria-live="polite"></p>
+<script>let gaBusy=false;function gaGoogle(r){{if(gaBusy)return;gaBusy=true;const m=document.getElementById('gmsg');m.className='busy';m.textContent='กำลังเข้าสู่ระบบ… · Signing in…';
+document.querySelector('.g').style.opacity='.35';
+fetch('/auth/google',{{method:'POST',headers:{{'content-type':'application/json'}},body:JSON.stringify({{credential:r.credential,code:{json.dumps(code)}}})}})
+.then(x=>x.json()).then(j=>{{if(j.ok)return location.replace('/');throw new Error(j.error||'Sign-in failed')}})
+.catch(e=>{{gaBusy=false;m.className='';m.textContent=e.message;document.querySelector('.g').style.opacity=''}})}}</script>"""
 
 
 class Handler(SimpleHTTPRequestHandler):
@@ -550,7 +566,7 @@ class Handler(SimpleHTTPRequestHandler):
         if path in ("/", "/index.html"):
             self.cookie_out = user["token"]  # slide the 400-day cookie forward
         if path == "/api/me":
-            me = {"name": user["name"], "role": user["role"], "google": user["google"], "googleClientId": access.google_client_id(), **({} if owner else {"locked": guest_default()})}
+            me = {"name": user["name"], "role": user["role"], "remix": REMIX, "google": user["google"], "googleClientId": access.google_client_id(), **({} if owner else {"locked": guest_default()})}
             self.send_json(me)
             return False
         if path in ("/api/claude/guest", "/api/claude/token", "/api/access", "/api/access/invite", "/api/access/revoke") and not owner:
