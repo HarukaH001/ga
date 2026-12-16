@@ -4,6 +4,33 @@
   const E = window.GA_ENGINE;
   const A = window.GA_AI;
   const $ = selector => document.querySelector(selector);
+  // Update an element to new HTML by patching only what changed: renderAll used to rebuild the board, hand, timeline and
+  // unit card on every action, so every image reloaded and every animation restarted (the screen flashed). Elements updated
+  // this way take clicks through one delegated listener, never per-node listeners added after a render.
+  // Top-level nodes someone else appended (combat FX on the board) are left alone: they remove themselves.
+  function morph(el, html) {
+    if (!el) return;
+    const t = document.createElement("template");
+    const svg = el instanceof SVGElement;
+    t.innerHTML = svg ? `<svg>${html}</svg>` : html;
+    const mine = el._gaNodes ? [...el.childNodes].filter(n => el._gaNodes.has(n)) : [...el.childNodes];
+    el._gaNodes = new Set(syncNodes(el, svg ? t.content.firstChild : t.content, mine));
+  }
+  function syncNodes(dst, src, olds = [...dst.childNodes]) {
+    const news = [...src.childNodes];
+    const out = news.map((n, i) => {
+      const o = olds[i];
+      if (!o) return dst.appendChild(n);
+      if (o.nodeType !== n.nodeType || o.nodeName !== n.nodeName) { dst.replaceChild(n, o); return n; }
+      if (o.nodeType !== 1) { if (o.nodeValue !== n.nodeValue) o.nodeValue = n.nodeValue; return o; }
+      for (const a of [...o.attributes]) if (!n.hasAttributeNS(a.namespaceURI, a.localName)) o.removeAttributeNS(a.namespaceURI, a.localName);
+      for (const a of [...n.attributes]) if (o.getAttributeNS(a.namespaceURI, a.localName) !== a.value) o.setAttributeNS(a.namespaceURI, a.name, a.value);
+      syncNodes(o, n);
+      return o;
+    });
+    for (let i = news.length; i < olds.length; i++) olds[i].remove();
+    return out;
+  }
   let state;
   let mode = null;
   let pendingAttack = null;
@@ -2312,19 +2339,20 @@
   function renderTimeline() {
     const timelineIcon = unit => `<button type="button" class="timeline-icon ${unit.id===state.activeUnitId?"active":""} ${state.resolvedThisTick.has(unit.id)?"acted":""} ${unit.zone==="reserve"?"reserve":""}" style="--team:${sideColor(unit.team)}" data-timeline-unit-id="${unit.id}" title="ดูการ์ดและสถานะ · ${unit.name}${unit.copyNumber?` #${unit.copyNumber}`:""}${unit.weaponBadge?` ${unit.weaponBadge}`:""}" aria-label="ดูการ์ดและสถานะ ${unit.name}${unit.copyNumber?` #${unit.copyNumber}`:""}${unit.weaponBadge?` ${unit.weaponBadge}`:""}"><img src="${unit.icon}" alt="">${unit.copyNumber?`<span class="custom-copy-number">${unit.copyNumber}</span>`:""}</button>`;
     const timeline=$("#timeline");
-    timeline.innerHTML = Array.from({length:10},(_,index)=>{
+    morph(timeline, Array.from({length:10},(_,index)=>{
       const slot=index+1;
       const units=state.units.filter(unit=>E.timelineSlot(unit.nextAt)===slot);
       const stackOrder=(a,b)=>(a.timelineSeq??0)-(b.timelineSeq??0);
       const fedUnits=units.filter(unit=>unit.team==="fed").sort(stackOrder);
       const zeonUnits=units.filter(unit=>unit.team==="zeon").sort(stackOrder);
       return `<div class="timeline-slot ${slot===state.round?"current":""}"><div class="slot-number">${slot}</div><div class="timeline-stack"><div class="timeline-team-row fed">${fedUnits.map(timelineIcon).join("")}</div><div class="timeline-team-row zeon">${zeonUnits.map(timelineIcon).join("")}</div></div></div>`;
-    }).join("");
-    timeline.querySelectorAll("[data-timeline-unit-id]").forEach(button=>button.addEventListener("click",()=>{
+    }).join(""));
+    if(!timeline._gaClick){timeline._gaClick=true;timeline.addEventListener("click",event=>{
+      const button=event.target.closest("[data-timeline-unit-id]");if(!button)return;
       if($("#game-modal")?.classList.contains("show"))return;
       const unit=state.units.find(candidate=>candidate.id===button.dataset.timelineUnitId);
       if(unit)showUnitCard(unit,{inspection:true});
-    }));
+    });}
   }
 
   function hexPoints(cx, cy, size) {
@@ -2647,8 +2675,9 @@
       const [q,r]=E.fromKey(mode.losWarningKey);
       attackWarningLayer=attackLosWarningMarker(x0+q*dx,y0+(r+(q&1)*.5)*dy);
     }
-    $("#board").innerHTML=`<defs>${defs}</defs>${cells}${units}<g class="los-overlay-layer">${losLayer}</g><g class="engaged-overlay-layer">${engagedLayer}</g>${attackWarningLayer}`;
-    $("#board").querySelectorAll("[data-q]").forEach(node => node.addEventListener("click", event => handleHexClick(Number(node.dataset.q),Number(node.dataset.r),event)));
+    const board=$("#board");
+    morph(board,`<defs>${defs}</defs>${cells}${units}<g class="los-overlay-layer">${losLayer}</g><g class="engaged-overlay-layer">${engagedLayer}</g>${attackWarningLayer}`);
+    if(!board._gaClick){board._gaClick=true;board.addEventListener("click",event=>{const node=event.target.closest("[data-q]");if(node&&board.contains(node))handleHexClick(Number(node.dataset.q),Number(node.dataset.r),event);});}
   }
 
   function unitHudHtml(unit,{showAi=false}={}) {
@@ -2692,8 +2721,8 @@
 
   function renderUnitCard() {
     const unit=activeUnit();
-    if (!unit) { $("#active-hud").innerHTML=""; return; }
-    $("#active-hud").innerHTML=unitHudHtml(unit,{showAi:true});
+    if (!unit) { morph($("#active-hud"),""); return; }
+    morph($("#active-hud"),unitHudHtml(unit,{showAi:true}));
   }
 
   function hasOwnGarrisonInRange(unit, range=1, requireLos=false) { return state.garrisons.some(g=>g.team===unit.team && E.distance(unit,g)<=range && (!requireLos||E.hasLineOfSight(state,unit,g))); }
@@ -2979,14 +3008,15 @@
     const deckSize=E.tacticDeckSize(factionForSide(handTeam));
     $("#hand-title").textContent=`${teamName(handTeam)} · ${matchMode==="ai"?"YOUR ":""}HAND ${state.hands[handTeam].length} / ${deckSize}`;
     const hand=state.hands[handTeam].map(id=>getTactic(id,handTeam));
-    $("#tactic-hand").innerHTML=hand.map(card=>{
+    morph($("#tactic-hand"),hand.map(card=>{
       const used=isUsed(card.id,handTeam);
       const humanCommandTurn=unit.team===handTeam&&!isAiTeam(unit.team);
       const legal=!used && humanCommandTurn && !tacticPlayIssue(card,unit,handTeam);
       const stateLabel=used?"USED · VIEW":legal?"VIEW · CONFIRM":card.timing==="RESPONSE"?"VIEW · RESPONSE":"VIEW · UNAVAILABLE";
       return `<button class="tactic-card ${used?"used":legal?"legal":""}" data-card="${card.id}" aria-label="${card.name}"><img src="${globalThis.GA_I18N?.cardPath(card.card)||card.card}" alt="การ์ดจริง ${card.name}"><span class="card-state">${stateLabel}</span></button>`;
-    }).join("");
-    $("#tactic-hand").querySelectorAll("[data-card]").forEach(card=>card.addEventListener("click",()=>handleTactic(card.dataset.card)));
+    }).join(""));
+    const handEl=$("#tactic-hand");
+    if(!handEl._gaClick&&handEl.addEventListener){handEl._gaClick=true;handEl.addEventListener("click",event=>{const card=event.target.closest("[data-card]");if(card)handleTactic(card.dataset.card);});}
   }
 
   function renderLog() {

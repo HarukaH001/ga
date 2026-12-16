@@ -70,6 +70,14 @@ function updateTacticSelection(action){
  body.scrollTop=anchor?body.scrollTop+anchor.tile.getBoundingClientRect().top-anchor.y:scroll;
 }
 // Re-render but put the already decoded <img> nodes back, so picking a unit doesn't make every card image flash.
+// Unit step: render into a scratch element, then swap in only the squad bar and each card's state/buttons.
+function patchUnits(){const real=dialog,tmp=document.createElement('div');dialog=tmp;try{render();}finally{dialog=real;}
+ const oldCards=real.querySelectorAll('.ct-unit-grid .ct-card'),newCards=tmp.querySelectorAll('.ct-unit-grid .ct-card'),bar=real.querySelector('.ct-picked');
+ if(!bar||oldCards.length!==newCards.length){keepImages(render);return;}
+ const icons=new Map([...bar.querySelectorAll('img')].map(i=>[i.src,i])),nb=tmp.querySelector('.ct-picked');
+ nb.querySelectorAll('img').forEach(n=>{const o=icons.get(n.src);if(o){icons.delete(n.src);n.replaceWith(o);}});bar.replaceWith(nb);
+ oldCards.forEach((o,i)=>{o.className=newCards[i].className;o.querySelector('.ct-unit-actions').replaceWith(newCards[i].querySelector('.ct-unit-actions'));});
+ real.querySelector('.ct-error').textContent='';}
 function keepImages(fn){const old=new Map();dialog.querySelectorAll('img').forEach(i=>{if(!old.has(i.src))old.set(i.src,i);});fn();dialog.querySelectorAll('img').forEach(n=>{const o=old.get(n.src);if(o&&o!==n){o.className=n.className;o.alt=n.alt;n.replaceWith(o);old.delete(n.src);}});}
 function render(){
  const units=draft.units.map(id=>C.U.get(id));
@@ -210,7 +218,7 @@ function editAction(action){if(pending)return;const [cmd,id]=action.split(':');i
  const body=dialog.querySelector('.ct-body'),scroll=body?.scrollTop||0;
  if(cmd==='add-unit'){if(draft.units.length<4&&(!draft.units.includes(id)||C.traits(id).includes('Mass Produced')))draft.units.push(id);}
  if(cmd==='remove-unit')draft.units.splice(Number(id),1);
- if(['add-unit','remove-unit'].includes(cmd)){const invalid=draft.deck.filter(cid=>!C.eligible(C.T.get(cid),draft.units));draft.deck=draft.deck.filter(cid=>!invalid.includes(cid));checkpoint();keepImages(render);if(invalid.length)error(`${tr('Removed incompatible cards','นำการ์ดที่ไม่ตรงเงื่อนไขออก')}: ${invalid.map(cid=>C.T.get(cid).name).join(', ')}`);dialog.querySelector('.ct-body').scrollTop=scroll;return;}
+ if(['add-unit','remove-unit'].includes(cmd)){const invalid=draft.deck.filter(cid=>!C.eligible(C.T.get(cid),draft.units));draft.deck=draft.deck.filter(cid=>!invalid.includes(cid));checkpoint();patchUnits();if(invalid.length)error(`${tr('Removed incompatible cards','นำการ์ดที่ไม่ตรงเงื่อนไขออก')}: ${invalid.map(cid=>C.T.get(cid).name).join(', ')}`);dialog.querySelector('.ct-body').scrollTop=scroll;return;}
  if(cmd==='toggle'){if(draft.deck.includes(id))draft.deck=draft.deck.filter(x=>x!==id);else if(draft.deck.length<maxDeck()&&C.eligible(C.T.get(id),draft.units))draft.deck.push(id);}
  if(cmd==='auto')draft.deck=C.autoDeck(draft.units,Math.random,{legalOnly});if(cmd==='clear')draft.deck=[];if(cmd==='default-icon')draft.icon='';checkpoint();if(step===1&&['toggle','auto','clear'].includes(cmd)){updateTacticSelection(action);return;}render();dialog.querySelector('.ct-body').scrollTop=scroll;
 }
