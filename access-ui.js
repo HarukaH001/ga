@@ -90,7 +90,14 @@
     document.head.appendChild(sc);
   }
 
+  // Version labels: "Fork <upstream version in index.html> Remix <our deployed build>".
+  const version = remix => document.querySelectorAll(".title-version,.build-version").forEach(el => {
+    el.dataset.fork ??= el.textContent.trim();
+    el.textContent = `Fork ${el.dataset.fork}${remix ? ` Remix ${remix}` : ""}`;
+  });
+  version();
   api("/api/me").then(me => {
+    version(me?.remix);
     if (!me?.role) return; // not served by remote_server.py
     document.body.classList.add(me.role === "owner" ? "ga-owner" : "ga-guest");
     const box = $(".title-menu-account"); // SETTING > Account (index.html)
