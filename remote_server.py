@@ -88,15 +88,20 @@ def is_provider_enabled(provider, keys=None):
         return False
     if provider_bypasses_openrouter(provider):
         return True
-    return has_openrouter_key(keys)
+    k = keys if keys is not None else secrets_file()
+    if has_openrouter_key(k):
+        return True
+    env = PROVIDERS[provider][0]
+    return bool((k or {}).get(env))
 
 
-def default_effort_for_provider(provider, model=None):
-    if provider_bypasses_openrouter(provider):
-        return "low"
-    entry = catalog_entry(provider, model) if model else None
-    if entry and entry.get("efforts"):
-        return entry["efforts"][0]
+def _first_provider_with_token(keys=None):
+    k = keys if keys is not None else secrets_file()
+    for p, (env, _) in PROVIDERS.items():
+        if k.get(env):
+            return p
+    if has_openrouter_key(k):
+        return "openrouter"
     return None
 
 
@@ -122,6 +127,7 @@ GUEST_PICK = {}  # guest id -> {provider, model, effort?} picked in PLAY (in mem
 def settings():
     """Provider/model/effort chosen in the app, else CLAUDE_MODEL / CLAUDE_EFFORT, else Claude Code sonnet low.
     Guests: their PLAY pick if it is still on the owner's allow list, else the guest default."""
+    keys = secrets_file()
     if access.current().get("role") == "guest":
         d, pick = guest_default(), GUEST_PICK.get(access.current().get("id")) or {}
         use = pick if guest_allowed(pick.get("provider"), pick.get("model")) else d
@@ -130,8 +136,10 @@ def settings():
         return {"provider": use["provider"], "model": use["model"], "effort": eff}
     saved = saved_settings()
     provider = saved.get("provider") if saved.get("provider") in PROVIDERS else "claude-code"
-    if not is_provider_enabled(provider):
-        provider = "claude-code"
+    if not keys.get(PROVIDERS[provider][0]) and not (not provider_bypasses_openrouter(provider) and has_openrouter_key(keys)):
+        fallback_p = _first_provider_with_token(keys)
+        if fallback_p:
+            provider = fallback_p
     model = saved.get("model") or (os.environ.get("CLAUDE_MODEL") if provider == "claude-code" else None) or PROVIDERS[provider][1]
     if TOO_WEAK.search(model):
         model = PROVIDERS[provider][1]
@@ -303,7 +311,6 @@ def _matches_provider_model_id(provider, candidate_id, direct_available_set):
         return True
     if candidate_id in direct_available_set:
         return True
-    # OpenRouter uses `author/model-slug`; direct endpoints often use `model-slug` or `models/model-slug`.
     tail = candidate_id.split("/", 1)[-1]
     if tail in direct_available_set or f"models/{tail}" in direct_available_set:
         return True
@@ -364,7 +371,6 @@ def model_lists(refresh=False):
     or_key = keys.get(OPENROUTER_KEY_ENV)
     out, catalog, changed = {}, {}, False
 
-    # Refresh OpenRouter catalog if an OpenRouter key is present
     or_hit = cache.get("openrouter") or {}
     if or_key:
         if refresh or not or_hit.get("catalog") or time.time() - or_hit.get("at", 0) > 86400:
@@ -384,7 +390,6 @@ def model_lists(refresh=False):
 
     for p, (env, _) in PROVIDERS.items():
         if p == "claude-code":
-            # Always bypasses OpenRouter gate; "low" is always lowest effort for any model.
             hit = cache.get(p) or {}
             if refresh or not hit.get("models"):
                 hit = {"models": fetch_models(p, ""), "at": time.time()}
@@ -410,8 +415,7 @@ def model_lists(refresh=False):
             catalog[p] = or_all_entries
             continue
 
-        # Provider requires OpenRouter key first; cross-check against both OpenRouter and direct getModels when key exists
-        if not or_key:
+        if not or_key and not keys.get(env):
             continue
 
         direct_models = None
@@ -431,9 +435,8 @@ def model_lists(refresh=False):
             dict(e) for e in or_all_entries
             if str(e.get("id", "")).startswith(prefix)
             and _matches_provider_model_id(p, e["id"], direct_models)
-        ]
+        ] if or_all_entries else []
         if not matched and direct_models:
-            # Fallback if OpenRouter slug naming differs while direct getModels succeeded
             matched = [
                 {
                     "id": mid,
@@ -495,14 +498,16 @@ def resolve_effort_choice(provider, model, requested_effort):
 
 def token(provider=None):
     """The saved token/key of a provider (default: the one in use)."""
+    keys = secrets_file()
     p = provider or settings()["provider"]
     if p == "openrouter":
-        return secrets_file().get(OPENROUTER_KEY_ENV)
-    tok = secrets_file().get(PROVIDERS[p][0])
-    # If a provider requires OpenRouter and has no direct key, OpenRouter key can still be used via OpenRouter routing
-    if not tok and not provider_bypasses_openrouter(p):
-        return secrets_file().get(OPENROUTER_KEY_ENV)
-    return tok
+        return keys.get(OPENROUTER_KEY_ENV)
+    tok = keys.get(PROVIDERS[p][0])
+    if tok:
+        return tok
+    if not provider_bypasses_openrouter(p):
+        return keys.get(OPENROUTER_KEY_ENV)
+    return None
 
 
 def save_token(provider, tok):
@@ -1120,7 +1125,6 @@ class Handler(SimpleHTTPRequestHandler):
             if not models:
                 return self.send_json({"error": f"{provider} lists no usable models for this key."}, 400)
 
-            # Cross-check against OpenRouter catalog when provider is not in bypass list
             if not provider_bypasses_openrouter(provider) and provider != "openrouter":
                 or_key = existing_keys.get(OPENROUTER_KEY_ENV)
                 prefix = PROVIDER_TO_OPENROUTER_PREFIX.get(provider, f"{provider}/")
