@@ -1126,7 +1126,9 @@ class Handler(SimpleHTTPRequestHandler):
                 return self.send_json({"error": f"{provider} lists no usable models for this key."}, 400)
 
             if provider == "openrouter":
-                return save_token(provider, tok) or model_lists(refresh=True) or self.send_json({"ok": True, "tested": "/models"})
+                save_token(provider, tok)
+                model_lists(refresh=True)
+                return self.send_json({"ok": True, "tested": "/models"})
 
             if not provider_bypasses_openrouter(provider):
                 or_key = existing_keys.get(OPENROUTER_KEY_ENV)
