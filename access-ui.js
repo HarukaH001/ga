@@ -64,7 +64,7 @@
   }
 
   // Link this player to a Google account once; then /login signs them in on any device.
-  function googleDialog(clientId) {
+  function googleDialog(clientId, onLinked) {
     const d = document.createElement("dialog");
     d.className = "claude-token-dialog ga-invite-dialog";
     d.innerHTML = `<form method="dialog"><h2>Link Google</h2>
@@ -74,17 +74,35 @@
     document.body.appendChild(d);
     d.showModal();
     const msg = d.querySelector(".ga-gmsg");
+    let gsiReady = false;
     const render = () => {
-      google.accounts.id.initialize({ client_id: clientId, callback: async r => {
-        const res = await api("/auth/google", { credential: r.credential });
-        msg.textContent = res?.ok ? "ผูกแล้ว / Linked" : (res?.error || "error");
-        if (res?.ok) $("#ga-link-google")?.remove();
-      } });
+      if (!window.google?.accounts?.id || gsiReady) return;
+      gsiReady = true;
+      google.accounts.id.initialize({
+        client_id: clientId,
+        ux_mode: "popup",
+        callback: async r => {
+          const res = await api("/auth/google", { credential: r.credential });
+          msg.textContent = res?.ok ? "ผูกแล้ว / Linked" : (res?.error || "error");
+          if (res?.ok) {
+            $("#ga-link-google")?.remove();
+            onLinked?.();
+          }
+        }
+      });
       google.accounts.id.renderButton(d.querySelector(".ga-gbtn"), { type: "standard", text: "continue_with" });
     };
     if (window.google?.accounts?.id) return render();
+    const existing = document.querySelector('script[src="https://accounts.google.com/gsi/client"]');
+    if (existing) {
+      existing.addEventListener("load", render, { once: true });
+      existing.addEventListener("error", () => { msg.textContent = "Could not load Google sign-in."; }, { once: true });
+      return;
+    }
     const sc = document.createElement("script");
     sc.src = "https://accounts.google.com/gsi/client";
+    sc.async = true;
+    sc.defer = true;
     sc.onload = render;
     sc.onerror = () => { msg.textContent = "Could not load Google sign-in."; };
     document.head.appendChild(sc);
@@ -102,6 +120,7 @@
     document.body.classList.add(me.role === "owner" ? "ga-owner" : "ga-guest");
     const box = $(".title-menu-account"); // SETTING > Account (index.html)
     if (!box) return;
+    let isGoogleLinked = !!me.google;
     const add = (text, fn, id) => {
       const b = document.createElement("button");
       b.type = "button"; b.className = "action-btn"; b.textContent = text;
@@ -111,15 +130,19 @@
     };
     if (me.role === "owner") add("Invite friend", inviteDialog);
     add("Add device", () => linkDialog("Add device"));
-    if (me.googleClientId && !me.google) add("Link Google", () => googleDialog(me.googleClientId), "ga-link-google");
+    if (me.googleClientId && !isGoogleLinked) {
+      add("Link Google", () => googleDialog(me.googleClientId, () => { isGoogleLinked = true; }), "ga-link-google");
+    }
     // Log out = forget this device only; without a linked Google account the way back is a new invite or device link.
-    add("Log out", () => globalThis.GA_CUSTOM_UI.confirm(me.google ? "ออกจากระบบเครื่องนี้? (เข้าใหม่ด้วย Google ได้)" : "ออกจากระบบเครื่องนี้? ยังไม่ได้ผูก Google: ต้องใช้ลิงก์เชิญหรือ Add device จากเครื่องอื่นเพื่อเข้าใหม่",
-      () => api("/api/logout", {}).then(() => location.replace("/"))));
+    add("Log out", () => globalThis.GA_CUSTOM_UI.confirm(
+      isGoogleLinked ? "ออกจากระบบเครื่องนี้? (เข้าใหม่ด้วย Google ได้)" : "ออกจากระบบเครื่องนี้? ยังไม่ได้ผูก Google: ต้องใช้ลิงก์เชิญหรือ Add device จากเครื่องอื่นเพื่อเข้าใหม่",
+      () => api("/api/logout", {}).then(() => location.replace("/"))
+    ));
   });
 
   const style = document.createElement("style");
   style.textContent = `
-        .ga-invite-row{display:flex;gap:6px}.ga-invite-row input{flex:1;margin:0}
+    .ga-invite-row{display:flex;gap:6px}.ga-invite-row input{flex:1;margin:0}
     .ga-users{list-style:none;padding:0;margin:4px 0;max-height:30dvh;overflow:auto}.ga-users li{padding:3px 0}.ga-users small{color:#8fa9bf}
     .ga-invite-dialog h3{margin:10px 0 2px;font-size:.9rem;color:#d9b76a}`;
   document.head.appendChild(style);
