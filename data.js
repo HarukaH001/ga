@@ -851,7 +851,7 @@
   units.push(...[
     {
       id: "pa-gundam", team: "pa01", name: "Gundam [Elite Mobile Suit]", model: "RX-78-2", role: "Elite Mobile Suit",
-      hp: 17, vp: 10, tl: 1, challenge: true, card: "assets/cards/units/pa01/pa01-u01.png", icon: "assets/icons/gundam.png", portrait: "right",
+      hp: 17, vp: 10, tl: 1, challenge: true, card: "assets/cards/units/pa01/pa01-u01.webp", icon: "assets/icons/gundam.png", portrait: "right",
       weapons: [
         { id: "pa-gundam-beam-saber", name: "Beam Saber", timeline: 2, range: 1, strength: 3, textEn: "Critical: [After Combat Damage] [Fracture] the target.", critical: "fracture", criticalTiming: "afterCombatDamage" },
         { id: "pa-gundam-beam-rifle", name: "Beam Rifle", timeline: 3, range: 3, strength: 5, textEn: "Critical: [Disarm] the target.", critical: "disarm" }
@@ -862,7 +862,7 @@
     },
     {
       id: "pa-guncannon", team: "pa01", name: "Guncannon [In Position]", model: "RX-77-2", role: "In Position",
-      hp: 12, vp: 7, tl: 2, challenge: true, card: "assets/cards/units/pa01/pa01-u02.png", icon: "assets/icons/guncannon.png", portrait: "right",
+      hp: 12, vp: 7, tl: 2, challenge: true, card: "assets/cards/units/pa01/pa01-u02.webp", icon: "assets/icons/guncannon.png", portrait: "right",
       weapons: [
         { id: "pa-240mm", name: "240mm Low-Recoil Cannon", timeline: 2, range: "SP", strength: 3, textEn: "AoE (4 hexes). Critical: [After Combat Damage] [Fracture] the targets.", aoe: "paCannon", critical: "fracture", criticalTiming: "afterCombatDamage" },
         { id: "pa-guncannon-beam-rifle", name: "Beam Rifle", timeline: 4, range: 4, strength: 7, textEn: "This attack also targets each enemy adjacent to the target. Critical: [Damage +1].", effect: "alsoAdjacentEnemies", critical: "damage1" }
@@ -873,7 +873,7 @@
     },
     {
       id: "pa-guntank", team: "pa01", name: "Guntank [Battlefield Bombarder]", model: "RX-75", role: "Battlefield Bombarder",
-      hp: 13, vp: 7, tl: 2, card: "assets/cards/units/pa01/pa01-u03.png", icon: "assets/icons/guntank.png", portrait: "right",
+      hp: 13, vp: 7, tl: 2, card: "assets/cards/units/pa01/pa01-u03.webp", icon: "assets/icons/guntank.png", portrait: "right",
       weapons: [
         { id: "pa-120mm", name: "120mm Low-Recoil Cannons", timeline: 2, range: 4, strength: 2, textEn: "This attack ignores Line of Sight. Critical: [Disarm] the target.", ignoreLos: true, critical: "disarm" },
         { id: "pa-bop-missile", name: "Quadruple Bop Missile", timeline: 3, range: "SP", strength: 5, textEn: "AoE (7 hexes). Critical: [Damage +1].", aoe: "bopMissile", critical: "damage1" }
@@ -883,15 +883,15 @@
     }
   ]);
   tactics.push(...[
-    { id: "protective-shot", team: "pa01", name: "Protective Shot", timing: "RESPONSE", trigger: "After Enemy Movement", unitOnly: "pa-gundam", card: "assets/cards/tactics/pa01/pa01-t01.png", text: "หลังศัตรูจบการเคลื่อนที่ภายใน Range 3 ของ Gundam: Gundam โจมตีด้วย Beam Rifle ใส่ศัตรูนั้นทันทีที่ Timeline 1", textEn: "After an enemy ends its movement within [Range 3] of this unit: Gundam immediately makes a Beam Rifle attack at [Timeline 1] against it." },
-    { id: "all-in", team: "pa01", name: "All In", timing: "COMMAND", unitOnly: "pa-guncannon", card: "assets/cards/tactics/pa01/pa01-t02.png", text: "Guncannon โจมตีด้วย 240mm Low-Recoil Cannon เพิ่มอีก 1 ครั้งที่ Timeline 0", textEn: "Guncannon makes an additional 240mm Low-Recoil Cannon attack at [Timeline 0]." },
-    { id: "bulwark-siege", team: "pa01", name: "Bulwark Siege", timing: "COMMAND", unitOnly: "pa-guntank", card: "assets/cards/tactics/pa01/pa01-t03.png", text: "Guntank เคลื่อนที่ 2 แล้วทำให้ Unit ศัตรูทุกตัวภายใน Range 2 ติด Fracture", textEn: "Guntank Moves 2. Then, it applies [Fracture] to each enemy unit within [Range 2]." },
-    { id: "formative-strength", team: "pa01", name: "Formative Strength", timing: "RESPONSE", trigger: "Before Attack Roll", card: "assets/cards/tactics/pa01/pa01-t04.png", text: "ผู้โจมตีได้ Accuracy +2 และ Strength +2 ในการโจมตีนี้ ถ้าอยู่ภายใน Range 3 ของพันธมิตรตัวอื่น", textEn: "[Before Attack Roll] The attacker gains [Accuracy +2] and [Strength +2] this attack if it is within [Range 3] of another allied unit." },
-    { id: "saylas-encouragement", team: "pa01", name: "Sayla’s Encouragement", timing: "RESPONSE", trigger: "After Damage", card: "assets/cards/tactics/pa01/pa01-t05.png", text: "หลัง Unit ฝ่ายเราได้รับ Damage: Unit นั้นได้ Energy 2", textEn: "After an allied unit is dealt [Damage]: It gains [Energy 2]." },
-    { id: "breaker-sweep", team: "pa01", name: "Breaker Sweep", timing: "COMMAND", card: "assets/cards/tactics/pa01/pa01-t06.png", text: "ยูนิตที่กำลัง Activate ทำลาย Upgrade ได้สูงสุด 2 ชิ้นบน Unit ศัตรูภายใน Range 2", textEn: "Your active unit destroys up to 2 Upgrades on an enemy unit within [Range 2]." },
-    { id: "systematic-elimination", team: "pa01", name: "Systematic Elimination", timing: "COMMAND", trigger: "Before Attack Roll", card: "assets/cards/tactics/pa01/pa01-t07.png", text: "ก่อน Attack Roll: ถ้าฝ่ายคุณทำลาย Garrison ไปแล้ว 3 อันขึ้นไป ผู้โจมตีได้ Strength +4 ในการโจมตีนี้", textEn: "[Before Attack Roll] If you've defeated 3 or more Garrisons, the attacker gains [Strength +4] this attack." },
-    { id: "counter-attack", team: "pa01", name: "Counter Attack", timing: "RESPONSE", trigger: "After Combat Damage", card: "assets/cards/tactics/pa01/pa01-t08.png", text: "หลัง Combat Damage: ถ้าฝ่ายป้องกันของเรารอด ให้โจมตีกลับ Unit ศัตรูผู้โจมตีที่ Timeline -1", textEn: "[After Combat Damage] If the allied defender survives, it makes an attack against the attacking enemy unit at [Timeline -1]." },
-    { id: "interference", team: "pa01", name: "Interference", timing: "RESPONSE", trigger: "Before Attack Roll", card: "assets/cards/tactics/pa01/pa01-t09.png", text: "ผู้โจมตีได้ Accuracy -2 ในการโจมตีนี้", textEn: "[Before Attack Roll] The attacker gets [Accuracy -2] this attack." }
+    { id: "protective-shot", team: "pa01", name: "Protective Shot", timing: "RESPONSE", trigger: "After Enemy Movement", unitOnly: "pa-gundam", card: "assets/cards/tactics/pa01/pa01-t01.webp", text: "หลังศัตรูจบการเคลื่อนที่ภายใน Range 3 ของ Gundam: Gundam โจมตีด้วย Beam Rifle ใส่ศัตรูนั้นทันทีที่ Timeline 1", textEn: "After an enemy ends its movement within [Range 3] of this unit: Gundam immediately makes a Beam Rifle attack at [Timeline 1] against it." },
+    { id: "all-in", team: "pa01", name: "All In", timing: "COMMAND", unitOnly: "pa-guncannon", card: "assets/cards/tactics/pa01/pa01-t02.webp", text: "Guncannon โจมตีด้วย 240mm Low-Recoil Cannon เพิ่มอีก 1 ครั้งที่ Timeline 0", textEn: "Guncannon makes an additional 240mm Low-Recoil Cannon attack at [Timeline 0]." },
+    { id: "bulwark-siege", team: "pa01", name: "Bulwark Siege", timing: "COMMAND", unitOnly: "pa-guntank", card: "assets/cards/tactics/pa01/pa01-t03.webp", text: "Guntank เคลื่อนที่ 2 แล้วทำให้ Unit ศัตรูทุกตัวภายใน Range 2 ติด Fracture", textEn: "Guntank Moves 2. Then, it applies [Fracture] to each enemy unit within [Range 2]." },
+    { id: "formative-strength", team: "pa01", name: "Formative Strength", timing: "RESPONSE", trigger: "Before Attack Roll", card: "assets/cards/tactics/pa01/pa01-t04.webp", text: "ผู้โจมตีได้ Accuracy +2 และ Strength +2 ในการโจมตีนี้ ถ้าอยู่ภายใน Range 3 ของพันธมิตรตัวอื่น", textEn: "[Before Attack Roll] The attacker gains [Accuracy +2] and [Strength +2] this attack if it is within [Range 3] of another allied unit." },
+    { id: "saylas-encouragement", team: "pa01", name: "Sayla’s Encouragement", timing: "RESPONSE", trigger: "After Damage", card: "assets/cards/tactics/pa01/pa01-t05.webp", text: "หลัง Unit ฝ่ายเราได้รับ Damage: Unit นั้นได้ Energy 2", textEn: "After an allied unit is dealt [Damage]: It gains [Energy 2]." },
+    { id: "breaker-sweep", team: "pa01", name: "Breaker Sweep", timing: "COMMAND", card: "assets/cards/tactics/pa01/pa01-t06.webp", text: "ยูนิตที่กำลัง Activate ทำลาย Upgrade ได้สูงสุด 2 ชิ้นบน Unit ศัตรูภายใน Range 2", textEn: "Your active unit destroys up to 2 Upgrades on an enemy unit within [Range 2]." },
+    { id: "systematic-elimination", team: "pa01", name: "Systematic Elimination", timing: "COMMAND", trigger: "Before Attack Roll", card: "assets/cards/tactics/pa01/pa01-t07.webp", text: "ก่อน Attack Roll: ถ้าฝ่ายคุณทำลาย Garrison ไปแล้ว 3 อันขึ้นไป ผู้โจมตีได้ Strength +4 ในการโจมตีนี้", textEn: "[Before Attack Roll] If you've defeated 3 or more Garrisons, the attacker gains [Strength +4] this attack." },
+    { id: "counter-attack", team: "pa01", name: "Counter Attack", timing: "RESPONSE", trigger: "After Combat Damage", card: "assets/cards/tactics/pa01/pa01-t08.webp", text: "หลัง Combat Damage: ถ้าฝ่ายป้องกันของเรารอด ให้โจมตีกลับ Unit ศัตรูผู้โจมตีที่ Timeline -1", textEn: "[After Combat Damage] If the allied defender survives, it makes an attack against the attacking enemy unit at [Timeline -1]." },
+    { id: "interference", team: "pa01", name: "Interference", timing: "RESPONSE", trigger: "Before Attack Roll", card: "assets/cards/tactics/pa01/pa01-t09.webp", text: "ผู้โจมตีได้ Accuracy -2 ในการโจมตีนี้", textEn: "[Before Attack Roll] The attacker gets [Accuracy -2] this attack." }
   ]);
   // DX01 Deluxe Set 01: units and tactics that name no scenario, excluding the Carriers (White Base, Musai).
   const basicModel = { id: "basic-model", name: "Basic Model", energy: 0, text: "เมื่อยูนิตนี้ถูกทำลาย: โทษ Timeline ลดลง 1", textEn: "When this unit is defeated: It takes 1 less [Timeline] penalty." };

@@ -371,6 +371,7 @@
   usageBadge.hidden = true;
   document.body.appendChild(usageBadge);
   setInterval(async () => {
+    if (document.hidden) return; // no network wake-ups while the phone is locked or the tab is in the background
     const g = playing() ? (await status())?.game : null;
     usageBadge.hidden = !g?.calls;
     document.body.classList.toggle("ga-usage-bar", !usageBadge.hidden); // reserves the strip so it never covers game buttons
