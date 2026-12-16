@@ -16,6 +16,8 @@ for kind in r.PROMPTS:
     ans = r.ask(kind, {"step": kind}, {"history": []})
     assert ans.get("note") == "ok", (kind, ans)
 r.recent_games()
+r.match_history.pref_set("guest1", "guestPick", {"provider": "anthropic", "model": "m"})  # shared by both pods
+assert r.match_history.pref_get("guest1", "guestPick")["model"] == "m" and r.match_history.pref_get("x", "guestPick") is None
 print("selftest ok:", ", ".join(k for k in r.PROMPTS if k != "review"))
 
 # /healthz answers the deploy on the Pi, but a request through the tunnel (cf-connecting-ip) gets the stealth 404.

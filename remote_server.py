@@ -109,7 +109,6 @@ def guest_allowed(provider, model):
     return (provider, model) == (d["provider"], d["model"]) or [provider, model] in saved_settings().get("guestAllow", [])
 
 
-GUEST_PICK = {}  # guest id -> {provider, model, effort?} picked in PLAY (in memory: a restart falls back to the default)
 
 
 def settings():
@@ -117,7 +116,7 @@ def settings():
     Guests: their PLAY pick if it is still on the owner's allow list, else the guest default."""
     keys = secrets_file()
     if access.current().get("role") == "guest":
-        d, pick = guest_default(), GUEST_PICK.get(access.current().get("id")) or {}
+        d, pick = guest_default(), match_history.pref_get(access.current().get("id"), "guestPick") or {}
         use = pick if guest_allowed(pick.get("provider"), pick.get("model")) else d
         chosen_effort = pick.get("effort") if pick.get("effort") is not None else d.get("effort")
         eff = resolve_effort_choice(use["provider"], use["model"], chosen_effort)
@@ -1000,7 +999,8 @@ class Handler(SimpleHTTPRequestHandler):
             if data.get("provider") == "openrouter" or not guest_allowed(data.get("provider"), data.get("model")):
                 return self.send_json({"error": "that model is not on the owner's guest list"}, 403)
             eff = resolve_effort_choice(data["provider"], data["model"], data.get("effort") or guest_default().get("effort"))
-            GUEST_PICK[access.current().get("id")] = {"provider": data["provider"], "model": data["model"], "effort": eff}
+            # In the shared SQLite, so the pick survives a restart and a blue-green switch to the other pod.
+            match_history.pref_set(access.current().get("id"), "guestPick", {"provider": data["provider"], "model": data["model"], "effort": eff})
             return self.send_json({"ok": True, **settings(), "efforts": efforts_for_model(data["provider"], data["model"])})
         if path == "/api/claude/guest":
             d, allow = data.get("default") or {}, data.get("allow") or []

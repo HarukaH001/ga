@@ -28,6 +28,8 @@ CREATE TABLE IF NOT EXISTS events (
 CREATE INDEX IF NOT EXISTS events_session ON events(session, at);
 CREATE TABLE IF NOT EXISTS kv (
   pid TEXT NOT NULL, key TEXT NOT NULL, value TEXT, rev INTEGER NOT NULL, PRIMARY KEY(pid, key));
+CREATE TABLE IF NOT EXISTS prefs (
+  pid TEXT NOT NULL, key TEXT NOT NULL, value TEXT NOT NULL, PRIMARY KEY(pid, key));
 """
 _lock = threading.Lock()
 
@@ -125,6 +127,21 @@ def kv_put(pid, items):
         rev = con.execute("SELECT COALESCE(MAX(rev),0) FROM kv WHERE pid=?", (pid,)).fetchone()[0] + 1
         con.executemany("INSERT OR REPLACE INTO kv VALUES(?,?,?,?)", [(pid, k, v, rev) for k, v in items.items()])
     return rev
+
+
+# Server-side per-player settings (not synced to the browser): one store for both blue-green pods.
+def pref_get(pid, key):
+    try:
+        with db() as con:
+            row = con.execute("SELECT value FROM prefs WHERE pid=? AND key=?", (str(pid), key)).fetchone()
+    except sqlite3.OperationalError:  # no table before init() (tests): nothing saved
+        return None
+    return json.loads(row["value"]) if row else None
+
+
+def pref_set(pid, key, value):
+    with _lock, db() as con:
+        con.execute("INSERT OR REPLACE INTO prefs VALUES(?,?,?)", (str(pid), key, json.dumps(value)))
 
 
 if __name__ == "__main__":
