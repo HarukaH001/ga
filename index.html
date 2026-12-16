@@ -7,7 +7,7 @@
   <meta name="robots" content="noindex, nofollow">
   <link rel="icon" href="favicon.ico" type="image/x-icon">
   <title>Gundam Assemble — Online</title>
-  <link rel="stylesheet" href="styles.css?v=beta15-7-32">
+  <link rel="stylesheet" href="styles.css?v=beta15-7-33">
 </head>
 <body class="title-active">
   <section id="title-screen" class="title-screen show" aria-label="Gundam Assemble Online title screen">
@@ -124,7 +124,14 @@
         </div>
       </section>
     </div>
+    <nav id="title-menu" class="title-menu" aria-label="Menu" data-no-localize>
+      <div class="title-menu-row title-menu-play"></div>
+      <div class="title-menu-row title-menu-tools"><button id="title-team-builder" class="action-btn" type="button">จัดทีม · TEAM BUILDER</button></div>
+      <div class="title-menu-row title-menu-settings"></div>
+      <div class="title-menu-row title-menu-account"></div>
+    </nav>
   </section>
+  <dialog id="team-builder-dialog" class="team-builder-dialog" data-no-localize aria-label="Team builder"><header><h2>จัดทีม · MY CUSTOM TEAMS</h2><button type="button" data-tb-close aria-label="Close">×</button></header></dialog>
 
   <main class="game-shell" tabindex="-1" inert aria-hidden="true">
     <header class="topbar">
@@ -193,7 +200,7 @@
   </div>
 
   <dialog id="custom-team-editor" class="custom-team-editor" data-no-localize aria-label="Custom Team Editor"></dialog>
-  <script src="access-ui.js?v=3"></script>
+  <script src="access-ui.js?v=4"></script>
   <script src="data.js?v=beta15-7-23"></script>
   <script src="engine.js?v=beta15-7-18"></script>
   <script src="ai.js?v=beta15-7-18"></script>
@@ -201,9 +208,9 @@
   <script src="i18n-dictionary.js?v=beta15-7-22"></script>
   <script src="i18n.js?v=beta15-7-5"></script>
   <script src="custom-teams.js?v=beta15-7-31"></script>
-  <script src="custom-team-ui.js?v=beta15-7-31"></script>
-  <script src="game.js?v=beta15-7-32"></script>
-  <script src="claude-ai.js?v=beta15-7-31"></script>
-  <script src="match-history.js?v=beta15-7-31"></script>
+  <script src="custom-team-ui.js?v=beta15-7-33"></script>
+  <script src="game.js?v=beta15-7-33"></script>
+  <script src="claude-ai.js?v=beta15-7-33"></script>
+  <script src="match-history.js?v=beta15-7-33"></script>
 </body>
 </html>
