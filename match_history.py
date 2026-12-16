@@ -105,7 +105,8 @@ def add_events(events, limit=500):
 
 
 # Only these browser keys follow the account: the 5 team slots, their drafts, 3/9 picks, the Challenger Cup pool.
-KV_KEY = re.compile(r"ga-custom-(slot|draft)-v1:[0-4]|ga-custom-pick-v1:(cc-)?[0-4]|ga-cc-pool-v1")
+# Must match SYNCED in sync.js: teams, picks and the player's settings.
+KV_KEY = re.compile(r"ga-custom-(slot|draft)-v1:[0-4]|ga-custom-pick-v1:(cc-(p[12]-)?)?[0-4]|ga-cc-pool-v1|ga-volume-v1|ga-play-v1|ga-ai-style-v1|ga-language|ga-pick-presets-v1")
 
 
 def kv_get(pid, since=0):
@@ -162,7 +163,8 @@ if __name__ == "__main__":
         assert kv_put("p1", {"ga-custom-slot-v1:0": None}) == 2 and kv_put("p2", {"ga-custom-pick-v1:cc-3": "x"}) == 1
         assert kv_get("p1") == {"rev": 2, "items": {"ga-custom-slot-v1:0": None, "ga-cc-pool-v1": "{}"}}
         assert kv_get("p1", 1) == {"rev": 2, "items": {"ga-custom-slot-v1:0": None}} and kv_get("p3")["rev"] == 0
-        for bad in ({"ga-language": "th"}, {"ga-custom-slot-v1:5": "x"}, {"ga-custom-slot-v1:0": 3}, {}):
+        assert kv_put("p2", {"ga-language": "en", "ga-volume-v1": "{}", "ga-pick-presets-v1": "{}", "ga-custom-pick-v1:cc-p1-2": "x"}) == 2
+        for bad in ({"ga-secret": "th"}, {"ga-custom-slot-v1:5": "x"}, {"ga-custom-slot-v1:0": 3}, {}):
             try:
                 kv_put("p1", bad); assert False, bad
             except ValueError:
