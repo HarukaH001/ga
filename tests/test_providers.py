@@ -156,3 +156,13 @@ assert rs.or_efforts(OR[2]) == ["minimal", "low", "medium", "high", "xhigh"]
 assert rs.resolve_effort_choice("gemini", "gemini-3.8-flash-image", "low") is None  # non-thinking: no effort sent
 assert api("POST", "/api/claude/settings", {"provider": "openrouter", "model": "openrouter/auto"})[0] == 400
 print("openrouter catalog ok")
+# A model that rejects the effort (HTTP 400) is asked again without one, at its own default.
+seen = []
+def picky(url, body, headers, timeout):
+    seen.append(body.get("generationConfig"))
+    if body.get("generationConfig"):
+        raise urllib.error.HTTPError(url, 400, "bad", {}, io.BytesIO(b"thinking level not supported"))
+    return {"candidates": [{"content": {"parts": [{"text": "ok"}]}}], "usageMetadata": {}}
+rs.post_json = picky
+assert rs.run_claude("hi", "k", use={"provider": "gemini", "model": "gemini-3.8-flash-image", "effort": "low"}) == ("ok", "") and seen == [{"thinkingConfig": {"thinkingLevel": "low"}}, {}], seen
+print("effort retry ok")
