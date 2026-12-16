@@ -39,6 +39,11 @@ assert len(code) == 8 and req("GET", "/i/" + code)[0] == 200
 guest = join(code, "Friend")
 assert req("POST", "/i/" + code, "name=Again", ctype="application/x-www-form-urlencoded")[0] == 404  # one use
 
+# Log out: this device's session is gone and the cookie is cleared; other devices are untouched.
+tmp_dev = join(json.loads(req("POST", "/api/access/invite", "{}", cookie=owner)[3])["url"].rsplit("/", 1)[1], "Temp")
+st, hdrs = req("POST", "/api/logout", "{}", cookie=tmp_dev)[0], req("POST", "/api/logout", "{}", cookie=tmp_dev)
+assert st == 200 and hdrs[0] == 404 and req("GET", "/api/me", cookie=tmp_dev)[0] != 200
+assert req("GET", "/api/me", cookie=owner)[0] == 200
 me = json.loads(req("GET", "/api/me", cookie=guest)[3])
 assert me["role"] == "guest" and me["locked"] == {"provider": "claude-code", "model": "haiku", "effort": "medium"}
 st = json.loads(req("GET", "/api/claude/status", cookie=guest)[3])

@@ -85,7 +85,7 @@
     box.hidden = !st?.owner;
     if (!st?.owner) return;
     const P = AI().PROVIDERS;
-    box.querySelector(".agent-keys").innerHTML = Object.entries(P).map(([p, x]) => `<div class="agent-key-row"><span>${esc(x.label)} · ${st.keys?.[p] ? `✓ key · ${(st.models?.[p] || []).length} models` : "no key"}</span><button type="button" class="action-btn" data-key="${esc(p)}">${st.keys?.[p] ? "Replace key" : "Set key"}</button></div>`).join("");
+    box.querySelector(".agent-keys").innerHTML = Object.entries(P).map(([p, x]) => `<div class="agent-key-row"><span>${esc(x.label)} · ${st.keys?.[p] ? `✓ key · ${(st.models?.[p] || []).length} models` : "no key"}</span><button type="button" class="action-btn" data-key="${esc(p)}">${st.keys?.[p] ? "Replace" : "Set key"}</button>${st.keys?.[p] ? `<button type="button" class="action-btn" data-unkey="${esc(p)}">Remove</button>` : ""}</div>`).join("");
     const all = Object.entries(st.models || {}).flatMap(([p, ms]) => ms.filter(m => !WEAK.test(m)).map(m => [p, m]));
     const d = st.guestDefault || {}, allowed = new Set((st.guestAllow || []).map(a => a.join("|")));
     const opts = [[d.provider, d.model], ...all.filter(([p, m]) => p !== d.provider || m !== d.model)], gp = guestProv || d.provider;
@@ -105,6 +105,10 @@
     if (e.target.closest("[data-close]")) return settings.close();
     const key = e.target.closest("[data-key]")?.dataset.key;
     if (key) AI().tokenDialog(async () => { await refresh(); renderAgent(); }, key, !!st.keys?.[key]);
+    const unkey = e.target.closest("[data-unkey]")?.dataset.unkey;
+    if (unkey) globalThis.GA_CUSTOM_UI.confirm(`ลบ key ของ ${AI().PROVIDERS[unkey].label} ออกจากเซิร์ฟเวอร์?`, async () => {
+      await AI().post("/api/claude/token", { provider: unkey, remove: true }); await refresh(); renderAgent();
+    });
   });
   let guestProv = "";
   settings.addEventListener("change", e => {

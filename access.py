@@ -207,6 +207,15 @@ def revoke(uid):
     return len(keys)
 
 
+def logout(token):
+    """Forget this one device's session (other devices and the Google link stay)."""
+    with _lock:
+        d = _load()
+        gone = d["users"].pop(_h(token), None)
+        _save(d)
+    return bool(gone)
+
+
 def set_current(user):
     _who.user = user
 
