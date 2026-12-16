@@ -144,15 +144,17 @@
     return null;
   }
 
-  async function challengerCup() {
+  // rematch: Claude keeps its 4/12 pool (one pool for every round); you pick scenario, pool slot and 3/9 again.
+  async function challengerCup(rematch = false) {
     let saved = {};
     try { saved = JSON.parse(localStorage.getItem(CC_KEY) || "{}"); } catch { /* start empty */ }
     const maps = [["sleeping-leviathan", "Sleeping Leviathan"], ["azure-fang", "Azure Fang"]];
     // The human's pool is a 4/12 team saved in MY CUSTOM TEAMS (same builder as every other mode).
     const pools = (globalThis.GA_CUSTOM_UI?.slots() || []).map((t, i) => [t, i]).filter(([t]) => t && !C().validate(t) && C().isPool(t));
     if (!pools.length) { ccNotice("<h2>No 4/12 team yet</h2><p>Open 1 PLAYER → MY CUSTOM TEAMS, add 4 units and 12 real Tactics cards, save it, then come back.</p><p>สร้างทีม 4 ยูนิต / 12 การ์ด ใน MY CUSTOM TEAMS ก่อน แล้วกลับมาที่ CHALLENGER CUP</p><form method='dialog'><button class='primary-btn'>OK</button></form>"); return; }
+    const keptPool = rematch && saved.claudePool && !poolIssue(saved.claudePool) ? saved.claudePool : null;
     const mine = await new Promise(resolve => {
-      ccNotice(`<form method="dialog"><h2>Challenger Cup</h2><p>Both 4/12 pools are open information. Each player then secretly picks 3/9; the rest is the sideboard.</p>
+      ccNotice(`<form method="dialog"><h2>Challenger Cup${keptPool ? " · REMATCH" : ""}</h2><p>Both 4/12 pools are open information. Each player then secretly picks 3/9; the rest is the sideboard.</p>${keptPool ? `<p>AI keeps its pool: ${ccEsc(poolText(keptPool))}</p>` : ""}
         <label>Scenario <select name="map">${maps.map(([v, l]) => `<option value="${v}" ${saved.map === v ? "selected" : ""}>${l}</option>`).join("")}</select></label>
         <div class="cc-pools">${pools.map(([t, i], n) => `<label><input type="radio" name="slot" value="${i}" ${saved.slot === i || (saved.slot === undefined && !n) ? "checked" : ""}> SLOT 0${i + 1} · ${ccEsc(t.name)} <small>${ccEsc(t.units.map(nameOf).join(", "))}</small></label>`).join("")}</div>
         <label class="cc-enforce"><input type="checkbox" name="enforce" ${saved.enforce === false ? "" : "checked"}> Enforce chess clock 0:00 (no new activations, OPRG 6.9)</label>
@@ -171,12 +173,16 @@
     if (!mine) return;
     const map = mine.extra.map, mapName = maps.find(m => m[0] === map)[1], pool = { name: mine.team.name, units: mine.team.units, deck: mine.team.deck };
     const enforce = mine.extra.enforce === "on";
-    localStorage.setItem(CC_KEY, JSON.stringify({ map, enforce, slot: Number(mine.extra.slot) }));
+    let claudePool = keptPool;
+    if (keptPool) await post("/api/claude/newgame", {}); // the pool call is skipped, so reset Claude's per-game notes here
+    if (!claudePool) {
     ccNotice("<h2>AI is building its 4/12 pool…</h2>");
     document.body.classList.add("claude-thinking");
-    const claudePool = await askValid("pool", { step: "pool", scenario: mapName, rules: "Challenger Cup pool: exactly 4 units (no duplicates unless Mass Produced) and exactly 12 different Tactics cards, each usable by a unit in the pool. Before each game you secretly pick 3 units + 9 cards from it. Real printed cards only.", catalog: catalog() }, "pool", poolIssue);
+    claudePool = await askValid("pool", { step: "pool", scenario: mapName, rules: "Challenger Cup pool: exactly 4 units (no duplicates unless Mass Produced) and exactly 12 different Tactics cards, each usable by a unit in the pool. Before each game you secretly pick 3 units + 9 cards from it. Real printed cards only.", catalog: catalog() }, "pool", poolIssue);
     document.body.classList.remove("claude-thinking");
     if (!claudePool) { ccNotice(`<h2>AI could not build a legal pool.</h2><p>${ccEsc(failReason)}</p><p>Try again, or pick a stronger model.</p><form method='dialog'><button class='primary-btn'>OK</button></form>`); return; }
+    }
+    localStorage.setItem(CC_KEY, JSON.stringify({ map, enforce, slot: Number(mine.extra.slot), claudePool }));
     // Both pick secretly at the same time: Claude sees the scenario and both pools only.
     const claudePickP = askValid("pick", { step: "pick", scenario: mapName, yourPool: { units: claudePool.units, deck: claudePool.deck }, opponentPool: { units: pool.units.map(nameOf), deck: pool.deck.map(nameOf) } }, "squad", s => pickIssue(claudePool, s));
     ccDialog.close();
@@ -215,7 +221,7 @@
     if (lastAskError) console.warn("AI:", lastAskError);
     return res && !res.error ? res : null;
   }
-  globalThis.GA_CLAUDE = { ask };
+  globalThis.GA_CLAUDE = { ask, challengerCup };
 
   // After a VS CLAUDE game, send the whole game log (both sides) so the server can
   // update Claude's playbook, the knowledge it carries from game to game.
@@ -297,14 +303,12 @@
   async function initTitleButtons() {
     const s = await status();
     if (!s) return;
-    const screen = $("#title-screen");
-    const box = document.createElement("div");
-    box.className = "claude-title-buttons";
-    box.innerHTML = `<button type="button" class="primary-btn" id="title-vs-claude">VS AI</button><button type="button" class="primary-btn" id="title-cc">CHALLENGER CUP</button><button type="button" class="action-btn" id="title-claude-token">AI key</button>
+    // Fixed slots in the title menu (index.html), laid out beside or under the art so nothing overlaps.
+    $(".title-menu-play").innerHTML = `<button type="button" class="primary-btn" id="title-vs-claude">VS AI</button><button type="button" class="primary-btn" id="title-cc">CHALLENGER CUP</button>`;
+    $(".title-menu-settings").innerHTML = `<button type="button" class="action-btn" id="title-claude-token">AI key</button>
       <select id="title-claude-provider" aria-label="AI provider">${Object.entries(PROVIDERS).map(([v, p]) => `<option value="${v}">${p.label}</option>`).join("")}</select>
       <select id="title-claude-model" aria-label="AI model"></select>
       <select id="title-claude-effort" aria-label="AI effort"><option value="low">Low</option><option value="medium">Medium</option><option value="high">High</option></select>`;
-    screen?.appendChild(box);
     const start = () => { squadError = ""; B().setCcClock(false); B().setClaudeMatch(true); $("#title-one-player")?.click(); };
     $("#title-cc").addEventListener("click", async () => {
       const now = await status();
@@ -345,16 +349,17 @@
   setInterval(async () => {
     const g = playing() ? (await status())?.game : null;
     usageBadge.hidden = !g?.calls;
+    document.body.classList.toggle("ga-usage-bar", !usageBadge.hidden); // reserves the strip so it never covers game buttons
     if (g?.calls) usageBadge.textContent = `${g.model || "AI"}: ${g.calls} calls · ${(g.total / 1e6).toFixed(2)}M tokens (in ${((g.input + g.cacheWrite) / 1e6).toFixed(2)}M, cached ${(g.cacheRead / 1e6).toFixed(2)}M, out ${(g.output / 1e3).toFixed(1)}k)`;
   }, 5000);
   const style = document.createElement("style");
   style.textContent = `
-    .claude-title-buttons{position:absolute;left:50%;bottom:4%;transform:translateX(-50%);display:flex;flex-wrap:wrap;justify-content:center;width:min(92%,440px);gap:8px;z-index:5}
-    .claude-title-buttons select{background:#0d1a26;color:#e6f2ff;border:1px solid #3aa0d8;border-radius:4px;padding:0 6px}
-    body:not(.title-active) .claude-title-buttons,#title-screen:has(.show) .claude-title-buttons{display:none}
     .remote-seat-status{position:fixed;top:12px;left:50%;transform:translateX(-50%);z-index:9999;padding:6px 14px;border-radius:14px;background:#d9b76a;color:#111;font:600 13px system-ui;display:none}
     body.claude-thinking .remote-seat-status{display:block}
-    .remote-seat-usage{position:fixed;right:10px;bottom:8px;z-index:9999;padding:3px 10px;border-radius:10px;background:rgba(0,0,0,.65);color:#d9b76a;font:12px system-ui}
+    .remote-seat-usage{position:fixed;left:0;right:0;bottom:0;z-index:26;box-sizing:border-box;height:calc(24px + env(safe-area-inset-bottom));padding:4px 10px env(safe-area-inset-bottom);background:#06111d;border-top:1px solid #3e9ed2;color:#d9b76a;font:12px/16px system-ui;text-align:center;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+    @media (max-width:520px){.remote-seat-usage{font-size:10px}}
+    body.ga-usage-bar{padding-bottom:calc(24px + env(safe-area-inset-bottom))}
+    body.ga-usage-bar .peek-toggle{bottom:calc(34px + env(safe-area-inset-bottom))}
     .claude-token-dialog{max-width:440px;background:#0d1a26;color:#e6f2ff;border:1px solid #3aa0d8;border-radius:8px}
     .claude-token-dialog input{width:100%;box-sizing:border-box;padding:8px;margin:6px 0}
     .cc-dialog{width:min(640px,94vw);max-height:90dvh;background:#0d1a26;color:#e6f2ff;border:1px solid #3aa0d8;border-radius:8px;padding:14px}
