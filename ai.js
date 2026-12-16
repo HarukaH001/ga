@@ -135,7 +135,7 @@
   }
 
   function attackOutcomeStats(state, unit, target, weapon, engine) {
-    const accuracy = engine.attackAccuracy(state,unit,target);
+    const accuracy = engine.attackAccuracy(state,unit,target,weapon);
     const critFloor = Number.isFinite(unit.critFloorOverride)?unit.critFloorOverride:(unit.critBoost || (unit?.originalId||unit?.id) === "wing-zero-ew" || ((unit?.originalId||unit?.id) === "guncannon" && sumUpgrades(unit) >= 2)) ? 7 : 9;
     let hitFaces = 0;
     let criticalFaces = 0;
