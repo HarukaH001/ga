@@ -3251,3 +3251,7 @@ body.peek-board #dice-roll-overlay.show { visibility:hidden !important; pointer-
 .scenario-select-random { margin-top:12px; width:100%; }
 .planned-map { margin:6px 0; padding:8px 12px; border:1px solid #65d9ff; border-radius:8px; background:rgba(25,122,162,.25); font-size:1.05em; }
 .cc-maps { display:flex; flex-wrap:wrap; gap:8px; justify-content:center; padding:0; }
+
+.ct-presets{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:6px 0 10px}.ct-presets>small{opacity:.7;margin-right:2px}.ct-presets em{opacity:.6;font-size:.85em}
+.ct-preset{display:inline-flex}.ct-preset button{padding:4px 8px}.ct-preset button+button{padding:4px 6px;opacity:.7}.ct-preset.match button:first-child{border-color:#d9b76a;color:#d9b76a}
+.ct-preset-name{width:9em;min-width:0;padding:4px 6px}

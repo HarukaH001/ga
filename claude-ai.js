@@ -222,7 +222,7 @@
     // Both pick secretly at the same time: the AI sees both pools, and the scenario only if it was chosen before the picks.
     const claudePickP = askValid("pick", { step: "pick", scenario: mapName || noMap(), yourPool: { units: claudePool.units, deck: claudePool.deck }, opponentPool: { units: pool.units.map(nameOf), deck: pool.deck.map(nameOf) } }, "squad", s => pickIssue(claudePool, s));
     ccDialog.close();
-    const pick = await globalThis.GA_CUSTOM_UI.pick(pool, { key: `cc-${mine.extra.slot}`, intro: `<small>${mapName || "ด่าน: เลือกหลังล็อกทีม"} · AI: ${ccEsc(poolText(claudePool))}</small>` });
+    const pick = await globalThis.GA_CUSTOM_UI.pick(pool, { key: `cc-${mine.extra.slot}`, map: mapName, intro: `<small>${mapName || "ด่าน: เลือกหลังล็อกทีม"} · AI: ${ccEsc(poolText(claudePool))}</small>` });
     if (!pick) return;
     ccNotice("<h2>Waiting for the AI's secret pick…</h2>");
     document.body.classList.add("claude-thinking");
@@ -280,7 +280,7 @@
       ccNotice(`<h2>Player ${n + 1}</h2><p>ส่งเครื่องให้ผู้เล่น ${n + 1} แล้วเลือก 3/9 แบบลับ</p><form method="dialog"><button class="primary-btn">พร้อม · Ready</button></form>`);
       await new Promise(r => ccDialog.addEventListener("close", r, { once: true }));
       const t = setup.teams[n], other = setup.teams[1 - n];
-      const s = await globalThis.GA_CUSTOM_UI.pick(t, { key: `cc-p${n + 1}-${setup.f["p" + (n + 1)]}`, intro: `<small>Player ${n + 1} · ${mapName || "ด่าน: เลือกหลังล็อกทีม"} · opponent pool: ${ccEsc(poolText(other))}</small>` });
+      const s = await globalThis.GA_CUSTOM_UI.pick(t, { key: `cc-p${n + 1}-${setup.f["p" + (n + 1)]}`, map: mapName, intro: `<small>Player ${n + 1} · ${mapName || "ด่าน: เลือกหลังล็อกทีม"} · opponent pool: ${ccEsc(poolText(other))}</small>` });
       if (!s) return;
       ids.push(globalThis.GA_CUSTOM_UI.registerPick(t, s));
     }

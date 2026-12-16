@@ -46,6 +46,8 @@
   const VOLUME_KEY = "ga-volume-v1";
   let volume = { music: 1, sfx: 1 };
   try { volume = { ...volume, ...JSON.parse(localStorage.getItem(VOLUME_KEY) || "{}") }; } catch (_) { /* defaults */ }
+  soundMuted = !!volume.muted; // mute and battle song are kept with the levels (and follow the account via sync.js)
+  const saveSound = () => { volume.muted = soundMuted; volume.song = BGM.getSelection(); try { localStorage.setItem(VOLUME_KEY, JSON.stringify(volume)); } catch (_) { /* private mode */ } };
   // Music plays only while the page is visible and focused: paused on hide/blur, the same tracks resume on return.
   const musicTracks = new Set(), pausedAway = new Set();
   const focused = () => !document.hidden && document.hasFocus();
@@ -1404,8 +1406,9 @@
       if(!muted)start();
     }
     function getSelection(){ return selection; }
+    const choose = next => { if(sources[next]&&next!=="off")selection=next; }; // restore a saved song without playing it
     const applyVolume = () => tracks.forEach(track => { track.volume = 0.05 * volume.music; });
-    return { start, stop, select, setMuted, getSelection, applyVolume };
+    return { start, stop, select, setMuted, getSelection, applyVolume, choose };
   })();
 
   const TitleBGM = (() => {
@@ -6001,6 +6004,7 @@
           BGM.select(choice);
         }
       }
+      saveSound();
       renderSoundButton();
       closeModal();
     }));
@@ -6050,9 +6054,11 @@
     soundMuted=!soundMuted;
     SFX.setMuted(soundMuted);TitleBGM.setMuted(soundMuted);
     if(soundMuted)BGM.setMuted(true);else TitleBGM.start();
+    saveSound();
     renderSoundButton();
   });
   $("#los-btn")?.addEventListener("click",toggleLosInspection);
+  BGM.choose(volume.song);
   renderSoundButton();
   $("#log-toggle").addEventListener("click",()=>{
     const feed=$("#combat-feed");

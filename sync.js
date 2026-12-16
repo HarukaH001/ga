@@ -4,7 +4,8 @@
    (or, with no free slot, is kept on this device under ga-sync-backup:<key>). Later, newest write wins per key. */
 (function(root){
 'use strict';
-const SYNCED=/^(ga-custom-(slot|draft)-v1:[0-4]|ga-custom-pick-v1:(cc-)?[0-4]|ga-cc-pool-v1)$/, META='ga-sync-v1', LEGACY='ga-custom-teams-v1', SLOT='ga-custom-slot-v1:';
+// Settings too (sound, language, PLAY choices, AI team style, 3/9 presets): they follow the player to every device.
+const SYNCED=/^(ga-custom-(slot|draft)-v1:[0-4]|ga-custom-pick-v1:(cc-(p[12]-)?)?[0-4]|ga-cc-pool-v1|ga-volume-v1|ga-play-v1|ga-ai-style-v1|ga-language|ga-pick-presets-v1)$/, META='ga-sync-v1', LEGACY='ga-custom-teams-v1', SLOT='ga-custom-slot-v1:';
 const ls=(()=>{try{return root.localStorage;}catch(_){return null;}})();
 if(!ls||!root.fetch||!/^https?:$/.test(root.location?.protocol||''))return;
 const P=Storage.prototype,set=P.setItem,rem=P.removeItem,get=k=>P.getItem.call(ls,k);
