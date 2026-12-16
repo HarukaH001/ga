@@ -151,15 +151,16 @@
 
   // rematch: Claude keeps its 4/12 pool (one pool for every round); you pick scenario, pool slot and 3/9 again.
   // Scenario chosen after both secret picks are locked (map "" = "after" in PLAY): pick one or random.
-  function chooseMap(maps) {
-    ccNotice(`<form method="dialog"><h2>เลือกด่าน · Scenario</h2><p>ทีมล็อกแล้ว เลือกด่านหรือสุ่ม</p><menu class="cc-maps"><button value="random" class="primary-btn">🎲 สุ่มด่าน · RANDOM</button>${maps.map(([v, l]) => `<button value="${v}">${l}</button>`).join("")}</menu></form>`);
+  // POOL → MAP ("@pool"): the same, after both 4/12 pools are locked and before the 3/9 picks.
+  function chooseMap(maps, lead = "ทีมล็อกแล้ว เลือกด่านหรือสุ่ม") {
+    ccNotice(`<form method="dialog"><h2>เลือกด่าน · Scenario</h2><p>${lead}</p><menu class="cc-maps"><button value="random" class="primary-btn">🎲 สุ่มด่าน · RANDOM</button>${maps.map(([v, l]) => `<button value="${v}">${l}</button>`).join("")}</menu></form>`);
     return new Promise(resolve => {
       ccDialog.querySelector("form").onsubmit = e => {
         const v = e.submitter?.value || "random";
         if (v !== "random") return resolve(v);
         const [id, name] = maps[Math.floor(Math.random() * maps.length)];
         e.preventDefault(); // tell the players what the dice gave before starting
-        ccNotice(`<form method="dialog"><h2>🎲 สุ่มได้: ${name}</h2><menu><button class="primary-btn">START · ${name}</button></menu></form>`);
+        ccNotice(`<form method="dialog"><h2>🎲 สุ่มได้: ${name}</h2><menu><button class="primary-btn">OK · ${name}</button></menu></form>`);
         ccDialog.querySelector("form").onsubmit = () => resolve(id);
       };
     });
@@ -178,7 +179,7 @@
     const keptPool = rematch && saved.claudePool && !poolIssue(saved.claudePool) ? saved.claudePool : null;
     const mine = preset ? { extra: { map: preset.map, slot: String(preset.slot), enforce: preset.enforce ? "on" : "" }, team: pools.find(([, i]) => i === preset.slot)?.[0] } : await new Promise(resolve => {
       ccNotice(`<form method="dialog"><h2>Challenger Cup${keptPool ? " · REMATCH" : ""}</h2><p>Both 4/12 pools are open information. Each player then secretly picks 3/9; the rest is the sideboard.</p>${keptPool ? `<p>AI keeps its pool: ${ccEsc(poolText(keptPool))}</p>` : ""}
-        <label>Scenario <select name="map">${maps.map(([v, l]) => `<option value="${v}" ${saved.map === v ? "selected" : ""}>${l}</option>`).join("")}<option value="" ${saved.map === "" ? "selected" : ""}>Choose after the picks</option></select></label>
+        <label>Scenario <select name="map">${maps.map(([v, l]) => `<option value="${v}" ${saved.map === v ? "selected" : ""}>${l}</option>`).join("")}<option value="@pool" ${saved.map === "@pool" ? "selected" : ""}>POOL → MAP: choose after the pools</option><option value="" ${saved.map === "" ? "selected" : ""}>BLIND PICK: choose after the picks</option></select></label>
         <div class="cc-pools">${pools.map(([t, i], n) => `<label><input type="radio" name="slot" value="${i}" ${saved.slot === i || (saved.slot === undefined && !n) ? "checked" : ""}> SLOT 0${i + 1} · ${ccEsc(t.name)} <small>${ccEsc(t.units.map(nameOf).join(", "))}</small></label>`).join("")}</div>
         <label class="cc-enforce"><input type="checkbox" name="enforce" ${saved.enforce === false ? "" : "checked"}> Enforce chess clock 0:00 (no new activations, OPRG 6.9)</label>
         <p class="cc-msg" aria-live="polite"></p><menu><button value="cancel" formnovalidate>Cancel</button><button value="ok" class="primary-btn">Next</button></menu></form>`);
@@ -196,7 +197,10 @@
     if (!mine) return;
     if (preset && poolIssue(mine.team)) { ccNotice(`<h2>${ccEsc(poolIssue(mine.team))}</h2><form method='dialog'><button class='primary-btn'>OK</button></form>`); return; }
     let map = mine.extra.map || "";
-    const mapName = maps.find(m => m[0] === map)?.[1] || "", pool = { name: mine.team.name, units: mine.team.units, deck: mine.team.deck };
+    const afterPool = map === "@pool";
+    if (afterPool) map = "";
+    let mapName = maps.find(m => m[0] === map)?.[1] || "";
+    const pool = { name: mine.team.name, units: mine.team.units, deck: mine.team.deck };
     const enforce = mine.extra.enforce === "on";
     let claudePool = keptPool;
     if (keptPool) await post("/api/claude/newgame", {}); // the pool call is skipped, so reset Claude's per-game notes here
@@ -208,7 +212,13 @@
       document.body.classList.remove("claude-thinking");
       if (!claudePool) { ccNotice(`<h2>AI could not build a legal pool.</h2><p>${ccEsc(failReason)}</p><p>Try again, or pick a stronger model.</p><form method='dialog'><button class='primary-btn'>OK</button></form>`); return; }
     }
-    localStorage.setItem(CC_KEY, JSON.stringify({ map, enforce, slot: Number(mine.extra.slot), claudePool }));
+    localStorage.setItem(CC_KEY, JSON.stringify({ map: mine.extra.map || "", enforce, slot: Number(mine.extra.slot), claudePool }));
+    if (afterPool) {
+      ccNotice(`<h2>Pools</h2><p><b>You:</b> ${ccEsc(poolText(pool))}</p><p><b>AI:</b> ${ccEsc(poolText(claudePool))}</p><form method="dialog"><button class="primary-btn">NEXT · เปิดด่าน</button></form>`);
+      await new Promise(r => ccDialog.addEventListener("close", r, { once: true }));
+      map = await chooseMap(maps, "pool ล็อกแล้ว เลือกด่านหรือสุ่ม แล้วค่อยจัดทีม 3/9");
+      mapName = maps.find(m => m[0] === map)?.[1] || "";
+    }
     // Both pick secretly at the same time: the AI sees both pools, and the scenario only if it was chosen before the picks.
     const claudePickP = askValid("pick", { step: "pick", scenario: mapName || noMap(), yourPool: { units: claudePool.units, deck: claudePool.deck }, opponentPool: { units: pool.units.map(nameOf), deck: pool.deck.map(nameOf) } }, "squad", s => pickIssue(claudePool, s));
     ccDialog.close();
@@ -247,7 +257,7 @@
     if (presetIssue) { ccNotice(`<h2>${ccEsc(presetIssue)}</h2><form method='dialog'><button class='primary-btn'>OK</button></form>`); return; }
     const setup = preset ? { f: { map: preset.map, p1: String(preset.p1), p2: String(preset.p2), enforce: preset.enforce ? "on" : "" }, teams: [team(preset.p1), team(preset.p2)] } : await new Promise(resolve => {
       ccNotice(`<form method="dialog"><h2>Challenger Cup · VS PLAYER</h2><p>Both 4/12 pools are open information. Each player then secretly picks 3/9 on this device.</p>
-        <label>Scenario <select name="map">${maps.map(([v, l]) => `<option value="${v}">${l}</option>`).join("")}</select></label>
+        <label>Scenario <select name="map">${maps.map(([v, l]) => `<option value="${v}">${l}</option>`).join("")}<option value="@pool">POOL → MAP: choose after the pools</option><option value="">BLIND PICK: choose after the picks</option></select></label>
         <h3>Player 1 pool</h3><div class="cc-pools">${radios("p1", 0)}</div><h3>Player 2 pool</h3><div class="cc-pools">${radios("p2", 1)}</div>
         <label class="cc-enforce"><input type="checkbox" name="enforce" checked> Enforce chess clock 0:00 (no new activations, OPRG 6.9)</label>
         <p class="cc-msg" aria-live="polite"></p><menu><button value="cancel" formnovalidate>Cancel</button><button value="ok" class="primary-btn">Next</button></menu></form>`);
@@ -264,6 +274,7 @@
     });
     if (!setup) return;
     let map = setup.f.map || "";
+    if (map === "@pool") map = await chooseMap(maps, "pool ทั้งสองฝ่ายล็อกแล้ว เลือกด่านหรือสุ่ม แล้วค่อยจัดทีม 3/9");
     const mapName = maps.find(m => m[0] === map)?.[1] || "", ids = [];
     for (const n of [0, 1]) {
       ccNotice(`<h2>Player ${n + 1}</h2><p>ส่งเครื่องให้ผู้เล่น ${n + 1} แล้วเลือก 3/9 แบบลับ</p><form method="dialog"><button class="primary-btn">พร้อม · Ready</button></form>`);
