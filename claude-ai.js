@@ -146,15 +146,17 @@
   }
 
   // rematch: Claude keeps its 4/12 pool (one pool for every round); you pick scenario, pool slot and 3/9 again.
-  async function challengerCup(rematch = false) {
+  // preset (from PLAY): {map, slot, enforce, keepAi} skips the setup form.
+  async function challengerCup(rematch = false, preset = null) {
     let saved = {};
     try { saved = JSON.parse(localStorage.getItem(CC_KEY) || "{}"); } catch { /* start empty */ }
     const maps = [["sleeping-leviathan", "Sleeping Leviathan"], ["azure-fang", "Azure Fang"]];
     // The human's pool is a 4/12 team saved in MY CUSTOM TEAMS (same builder as every other mode).
     const pools = (globalThis.GA_CUSTOM_UI?.slots() || []).map((t, i) => [t, i]).filter(([t]) => t && !C().validate(t) && C().isPool(t));
     if (!pools.length) { ccNotice("<h2>No 4/12 team yet</h2><p>Open 1 PLAYER → MY CUSTOM TEAMS, add 4 units and 12 real Tactics cards, save it, then come back.</p><p>สร้างทีม 4 ยูนิต / 12 การ์ด ใน MY CUSTOM TEAMS ก่อน แล้วกลับมาที่ CHALLENGER CUP</p><form method='dialog'><button class='primary-btn'>OK</button></form>"); return; }
+    if (preset?.keepAi) rematch = true;
     const keptPool = rematch && saved.claudePool && !poolIssue(saved.claudePool) ? saved.claudePool : null;
-    const mine = await new Promise(resolve => {
+    const mine = preset ? { extra: { map: preset.map, slot: String(preset.slot), enforce: preset.enforce ? "on" : "" }, team: pools.find(([, i]) => i === preset.slot)?.[0] } : await new Promise(resolve => {
       ccNotice(`<form method="dialog"><h2>Challenger Cup${keptPool ? " · REMATCH" : ""}</h2><p>Both 4/12 pools are open information. Each player then secretly picks 3/9; the rest is the sideboard.</p>${keptPool ? `<p>AI keeps its pool: ${ccEsc(poolText(keptPool))}</p>` : ""}
         <label>Scenario <select name="map">${maps.map(([v, l]) => `<option value="${v}" ${saved.map === v ? "selected" : ""}>${l}</option>`).join("")}</select></label>
         <div class="cc-pools">${pools.map(([t, i], n) => `<label><input type="radio" name="slot" value="${i}" ${saved.slot === i || (saved.slot === undefined && !n) ? "checked" : ""}> SLOT 0${i + 1} · ${ccEsc(t.name)} <small>${ccEsc(t.units.map(nameOf).join(", "))}</small></label>`).join("")}</div>
@@ -172,6 +174,7 @@
       ccDialog.oncancel = () => resolve(null);
     });
     if (!mine) return;
+    if (preset && poolIssue(mine.team)) { ccNotice(`<h2>${ccEsc(poolIssue(mine.team))}</h2><form method='dialog'><button class='primary-btn'>OK</button></form>`); return; }
     const map = mine.extra.map, mapName = maps.find(m => m[0] === map)[1], pool = { name: mine.team.name, units: mine.team.units, deck: mine.team.deck };
     const enforce = mine.extra.enforce === "on";
     let claudePool = keptPool;
@@ -207,6 +210,53 @@
     $(`[data-scenario="${map}"]`)?.click();
   }
   let ccStarting = false;
+
+  // Challenger Cup VS PLAYER on one device: each player picks a saved 4/12 pool (both open), then secretly picks 3/9
+  // while the other looks away. shortcut: hot-seat only; an online version needs rooms on the server first.
+  // preset (from PLAY): {map, p1, p2, enforce} skips the setup form.
+  async function challengerCupHotseat(preset = null) {
+    const maps = [["sleeping-leviathan", "Sleeping Leviathan"], ["azure-fang", "Azure Fang"]];
+    const pools = (globalThis.GA_CUSTOM_UI?.slots() || []).map((t, i) => [t, i]).filter(([t]) => t && !C().validate(t) && C().isPool(t));
+    if (!pools.length) { ccNotice("<h2>No 4/12 team yet</h2><p>สร้างทีม 4 ยูนิต / 12 การ์ด ใน TEAM ก่อน (ทั้งสองคนเลือกจากช่องในเครื่องนี้)</p><form method='dialog'><button class='primary-btn'>OK</button></form>"); return; }
+    const radios = (name, n) => pools.map(([t, i], k) => `<label><input type="radio" name="${name}" value="${i}" ${k === Math.min(n, pools.length - 1) ? "checked" : ""}> SLOT 0${i + 1} · ${ccEsc(t.name)} <small>${ccEsc(t.units.map(nameOf).join(", "))}</small></label>`).join("");
+    const team = i => pools.find(([, j]) => j === i)?.[0];
+    const presetIssue = preset && (poolIssue(team(preset.p1)) || poolIssue(team(preset.p2)));
+    if (presetIssue) { ccNotice(`<h2>${ccEsc(presetIssue)}</h2><form method='dialog'><button class='primary-btn'>OK</button></form>`); return; }
+    const setup = preset ? { f: { map: preset.map, p1: String(preset.p1), p2: String(preset.p2), enforce: preset.enforce ? "on" : "" }, teams: [team(preset.p1), team(preset.p2)] } : await new Promise(resolve => {
+      ccNotice(`<form method="dialog"><h2>Challenger Cup · VS PLAYER</h2><p>Both 4/12 pools are open information. Each player then secretly picks 3/9 on this device.</p>
+        <label>Scenario <select name="map">${maps.map(([v, l]) => `<option value="${v}">${l}</option>`).join("")}</select></label>
+        <h3>Player 1 pool</h3><div class="cc-pools">${radios("p1", 0)}</div><h3>Player 2 pool</h3><div class="cc-pools">${radios("p2", 1)}</div>
+        <label class="cc-enforce"><input type="checkbox" name="enforce" checked> Enforce chess clock 0:00 (no new activations, OPRG 6.9)</label>
+        <p class="cc-msg" aria-live="polite"></p><menu><button value="cancel" formnovalidate>Cancel</button><button value="ok" class="primary-btn">Next</button></menu></form>`);
+      const form = ccDialog.querySelector("form");
+      form.onsubmit = e => {
+        if (e.submitter?.value !== "ok") { ccDialog.close(); resolve(null); return; }
+        e.preventDefault();
+        const f = Object.fromEntries(new FormData(form)), team = n => pools.find(([, i]) => i === Number(f[n]))?.[0];
+        const issue = poolIssue(team("p1")) || poolIssue(team("p2"));
+        if (issue) { ccDialog.querySelector(".cc-msg").textContent = `${issue} (Classic DEMO cards are not tournament legal.)`; return; }
+        resolve({ f, teams: [team("p1"), team("p2")] });
+      };
+      ccDialog.oncancel = () => resolve(null);
+    });
+    if (!setup) return;
+    const map = setup.f.map, mapName = maps.find(m => m[0] === map)[1], ids = [];
+    for (const n of [0, 1]) {
+      ccNotice(`<h2>Player ${n + 1}</h2><p>ส่งเครื่องให้ผู้เล่น ${n + 1} แล้วเลือก 3/9 แบบลับ</p><form method="dialog"><button class="primary-btn">พร้อม · Ready</button></form>`);
+      await new Promise(r => ccDialog.addEventListener("close", r, { once: true }));
+      const t = setup.teams[n], other = setup.teams[1 - n];
+      const s = await globalThis.GA_CUSTOM_UI.pick(t, { key: `cc-p${n + 1}-${setup.f["p" + (n + 1)]}`, intro: `<small>Player ${n + 1} · ${mapName} · opponent pool: ${ccEsc(poolText(other))}</small>` });
+      if (!s) return;
+      ids.push(globalThis.GA_CUSTOM_UI.registerPick(t, s));
+    }
+    ccNotice(`<h2>Reveal</h2><p>ทั้งสองฝ่ายเลือกแล้ว</p><form method="dialog"><button class="primary-btn">START · ${mapName}</button></form>`);
+    await new Promise(r => ccDialog.addEventListener("close", r, { once: true }));
+    B().setClaudeMatch(false); B().setCcClock(true, setup.f.enforce === "on");
+    $("#title-two-player")?.click();
+    B().chooseFaction(ids[0]);
+    B().chooseFaction(ids[1]);
+    $(`[data-scenario="${map}"]`)?.click();
+  }
 
   async function post(path, body) {
     try { return await (await fetch(path, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) })).json(); }
@@ -335,7 +385,7 @@
     });
   }
   const startVsAi = () => withKey(() => { squadError = ""; B().setCcClock(false); B().setClaudeMatch(true); $("#title-one-player")?.click(); });
-  Object.assign(globalThis.GA_CLAUDE, { PROVIDERS, status, post, tokenDialog, startVsAi, startCc: () => withKey(challengerCup), STYLE_KEY, STYLES });
+  Object.assign(globalThis.GA_CLAUDE, { PROVIDERS, status, post, tokenDialog, startVsAi, startCc: preset => withKey(() => challengerCup(false, preset)), startCcHotseat: challengerCupHotseat, STYLE_KEY, STYLES });
 
   const statusPill = document.createElement("div");
   statusPill.className = "remote-seat-status";

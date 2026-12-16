@@ -10,41 +10,65 @@
   const PREF = "ga-play-v1", WEAK = /lite|nano/i; // WEAK mirrors the server's TOO_WEAK
   const play = $("#play-dialog"), settings = $("#settings-dialog");
   if (!play || !settings) return;
-  let pref = { opponent: "bot", mode: "standard", bot: "normal", agent: "", effort: "medium" };
+  let pref = { opponent: "bot", mode: "standard", bot: "normal", agent: "", effort: "medium", map: "random", p1: null, p2: null, aiPool: "new", enforce: true };
   try { pref = { ...pref, ...JSON.parse(localStorage.getItem(PREF) || "{}") }; } catch { /* defaults */ }
   let st = null; // /api/claude/status; null on a static host (no AI there)
   const save = () => { try { localStorage.setItem(PREF, JSON.stringify(pref)); } catch { /* private mode */ } };
   const loadStyle = () => { try { return JSON.parse(localStorage.getItem(AI()?.STYLE_KEY) || "{}"); } catch { return {}; } };
   const refresh = async () => { st = AI() ? await AI().status() : null; };
+  const scenarios = () => [...document.querySelectorAll("#scenario-select [data-scenario]")].map(b => [b.dataset.scenario, esc(b.querySelector("strong")?.textContent || b.dataset.scenario), esc(b.querySelector("small")?.textContent || "")]);
+  const poolSlots = () => (globalThis.GA_CUSTOM_UI?.slots() || []).map((t, i) => [t, i]).filter(([t]) => t && !globalThis.GA_CUSTOM.validate(t) && globalThis.GA_CUSTOM.isPool(t));
+  // Standard modes: the scenario picked in PLAY is clicked for the player when the map step comes up after team selection.
+  let pendingMap = null;
+  const mapStep = $("#scenario-select");
+  if (mapStep) new MutationObserver(() => {
+    if (!pendingMap || !mapStep.classList.contains("show")) return;
+    const id = pendingMap; pendingMap = null;
+    setTimeout(() => mapStep.querySelector(`[data-scenario="${id}"]`)?.click(), 0);
+  }).observe(mapStep, { attributes: true, attributeFilter: ["class"] });
 
   const tiles = (name, items, cur) => `<div class="home-tiles" data-pick="${name}">${items.map(([v, label, sub, off]) =>
     `<button type="button" class="home-tile" data-v="${esc(v)}" aria-pressed="${v === cur}" ${off ? "disabled" : ""}><span>${label}</span>${sub ? `<small>${sub}</small>` : ""}</button>`).join("")}</div>`;
+  const row = (name, body) => `<div class="home-row"><span class="home-row-label">${name}</span>${body}</div>`;
   const label = (p, m) => `${AI()?.PROVIDERS[p]?.label || p} · ${m}`;
   // Models a player may pick: the owner gets every model of every provider with a key, a guest the owner's allow list.
   const choices = () => !st ? [] : st.owner ? Object.entries(st.models || {}).flatMap(([p, ms]) => ms.filter(m => !WEAK.test(m)).map(m => [p, m])) : st.guestAllow || [];
 
   function renderPlay() {
     if (!st && pref.opponent === "ai") pref.opponent = "bot";
-    if (pref.opponent !== "ai") pref.mode = "standard";
+    if (pref.opponent === "bot") pref.mode = "standard"; // the bot can't build a 4/12 pool
     const list = choices(), cur = `${st?.provider}|${st?.model}`;
     if (!list.some(([p, m]) => `${p}|${m}` === pref.agent)) pref.agent = list.some(([p, m]) => `${p}|${m}` === cur) ? cur : list[0] ? list[0].join("|") : "";
     const style = loadStyle();
     let html = `<header><h2>PLAY · เล่น</h2><button type="button" data-close aria-label="Close">×</button></header>
-      <h3>1. เล่นกับอะไร</h3>${tiles("opponent", [["bot", "VS BOT", "บอทในเครื่อง"], ["ai", "VS AI", st ? "Claude · GPT · Gemini" : "ต้องเล่นผ่านเซิร์ฟเวอร์", !st], ["player", "VS PLAYER", "2 คน เครื่องเดียว"]], pref.opponent)}
-      <h3>2. โหมด</h3>${tiles("mode", [["standard", "STANDARD", "ทีม 3/9"], ["cc", "CHALLENGER CUP", pref.opponent === "ai" ? "pool 4/12 · นาฬิกา 30:00" : "VS AI เท่านั้น", pref.opponent !== "ai"]], pref.mode)}`;
+      <h3>1. เล่นกับอะไร</h3>${tiles("opponent", [["bot", "VS BOT", "บอทในเครื่อง"], ["ai", "VS AI", st ? "Claude · GPT · Gemini" : "ต้องเล่นผ่านเซิร์ฟเวอร์", !st], ["player", "VS PLAYER", "2 คน เครื่องเดียว"], ["online", "ONLINE", "เร็ว ๆ นี้", true]], pref.opponent)}
+      <h3>2. โหมด</h3>${tiles("mode", [["standard", "STANDARD", "ทีม 3/9"], ["cc", "CHALLENGER CUP", pref.opponent === "bot" ? "VS AI / PLAYER" : "pool 4/12 · นาฬิกา 30:00", pref.opponent === "bot"]], pref.mode)}`;
     if (pref.opponent === "bot") html += `<h3>3. ความยาก</h3>${tiles("bot", [["normal", "NORMAL", "STANDARD"], ["hard", "HARD", "TACTICAL"]], pref.bot)}`;
     if (pref.opponent === "ai") {
       // Brand first, then only that brand's models.
       const prov = pref.agent.split("|")[0], provs = [...new Set(list.map(([p]) => p))];
-      html += `<h3>3. Agent · ความจริงจัง</h3>${list.length ? tiles("prov", provs.map(p => [p, esc(AI().PROVIDERS[p]?.label || p)]), prov)
-        + tiles("model", list.filter(([p]) => p === prov).map(([p, m]) => [`${p}|${m}`, esc(m)]), pref.agent)
+      html += `<h3>Agent</h3>${list.length ? row("ยี่ห้อ · Brand", tiles("prov", provs.map(p => [p, esc(AI().PROVIDERS[p]?.label || p)]), prov))
+        + row("โมเดล · Model", tiles("model", list.filter(([p]) => p === prov).map(([p, m]) => [`${p}|${m}`, esc(m)]), pref.agent))
         : `<p class="home-hint">ยังไม่มีโมเดลให้เลือก: เจ้าของต้องใส่ key ใน SETTING ก่อน</p>`}
-        ${st.owner ? tiles("effort", [["low", "LOW", "เร็ว ประหยัด"], ["medium", "MEDIUM", "สมดุล"], ["high", "HIGH", "คิดลึก"]], pref.effort) : `<p class="home-hint">ความจริงจัง: ${esc(st.effort)} (เจ้าของกำหนด)</p>`}
+        ${row("ความจริงจัง · Effort", st.owner ? tiles("effort", [["low", "LOW", "เร็ว ประหยัด"], ["medium", "MEDIUM", "สมดุล"], ["high", "HIGH", "คิดลึก"]], pref.effort) : `<p class="home-hint">${esc(st.effort)} (เจ้าของกำหนด)</p>`)}
         <h3>4. แนวทีมของ AI</h3>${tiles("style", [["aggro", "AGGRO", "บุกเร็ว"], ["mid", "MID", "ยืดหยุ่น"], ["balance", "BALANCE", "สมดุล"], ["defensive", "DEFENSIVE", "ตั้งรับ"], ["custom", "CUSTOM", "เขียนเอง"], ["", "ปล่อย AI เลือก", ""]], style.style || "")}
         ${style.style === "custom" ? `<textarea data-custom rows="3" maxlength="400" placeholder="เช่น เน้นยูนิตบิน ยึด objective ไกล">${esc(style.custom || "")}</textarea>` : ""}`;
     }
+    // Everything about the match is set here: pools (Challenger Cup), then the scenario or random; team picking comes after.
+    if (pref.mode === "cc") {
+      const pools = poolSlots(), item = ([t, i]) => [String(i), `SLOT 0${i + 1} · ${esc(t.name)}`, esc(t.units.map(id => globalThis.GA_CUSTOM.U.get(id)?.name || id).join(", "))];
+      if (!pools.some(([, i]) => String(i) === pref.p1)) pref.p1 = pools[0] ? String(pools[0][1]) : null;
+      if (!pools.some(([, i]) => String(i) === pref.p2)) pref.p2 = pools[1] ? String(pools[1][1]) : pref.p1;
+      html += `<h3>Pool 4/12</h3>${!pools.length ? `<p class="home-hint">ยังไม่มีทีม 4 ยูนิต / 12 การ์ด: กด TEAM แล้วสร้างก่อน</p>`
+        : `<p class="home-hint">${pref.opponent === "player" ? "ผู้เล่น 1" : "Pool ของคุณ"}</p>${tiles("p1", pools.map(item), pref.p1)}`
+        + (pref.opponent === "player" ? `<p class="home-hint">ผู้เล่น 2</p>${tiles("p2", pools.map(item), pref.p2)}`
+          : `<p class="home-hint">Pool ของ AI</p>${tiles("aiPool", [["new", "สร้างใหม่", "AI จัด pool เอง"], ["keep", "ใช้ pool เดิม", "pool ล่าสุดของ AI"]], pref.aiPool)}`)}
+        <label class="home-check"><input type="checkbox" data-enforce ${pref.enforce ? "checked" : ""}> บังคับนาฬิกา 0:00 (OPRG 6.9)</label>`;
+    }
+    html += `<h3>ด่าน · Scenario</h3>${tiles("map", [...scenarios(), ["random", "🎲 สุ่ม", "RANDOM"]], pref.map)}`;
     html += `<p class="home-msg" aria-live="polite"></p><div class="home-actions"><button type="button" class="action-btn" data-team>TEAM · จัดทีม</button><button type="button" class="primary-btn" data-go>เลือกทีม ›</button></div>`;
-    play.innerHTML = html;
+    let n = 0;
+    play.innerHTML = html.replace(/<h3>(?:\d+\. )?/g, () => `<h3>${++n}. `); // sections numbered top to bottom
   }
 
   play.addEventListener("click", e => {
@@ -59,14 +83,19 @@
     else { pref[group] = tile.dataset.v; save(); }
     renderPlay();
   });
+  play.addEventListener("change", e => { if (e.target.matches("[data-enforce]")) { pref.enforce = e.target.checked; save(); } });
   play.addEventListener("input", e => { if (e.target.matches("[data-custom]")) localStorage.setItem(AI().STYLE_KEY, JSON.stringify({ style: "custom", custom: e.target.value })); });
 
   async function go() {
-    const msg = play.querySelector(".home-msg");
+    const msg = play.querySelector(".home-msg"), maps = scenarios().map(([v]) => v);
+    const map = pref.map === "random" || !maps.includes(pref.map) ? maps[Math.floor(Math.random() * maps.length)] : pref.map;
+    if (pref.mode === "cc" && (pref.p1 === null || pref.p2 === null)) { msg.textContent = "สร้างทีม 4/12 ใน TEAM ก่อน"; return; }
+    const cc = { map, slot: Number(pref.p1), p1: Number(pref.p1), p2: Number(pref.p2), enforce: pref.enforce, keepAi: pref.aiPool === "keep" };
+    pendingMap = pref.mode === "cc" ? null : map;
     if (pref.opponent !== "ai") {
       play.close();
       B().setClaudeMatch(false); B().setCcClock(false);
-      if (pref.opponent === "player") return $("#title-two-player").click();
+      if (pref.opponent === "player") return pref.mode === "cc" ? AI().startCcHotseat(cc) : $("#title-two-player").click();
       $("#title-one-player").click();
       return $(`[data-ai-mode="${pref.bot === "hard" ? "hard" : "normal"}"]`)?.click();
     }
@@ -76,7 +105,7 @@
       if (!r || r.error) { msg.textContent = r?.error || "บันทึกโมเดลไม่สำเร็จ"; return; }
     }
     play.close();
-    pref.mode === "cc" ? AI().startCc() : AI().startVsAi();
+    pref.mode === "cc" ? AI().startCc(cc) : AI().startVsAi();
   }
 
   // ---------- SETTING ----------
@@ -116,7 +145,8 @@
     if (e.target.matches("[data-gdef],[data-geff],[data-gallow]")) saveGuest();
   });
 
-  $("#title-play")?.addEventListener("click", async () => { await refresh(); renderPlay(); play.showModal(); });
+  $("#title-play")?.addEventListener("click", async () => {
+    pendingMap = null; await refresh(); renderPlay(); play.showModal(); });
   const showVolume = () => settings.querySelectorAll("[data-volume]").forEach(r => { r.value = Math.round((B()?.volume()[r.dataset.volume] ?? 1) * 100); r.nextElementSibling.value = `${r.value}%`; });
   settings.addEventListener("input", e => { const r = e.target.closest("[data-volume]"); if (r) { B().setVolume(r.dataset.volume, r.value / 100); r.nextElementSibling.value = `${r.value}%`; } });
   $("#title-settings")?.addEventListener("click", async () => { showVolume(); await refresh(); renderAgent(); settings.showModal(); });
