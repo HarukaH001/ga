@@ -463,19 +463,37 @@ def ask(kind, payload, state):
         return ans
 
 
-def page(body):
-    return """<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="robots" content="noindex,nofollow"><title>Hangar</title>
-<style>body{background:#06111d;color:#e6f2ff;font:16px system-ui;display:grid;place-content:center;justify-items:center;gap:8px;min-height:90vh;margin:0}
-form{display:grid;gap:10px;width:min(320px,90vw)}input,button{font:inherit;padding:10px;border-radius:6px;border:1px solid #3aa0d8}
-input{background:#0d1a26;color:#e6f2ff}button{background:#3aa0d8;color:#06111d;font-weight:700}#gmsg{color:#ff8a8a}</style>""" + body
+def page(body, lead="Members only · เฉพาะเพื่อนที่ได้รับเชิญ"):
+    """Sign-in pages strangers can reach: a neutral "Hangar" card, no game name or art (friends-only, nothing for scanners to recognise)."""
+    return """<!doctype html><html lang="th"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="robots" content="noindex,nofollow"><meta name="theme-color" content="#050b14"><title>Hangar</title>
+<style>
+*{box-sizing:border-box}html,body{margin:0;min-height:100%}
+body{min-height:100dvh;display:grid;place-items:center;padding:24px 16px max(24px,env(safe-area-inset-bottom));color:#e6f2ff;font:16px/1.45 system-ui,-apple-system,"Segoe UI",sans-serif;
+background:radial-gradient(ellipse at 50% -10%,#16365a 0,transparent 60%),radial-gradient(ellipse at 50% 120%,#0d2a3f 0,transparent 55%),
+linear-gradient(transparent 31px,rgba(80,160,220,.07) 32px) 0 0/32px 32px,linear-gradient(90deg,transparent 31px,rgba(80,160,220,.07) 32px) 0 0/32px 32px,#050b14}
+.card{width:min(380px,100%);padding:32px 26px 26px;border:1px solid rgba(90,170,230,.35);border-radius:18px;text-align:center;
+background:linear-gradient(180deg,rgba(18,38,62,.92),rgba(8,18,32,.94));box-shadow:0 24px 60px rgba(0,0,0,.55),inset 0 1px 0 rgba(255,255,255,.06);backdrop-filter:blur(6px)}
+.mark{width:64px;height:72px;margin:0 auto 14px;clip-path:polygon(50% 0,100% 25%,100% 75%,50% 100%,0 75%,0 25%);
+background:linear-gradient(160deg,#5fd0ff,#1a5f9c 55%,#0b2a48);display:grid;place-items:center;box-shadow:0 0 30px #3aa0d8}
+.mark::after{content:"";width:26px;height:26px;border:3px solid #e6f6ff;border-radius:4px;transform:rotate(45deg)}
+h1{margin:0;font-size:1.7rem;letter-spacing:.32em;text-indent:.32em;font-weight:800}
+.lead{margin:6px 0 22px;color:#8fb3cf;font-size:.9rem}
+form{display:grid;gap:12px;text-align:left}label,.note{font-size:.9rem;color:#c7dbec}.note{text-align:center;margin:0 0 18px}
+input{width:100%;font:inherit;padding:13px 14px;border-radius:10px;border:1px solid #2f5f86;background:#071423;color:#e6f2ff;outline:none}
+input:focus{border-color:#5fd0ff;box-shadow:0 0 0 3px rgba(95,208,255,.2)}
+button{font:inherit;font-weight:700;padding:13px;border-radius:10px;border:0;cursor:pointer;color:#04121f;background:linear-gradient(180deg,#6fd8ff,#2f93cf);box-shadow:0 6px 18px rgba(47,147,207,.35)}
+button:active{transform:translateY(1px)}
+.or{display:flex;align-items:center;gap:10px;margin:20px 0 14px;color:#6f8fa8;font-size:.8rem}.or::before,.or::after{content:"";flex:1;height:1px;background:#21405c}
+.g{display:flex;justify-content:center;min-height:44px}#gmsg{color:#ff9a9a;font-size:.85rem;min-height:1.2em;margin:8px 0 0}
+</style><main class="card"><div class="mark" aria-hidden="true"></div><h1>HANGAR</h1><p class="lead">""" + html.escape(lead) + "</p>" + body + "</main></html>"
 
 
 def google_button(code):
     """Google Identity Services button; its credential goes to /auth/google (with the invite code, if any)."""
     return f"""<script src="https://accounts.google.com/gsi/client" async></script>
 <div id="g_id_onload" data-client_id="{html.escape(access.google_client_id())}" data-callback="gaGoogle" data-auto_prompt="false"></div>
-<div class="g_id_signin" data-type="standard" data-text="continue_with"></div><p id="gmsg"></p>
+<div class="g"><div class="g_id_signin" data-type="standard" data-theme="filled_black" data-shape="pill" data-size="large" data-text="continue_with" data-width="300"></div></div><p id="gmsg"></p>
 <script>function gaGoogle(r){{fetch('/auth/google',{{method:'POST',headers:{{'content-type':'application/json'}},body:JSON.stringify({{credential:r.credential,code:{json.dumps(code)}}})}})
 .then(x=>x.json()).then(j=>{{if(j.ok)location='/';else document.getElementById('gmsg').textContent=j.error}})}}</script>"""
 
@@ -517,7 +535,7 @@ class Handler(SimpleHTTPRequestHandler):
             self.invite_page(path[3:])
             return False
         if path == "/login" and self.command == "GET" and access.google_client_id():
-            self.bare(200, page('<p>เข้าเล่นด้วย Google ที่ผูกไว้ / Sign in with your linked Google account</p>' + google_button("")).encode(), "text/html")
+            self.bare(200, page('<p class="note">เข้าด้วย Google ที่ผูกไว้<br>Sign in with your linked Google account</p>' + google_button("")).encode(), "text/html")
             return False
         if path == "/auth/google" and self.command == "POST":
             self.google_auth(user)
@@ -588,10 +606,10 @@ class Handler(SimpleHTTPRequestHandler):
         if not info:
             return self.bare(404)
         # A device link still needs a button press: link previews (LINE etc.) must not use it up.
-        field = (f'<p>เพิ่มเครื่องนี้ให้ <b>{html.escape(info["name"])}</b> / Add this device</p>' if info["name"] else
+        field = (f'<p class="note">เพิ่มเครื่องนี้ให้ <b>{html.escape(info["name"])}</b><br>Add this device</p>' if info["name"] else
                  '<label for="n">ใส่ชื่อที่จะใช้เล่น / Your name</label><input id="n" name="name" maxlength="30" required autofocus autocomplete="nickname">')
-        google = "" if info["name"] or not access.google_client_id() else "<p>หรือ / or</p>" + google_button(code)
-        self.bare(200, page('<form method="post">' + field + '<button>เข้าเล่น / Play</button></form>' + google).encode(), "text/html")
+        google = "" if info["name"] or not access.google_client_id() else '<div class="or">หรือ · or</div>' + google_button(code)
+        self.bare(200, page('<form method="post">' + field + '<button>เข้าเล่น · Enter</button></form>' + google, "คุณได้รับเชิญ · You're invited").encode(), "text/html")
 
     def send_json(self, obj, code=200):
         body = json.dumps(obj, ensure_ascii=False).encode()
