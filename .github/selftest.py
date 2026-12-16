@@ -33,16 +33,19 @@ except urllib.error.HTTPError as e:
 srv.shutdown()
 print("healthz ok")
 
-# A page with another API version gets 426 (it then reloads); the current version passes the version check.
+# API versions: current passes, a deprecated one is still served (with X-GA-API-Deprecated so the page reloads
+# when no game is running), a retired one gets 426 (the page says "new version" and reloads).
 r.access.lookup = lambda cookie: {"id": "selftest", "name": "selftest", "role": "owner", "google": False, "token": "t"}
+r.API_DEPRECATED = {r.API_VERSION - 1}
 srv = ThreadingHTTPServer(("127.0.0.1", 0), r.Handler)
 threading.Thread(target=srv.serve_forever, daemon=True).start()
 url = f"http://127.0.0.1:{srv.server_port}/api/claude/status"
-for v, want in ((str(r.API_VERSION + 1), 426), (str(r.API_VERSION), 200)):
+for v, want, dep in ((r.API_VERSION, 200, None), (r.API_VERSION - 1, 200, str(r.API_VERSION)), (r.API_VERSION + 1, 426, None), (r.API_VERSION, 200, None)):
     try:
-        code = urllib.request.urlopen(urllib.request.Request(url, headers={"x-ga-api": v}), timeout=5).status
+        res = urllib.request.urlopen(urllib.request.Request(url, headers={"x-ga-api": str(v)}), timeout=5)
+        code, got = res.status, res.headers.get("x-ga-api-deprecated")
     except urllib.error.HTTPError as e:
-        code = e.code
-    assert code == want, (v, code)
+        code, got = e.code, e.headers.get("x-ga-api-deprecated")
+    assert (code, got) == (want, dep), (v, code, got)
 srv.shutdown()
 print("api version", r.API_VERSION, "ok")

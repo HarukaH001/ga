@@ -28,7 +28,7 @@ Usage: python3 remote_server.py [port]   (binds 0.0.0.0, meant for a LAN)
 Env: CLAUDE_MODEL (e.g. sonnet), CLAUDE_EFFORT (low/medium/high), CLAUDE_BIN.
 Secrets: ~/.config/ga-player.env (GA_TOKEN_FILE), mode 600, lines CLAUDE_CODE_OAUTH_TOKEN= / ANTHROPIC_API_KEY= / OPENAI_API_KEY= / GEMINI_API_KEY= / OPENROUTER_API_KEY=.
 """
-import base64, json, os, re, subprocess, sys, threading, time, traceback, urllib.parse, urllib.request, urllib.error
+import base64, json, os, re, signal, subprocess, sys, threading, time, traceback, urllib.parse, urllib.request, urllib.error
 import match_history
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlparse
@@ -149,13 +149,16 @@ except (OSError, ValueError):
     pass
 
 
-def api_version():
-    """The API version, from api-version.js (one number shared by the page and the server)."""
+def api_versions():
+    """(current, deprecated) API versions, from api-version.js: one place shared by the page and the server."""
     with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "api-version.js")) as f:
-        return int(re.search(r"GA_API_VERSION = (\d+)", f.read()).group(1))
+        src = f.read()
+    old = re.search(r"GA_API_DEPRECATED = \[([\d, ]*)\]", src)
+    return int(re.search(r"GA_API_VERSION = (\d+)", src).group(1)), {int(x) for x in re.findall(r"\d+", old.group(1) if old else "")}
 
 
-API_VERSION = api_version()
+API_VERSION, API_DEPRECATED = api_versions()
+api_seen = {}  # deprecated version -> last time a page used it: once it is old, remove that version (ROLLOUT.md)
 last_api = [0.0]  # time of the last signed-in /api/ request: the deploy waits until nobody has played for a while
 USAGE_LOG = os.path.expanduser("~/.config/ga-claude-usage.log")
 DECISION_LOG = os.path.expanduser("~/.config/ga-claude-decisions.log")
@@ -784,11 +787,15 @@ fetch('/auth/google',{{method:'POST',headers:{{'content-type':'application/json'
 
 class Handler(SimpleHTTPRequestHandler):
     server_version, sys_version = "httpd", ""
+    timeout = 60  # an idle keep-alive connection must not hold up a graceful stop
+    api_old = False
 
     def log_message(self, *args):
         pass
 
     def end_headers(self):
+        if self.api_old:  # still served, but the page should reload at its next quiet moment
+            self.send_header("X-GA-API-Deprecated", str(API_VERSION))
         self.send_header("x-robots-tag", "noindex, nofollow")
         self.send_header("referrer-policy", "strict-origin")
         if self.cookie_out:
@@ -810,17 +817,22 @@ class Handler(SimpleHTTPRequestHandler):
 
     def parse_request(self):
         self.cookie_out = ""
+        self.api_old = False
         if not super().parse_request():
             return False
         path = urlparse(self.path).path
         if path == "/healthz" and self.client_address[0] == "127.0.0.1" and not self.headers.get("cf-connecting-ip"):
-            self.bare(200, json.dumps({"idle": round(time.time() - last_api[0]), "remix": REMIX, "api": API_VERSION}).encode(), "application/json")
+            self.bare(200, json.dumps({"idle": round(time.time() - last_api[0]), "remix": REMIX, "api": API_VERSION,
+                                       "deprecatedLastUsed": {v: round(time.time() - t) for v, t in api_seen.items()}}).encode(), "application/json")
             return False
         user = access.lookup(self.headers.get("cookie"))
         access.set_current(user)
         if user and path.startswith("/api/"):
             v = self.headers.get("x-ga-api")
-            if v and v != str(API_VERSION):
+            self.api_old = v.isdigit() and int(v) in API_DEPRECATED if v else False
+            if self.api_old:
+                api_seen[int(v)] = time.time()
+            elif v and v != str(API_VERSION):  # a retired version: the page says "new version" and reloads
                 self.bare(426, json.dumps({"error": f"game updated: page API {v}, server API {API_VERSION}; reload", "api": API_VERSION}).encode(), "application/json")
                 return False
             last_api[0] = time.time()
@@ -1111,4 +1123,11 @@ if __name__ == "__main__":
     port = int(sys.argv[1]) if len(sys.argv) > 1 else 8090
     match_history.init()
     e2ee_public()
-    ThreadingHTTPServer(("0.0.0.0", port), Handler).serve_forever()
+    # Graceful stop (blue-green deploy): on SIGTERM stop accepting at once, then wait for requests in flight,
+    # AI calls included (90 s budget), before exiting. systemd allows 150 s (TimeoutStopSec in deploy.sh).
+    ThreadingHTTPServer.daemon_threads = False
+    srv = ThreadingHTTPServer(("0.0.0.0", port), Handler)
+    signal.signal(signal.SIGTERM, lambda *_: threading.Thread(target=srv.shutdown).start())
+    srv.serve_forever()
+    srv.socket.close()  # no new connections while the open ones finish
+    srv.server_close()  # joins the request threads
