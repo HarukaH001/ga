@@ -5543,7 +5543,7 @@
     if(claudePlan?.action){
       const id=claudePlan.action.tactic,card=id&&inHand(unit.team,id)?getTactic(id,unit.team):null;
       if(!card||commandTacticIssue(card,unit)){onComplete();return;}
-      showAiTacticCard(card,()=>{addLog(`Claude · ใช้ Tactic ${card.name}`);renderAll();useCommandTactic(card);aiWaitForSettled(unit,onComplete);});
+      showAiTacticCard(card,()=>{addLog(`AI · ใช้ Tactic ${card.name}`);renderAll();useCommandTactic(card);aiWaitForSettled(unit,onComplete);});
       return;
     }
     const card=A.chooseCommandTactic(state,unit,D,E,candidate=>!commandTacticIssue(candidate,unit));
@@ -5618,7 +5618,7 @@
     if(claudePlan?.action){
       const slot=Number(claudePlan.action.command),ability=slot===2?unit.command2:slot===1?unit.command:null;
       if(chainDepth||!ability||!canUseCommandAbility(unit,ability)){onComplete();return;}
-      addLog(`Claude · ใช้ Command ${ability.name}`);renderAll();
+      addLog(`AI · ใช้ Command ${ability.name}`);renderAll();
       useUnitAbility(unit,slot);aiWaitForSettled(unit,onComplete);return;
     }
     const choice=aiAbilityChoice(unit);
