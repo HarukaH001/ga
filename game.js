@@ -5732,6 +5732,49 @@
     return `A${i}: ${a.tactic?`[Tactic ${a.tactic.name}] `:""}${a.weapon.name} (TL${a.weapon.timeline}, S${a.weapon.strength}) -> ${name} at ${t.q},${t.r} (HP ${t.hp}, worth ${t.vp??(t.weapons||t.entityType==="rws"?0:2)} VP)${a.aoeTargets?.length>1?` (AoE hits ${a.aoeTargets.length})`:""} · expected damage ${(+a.expectedDamage||0).toFixed(1)} · kill chance ${Math.round((a.killChance||0)*100)}%`;
   }
   function claudeAttacks(unit) { return [...A.attacksFrom(state,unit,D,E),...(A.tacticAttacksFrom?.(state,unit,D,E)||[])]; }
+  // A few steps ahead without a search: the best hits a unit can make on its next activation
+  // (free Advance, then a weapon attack). Weapons only, so the opponent's hidden hand stays hidden.
+  // shortcut: ignores Dash-then-no-attack and Slow, upgrade if Claude misreads threats.
+  function claudeNextHits(u) {
+    const allowance=D.rules.advance.distance+(u.upgrades?.speed||0)+(u.movementBonus||0),at={q:u.q,r:u.r},best=new Map();
+    try{
+      for(const k of [E.key(u.q,u.r),...E.reachable(state,u,allowance).keys()]){
+        const [q,r]=E.fromKey(k);Object.assign(u,{q,r});
+        for(const a of A.attacksFrom(state,u,D,E)){const p=best.get(a.target.id);if(!p||a.killChance>p.killChance||(a.killChance===p.killChance&&a.expectedDamage>p.expectedDamage))best.set(a.target.id,a);}
+      }
+    }finally{Object.assign(u,at);}
+    const all=[...best.values()].sort((a,b)=>b.killChance-a.killChance||b.expectedDamage-a.expectedDamage);
+    // Units first (the trades to plan around), then the best Garrison/RWS hit.
+    return [...all.filter(a=>a.target.weapons).slice(0,2),...all.filter(a=>!a.target.weapons).slice(0,1)].map(a=>{
+      const t=a.target,name=t.weapons?t.name:`${t.entityType==="rws"?`RWS ${t.name}`:"Garrison"} at ${t.q},${t.r}`;
+      return `${name} HP${t.hp} (${a.weapon.name} TL${a.weapon.timeline}: ~${(+a.expectedDamage||0).toFixed(1)} dmg, kill ${Math.round((a.killChance||0)*100)}%)`;
+    });
+  }
+  function claudeLookahead(unit) {
+    const me=unit.team,phaseEnd=state.phase*10,supply=E.supplyScenario(state),board=state.units.filter(u=>u.zone==="board");
+    const side=u=>u.team===me?"your":"enemy",acts=u=>`acts tick ${u.nextAt}${u.nextAt>phaseEnd?" (not again this phase)":""}`;
+    const nextActivations=board.filter(u=>u.id!==unit.id).sort((a,b)=>a.nextAt-b.nextAt).map(u=>{
+      const hits=claudeNextHits(u);
+      return `${side(u)} ${u.name} HP${u.hp}/${u.maxHp} at ${u.q},${u.r}, ${acts(u)}: ${hits.length?"can then hit "+hits.join(" / "):"no attack next activation"}`;
+    });
+    // Movement cost to each hex (terrain-aware), to count activations to an Objective.
+    const costs=new Map(board.map(u=>[u.id,E.reachable(state,u,12,{ignoreEngagement:true})]));
+    const objectives=state.objectives.map(o=>{
+      const reach=board.map(u=>{
+        const adv=D.rules.advance.distance+(u.upgrades?.speed||0)+(u.movementBonus||0),dash=D.rules.dash.distance+dashBonus(u);
+        let cost=E.distance(u,o)<=(supply?0:1)?0:Infinity;
+        for(const [k,c] of costs.get(u.id)){const [q,r]=E.fromKey(k);if(c<cost&&E.distance({q,r},o)<=(supply?0:1))cost=c;}
+        if(cost>12)return null;
+        const how=cost===0?"already there":cost<=adv?"1 activation (Advance)":cost<=adv+dash?"1 activation (Advance+Dash, +2 TL)":`${Math.ceil(cost/(adv+dash))} activations`;
+        return {cost,text:`${side(u)} ${u.name} ${how}, ${acts(u)}`};
+      }).filter(Boolean).sort((a,b)=>a.cost-b.cost).slice(0,4).map(x=>x.text);
+      const holder=o.owner?(o.owner===me?"you":"enemy"):"nobody";
+      return `${o.id} (${E.objectiveVp(o)} VP) at ${o.q},${o.r}, held by ${holder}${o.carrierId?` (carried by ${state.units.find(u=>u.id===o.carrierId)?.name})`:""}: ${reach.join(" · ")||"nobody close"}`;
+    });
+    return {now:`Timeline tick ${state.currentTick}; Phase ${state.phase} ends after tick ${phaseEnd} and Objectives score then`,
+      objectiveRule:supply?"Azure Fang: pick up by ending on the hex; Dash, Push, Pull or defeat drops it; 5 VP per carried crate at Phase end":"Sleeping Leviathan: contest by ending an activation on or next to it; held Objectives score at Phase end",
+      nextActivations,objectives};
+  }
   function claudeMoveOptions(unit) {
     const allowance=D.rules.advance.distance+(unit.upgrades.speed||0)+(unit.movementBonus||0);
     return {step:"advance",unit:unit.name,mustLeaveBase:onBase(unit),allowance,
@@ -5743,7 +5786,7 @@
         const threats=state.units.filter(e=>e.team!==unit.team&&e.zone==="board"&&E.distance(e,{q,r})<=3+Math.max(1,...e.weapons.map(weaponRange))).map(e=>e.name);
         return `${claudeHexNote(q,r)}${best.length?` | can then attack: ${best.join(" / ")}`:" | no attack from here"}${threats.length?` | enemies that could hit it next: ${threats.join(", ")}`:""}`;
       }),
-      attacksFromCurrentHex:claudeAttacks(unit).slice(0,8).map(claudeAttackText)};
+      attacksFromCurrentHex:claudeAttacks(unit).slice(0,8).map(claudeAttackText),lookahead:claudeLookahead(unit)};
   }
   function claudeActionOptions(unit) {
     claudeAttackList=claudeAttacks(unit);
@@ -5754,7 +5797,7 @@
       dashHexes:[...E.reachable(state,unit,dashAllowance).keys()].map(k=>claudeHexNote(...E.fromKey(k))),
       canRescue:state.garrisons.some(g=>g.team===unit.team&&E.distance(unit,g)<=1),
       tacticsUsableNow:tactics.map(c=>`${c.id}: ${c.name} - ${c.textEn||c.text}`),
-      commandsUsableNow:[1,2].filter(slot=>canUseCommandAbility(unit,slot===2?unit.command2:unit.command)).map(slot=>{const a=slot===2?unit.command2:unit.command;return `${slot}: ${a.name} (${a.energy||0} Energy) - ${a.textEn||a.text}`;})};
+      commandsUsableNow:[1,2].filter(slot=>canUseCommandAbility(unit,slot===2?unit.command2:unit.command)).map(slot=>{const a=slot===2?unit.command2:unit.command;return `${slot}: ${a.name} (${a.energy||0} Energy) - ${a.textEn||a.text}`;}),lookahead:claudeLookahead(unit)};
   }
   function claudePrimary(unit,choice) {
     const a=/^A(\d+)$/i.exec(choice);

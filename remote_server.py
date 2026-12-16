@@ -32,7 +32,7 @@ def settings():
 TOKEN_FILE = os.path.expanduser(os.environ.get("GA_TOKEN_FILE", "~/.config/ga-player.env"))
 
 lock = threading.Lock()  # one Claude call at a time
-player = {"last": "", "error": "", "game": {}, "note": ""}
+player = {"last": "", "error": "", "game": {}, "note": "", "plan": ""}
 USAGE_LOG = os.path.expanduser("~/.config/ga-claude-usage.log")
 DECISION_LOG = os.path.expanduser("~/.config/ga-claude-decisions.log")
 PLAYBOOK = os.path.expanduser("~/.config/ga-claude-playbook.md")
@@ -42,19 +42,25 @@ RULES = """You play Gundam Assemble (hex-grid miniatures skirmish) live against 
 Rules: most VP after 2 Phases wins (tie: last player to act). Each Phase has a 10-space Timeline; units activate in Timeline order and actions move the unit's token forward by their TL cost. An activation: optional free Advance, then one Primary Action (Attack, Dash, Energize, Rescue). Max one Tactics card per activation; each Command ability once.
 VP: defeating an enemy unit = its VP; enemy Garrison = 2; Rescue = 2; Objectives score at the end of each Phase for whoever controls them. Upgrades are picked up by ending a move on their hex.
 Attack: Strength d10, 4+ hits, 9-10 critical, 1 misses; each hit = 1 damage minus active Shields. Defeated units go to Reserve with a +2 TL penalty.
-Play as strongly as a skilled human: think about the Timeline order and the next one or two activations on both sides, trade efficiently, deny Objectives, protect damaged units, and time your Tactics. Do not compute long move trees.
+Play as strongly as a skilled human, like a chess player who looks a few moves ahead but does not compute long trees. Before each answer, think through these short lines using decision.lookahead when it is given (what every unit can hit on its next activation, and how many activations each unit needs to reach each Objective):
+1. Opponent's reply: from nextActivations, what will the next enemy units most likely do after your move? If you stand here, who do they hit instead, and then what?
+2. Your follow-up: which of your units acts next, and can this activation set it up (buff, debuff, chip so the next unit finishes the kill, block a lane)? Sequence your units on the Timeline for combos.
+3. Kill, chip or something else: a kill now is best. If you cannot kill, ask whether the target can escape or strike back before you finish it; if it can, a chip is often wasted TL. Leaving a damaged unit alive to finish later is fine; then spend the TL on an Objective, position or Energize instead.
+4. Objectives: count activations, not hexes. If the enemy needs two activations to contest a flag and has only one left this phase, the flag is safe; if you can take or deny one before the Phase ends, that is usually worth more than a long expensive shot. Do not leave an open, reachable Objective unclaimed without a reason. Stand on one only if your HP survives the hits listed for the enemies that can reach it; dying there gives them the unit's VP and the flag.
+5. Timeline is the main resource: every TL spent delays your next activation. A big TL long-range shot must kill, deny points, or be the only useful action.
+Keep a short plan across activations (field plan) and follow it unless the board changed; revise it when it did.
 Your hand is secret. Only cards you actually play are shown to the opponent."""
 
 PROMPTS = {
     "move": RULES + """
 Step now: ADVANCE for your active unit (before its Primary Action). Plan the whole activation now: pick the hex AND the action you will take from it. attacksFromCurrentHex shows what you can hit without moving; each advance hex shows the best attacks from there and which enemies could hit it next. Usually close in and use a cheap attack (low TL) rather than a big one from far away.
 Before choosing, think like an agent, not a script: look at activationOrder (who acts next on each side), what the opponent will most likely do with its next activations, what your other units will do, Objectives at the end of the Phase, and where this unit is safe or threatened. Put the planned action and the reason in note; you will see it at the next step.
-Reply with ONLY JSON: {"move": [q, r] or null, "note": "<one short line: your plan for this activation>"}""",
+Reply with ONLY JSON: {"move": [q, r] or null, "note": "<one short line: your plan for this activation>", "plan": "<2-4 short lines: what each of your units does over its next activations, the enemy reply you expect, and what you do if they do something else>"}""",
     "action": RULES + """
 Step now: PRIMARY ACTION for your active unit. Optionally play one tactic from tacticsUsableNow and/or one command from commandsUsableNow first (only if it helps this turn more than saving it). primary is one of: an attack id like "A2", "dash q,r" (a hex from dashHexes), "rescue" (if canRescue), "energize".
 Check every Command ability in commandsUsableNow against your plan, including free ones (0 Energy) and ones that hurt this unit for a benefit (e.g. extra movement, or damage that turns on its own Strength bonuses). Use one when the gain is worth the cost; do not ignore them by habit.
 Timeline is the main resource: compare VP gained per TL spent. A big TL attack on a cheap target (e.g. TL4 for a 2 VP RWS) is usually worse than a cheap attack, moving into position for next activation, or Energize, unless it denies points or nothing better exists.
-Reply with ONLY JSON: {"tactic": "<id>" or null, "command": 1 or 2 or null, "primary": "<choice>", "note": "<one short line>"}""",
+Reply with ONLY JSON: {"tactic": "<id>" or null, "command": 1 or 2 or null, "primary": "<choice>", "note": "<one short line>", "plan": "<2-4 short lines, updated: your units' next activations, expected enemy reply, fallback>"}""",
     "response": RULES + """
 Step now: a RESPONSE window. You may play one of the listed cards or pass. A card costs you that card for the rest of the game and reveals it. Play it only if it changes the outcome: e.g. it saves your unit from being defeated, denies real VP, or wins the fight. Do NOT play damage reduction when the unit is defeated anyway (effective damage still >= its HP after the card), or when it only saves a trivial amount; keep the card for later.
 Reply with ONLY JSON: {"use": "<card id>" or null, "note": "<one short line>"}""",
@@ -62,7 +68,7 @@ Reply with ONLY JSON: {"use": "<card id>" or null, "note": "<one short line>"}""
 You get: the current playbook, the result, the full game log of both sides, and the AI's own decisions with its reasons.
 The human opponent is an expert (a certified judge). Their play is the main lesson: learn their squad choices, openings, positioning, Timeline use, Objective timing, Tactics timing and what beat the AI. Also record the AI's own mistakes and what worked.
 Write the updated playbook in Markdown, at most 6000 characters, with sections: Meta and squads, Unit and card notes, Principles, Mistakes to avoid, Opponent tendencies. Keep lessons that still hold, merge duplicates, drop weak ones; prefer concrete, reusable rules ("Barbatos: ...") over game narration. Reply with ONLY the playbook.""",
-    "pool": """You are entering a Gundam Assemble Challenger Cup match against an expert human. Register your 4/12 pool: 4 units and 12 Tactics cards from the catalog. Before the game you will secretly pick 3 units + 9 cards from this pool, after seeing the opponent's pool, so the pool should give strong, flexible 3/9 options for the given scenario (cover the roles, keep answers to likely opponents). Follow your playbook's meta notes.
+    "pool": """You are entering a Gundam Assemble Challenger Cup match against an expert human. Register your 4/12 pool: 4 units and 12 Tactics cards from the catalog. Do not just copy the opponent's units; yourRecentGames shows what you played and how it went, so vary it to learn the meta. Before the game you will secretly pick 3 units + 9 cards from this pool, after seeing the opponent's pool, so the pool should give strong, flexible 3/9 options for the given scenario (cover the roles, keep answers to likely opponents). Follow your playbook's meta notes.
 If lastError is shown, fix that problem.
 Reply with ONLY JSON: {"pool": {"name": "<team name, max 30 chars>", "units": ["<4 unit ids>"], "deck": ["<12 tactic ids>"]}, "note": "<one short line: your plan>"}""",
     "pick": """Challenger Cup secret pick for Gundam Assemble. From YOUR pool choose 3 units and 9 Tactics cards. Every card must be usable by the 3 units you pick: a signature card needs its exact unit, a trait card needs a picked unit with that trait. You know the scenario and the opponent's whole 4/12 pool (open information), but not their pick: choose the 3/9 that does best against the likely 3/9s they can make on this map.
@@ -70,6 +76,7 @@ If lastError is shown, fix that problem.
 Reply with ONLY JSON: {"squad": {"units": ["<3 unit ids>"], "deck": ["<9 tactic ids>"]}, "note": "<one short line: your game plan>"}""",
     "squad": """You are about to play Gundam Assemble (hex-grid miniatures skirmish) against a human. Build your squad now.
 Pick the strongest legal squad from the catalog, considering the opponent's units if they are known: synergy between units, damage output, durability vs VP given away, Timeline costs, and Tactics that combo with your units.
+Explore the meta: do not just copy the opponent's squad or repeat your last one. yourRecentGames lists your recent squads and results; play a squad you have not tried recently at least every third game, and keep what won.
 Reply with ONLY a JSON object: {"squad": {"name": "<team name, max 30 chars>", "units": ["<3 unit ids>"], "deck": ["<9 tactic ids>"]}, "note": "<one short line: your game plan>"}
 If a lastSquadError is shown, fix that problem.""",
 }
@@ -132,6 +139,23 @@ def playbook_text():
         return ""
 
 
+def recent_games(n=6):
+    """Claude's last few squads and results, so it varies its squad instead of repeating one."""
+    try:
+        names = sorted(os.listdir(GAMES_DIR))[-n:]
+    except OSError:
+        return "(none)"
+    lines = []
+    for name in names:
+        try:
+            with open(os.path.join(GAMES_DIR, name)) as f:
+                r = json.load(f).get("result") or {}
+        except (OSError, ValueError):
+            continue
+        lines.append(f"{name[:8]} {r.get('map')}: you {r.get('claudeSquad')} {r.get('claudeVP')} - {r.get('humanVP')} human {r.get('humanSquad')}")
+    return "\n".join(lines) or "(none)"
+
+
 def review(data):
     """Archive the finished game, then rewrite the playbook from it (runs in a thread)."""
     tok = token()
@@ -168,12 +192,13 @@ def ask(kind, payload, state):
     with lock:
         if (kind == "squad" and not (payload or {}).get("lastSquadError")) or (kind == "pool" and not (payload or {}).get("lastError")):
             new_game()
-            player["note"] = ""
+            player["note"] = player["plan"] = ""
             player["decisions"] = []
         state = dict(state or {})
         fixed = state.pop("fixed", None)
         system = PROMPTS[kind] + playbook_text() + (f"\n\nGame setup, fixed for this game (JSON):\n{json.dumps(fixed, ensure_ascii=False, separators=(',', ':'))}" if fixed else "")
-        prompt = (f"Your notes so far: {player['note'] or '(none)'}\n\n"
+        prompt = (f"Your plan from earlier activations: {player['plan'] or '(none yet)'}\nYour last note: {player['note'] or '(none)'}\n\n"
+                  + (f"yourRecentGames:\n{recent_games()}\n\n" if kind in ("squad", "pool") else "") +
                   f"Game state (JSON):\n{json.dumps(state, ensure_ascii=False, separators=(',', ':'))}\n\n"
                   f"Decision (JSON):\n{json.dumps(payload, ensure_ascii=False, separators=(',', ':'))}")
         out = err = ""
@@ -183,11 +208,12 @@ def ask(kind, payload, state):
             if not isinstance(ans, dict):
                 raise ValueError("no JSON in answer")
             player["note"] = str(ans.get("note") or player["note"])[:300]
+            player["plan"] = str(ans.get("plan") or player["plan"])[:800]
             player["error"] = ""
         except Exception as e:
             player["error"] = f"{type(e).__name__}: {e}"[:300] + " | " + (out + err)[-300:]
             return {"error": player["error"]}
-        player["last"] = f"{kind}: {json.dumps(ans, ensure_ascii=False)}"[:400]
+        player["last"] = f"{kind}: {json.dumps(ans, ensure_ascii=False)}"[:1200]
         print(time.strftime("%H:%M:%S"), player["last"], flush=True)
         player.setdefault("decisions", []).append(player["last"])
         with open(DECISION_LOG, "a") as f:

@@ -63,7 +63,7 @@
   function gameState() {
     const st = B().state(), me = B().aiTeam(), foe = me === "fed" ? "zeon" : "fed";
     return {
-      you: me, phase: st.phase, round: st.round, vp: st.score || st.vp, timelineMarker: st.timeline ?? st.marker,
+      you: me, phase: st.phase, round: st.round, vp: st.score || st.vp, currentTick: st.currentTick, phaseEndsAfterTick: st.phase * 10,
       activeUnit: B().activeUnit()?.name,
       units: st.units.map(u => unitView(u, st)),
       garrisons: (st.garrisons || []).map(g => ({ id: g.id, team: g.team, q: g.q, r: g.r, hp: g.hp })),
