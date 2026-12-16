@@ -7,7 +7,7 @@
   const B = () => globalThis.GA_BRIDGE;
   const C = () => globalThis.GA_CUSTOM;
   const $ = s => document.querySelector(s);
-  let squadError = "", squadBusy = false;
+  let squadError = "", squadBusy = false, seen = 0; // seen: game history length at Claude's last activation
   const playing = () => !!B()?.claudeMatch() && !document.body.classList.contains("title-active");
 
   const weaponText = w => `${w.name} TL${w.timeline} R${w.range ?? (w.aoe ? "AoE" : "-")} S${w.strength}${w.critical ? " crit:" + w.critical : ""}${w.effect ? " eff:" + w.effect : ""}`;
@@ -75,7 +75,8 @@
       // Who acts next: lowest Timeline first (ties alternate, last actor goes last).
       activationOrder: st.units.filter(u => u.zone !== "out").sort((a, b) => a.nextAt - b.nextAt).map(u => `${u.name} (${u.team === me ? "yours" : "enemy"}) TL${u.nextAt}`),
             opponentHandSize: (st.hands?.[foe] || []).length,
-      log: (st.log || []).slice(0, 8),
+      // Both sides' moves, rolls and results since Claude's last activation, for its plan review.
+      sinceYourLastActivation: (st.history || []).slice(seen > (st.history || []).length ? 0 : seen).slice(-40),
       // Same for the whole game: the server puts it in the cached system prompt.
       fixed: { map: mapView(), unitCards: Object.fromEntries(st.units.map(u => [u.id, { weapons: (u.weapons || []).map(weaponText), abilities: abilityText(u) }])) },
     };
@@ -216,9 +217,14 @@
   async function ask(kind, payload) {
     const setup = ["squad", "pool", "pick"].includes(kind);
     statusPill.textContent = setup ? "AI is building its squad…" : "AI is thinking…";
-    const res = await post("/api/claude/ask", { kind, payload, state: setup ? undefined : gameState() });
+    const state = setup ? undefined : gameState();
+    if (kind === "move" || kind === "action") seen = (B().state().history || []).length;
+    const res = await post("/api/claude/ask", { kind, payload, state });
     lastAskError = res ? res.error || "" : "no reply from the game server";
     if (lastAskError) console.warn("AI:", lastAskError);
+    // Quota or key trouble must not go unnoticed: the server already tried every provider with a key.
+    if (lastAskError) warn(`AI call failed: ${lastAskError.slice(0, 140)}. The built-in bot plays this ${setup ? "squad" : "decision"}.`);
+    else if (res.fallback) warn(`${res.fallback}.`);
     return res && !res.error ? res : null;
   }
   globalThis.GA_CLAUDE = { ask, challengerCup };
@@ -242,13 +248,24 @@
     squadBusy = true;
     document.body.classList.add("claude-thinking");
     try {
+      let units;
       for (let i = 0; i < 3; i++) {
         const ans = await ask("squad", squadPayload());
         if (!$("#faction-select.show.opponent-step")) return;
-        if (ans?.squad && playSquad(fixIds(ans.squad))) return;
+        const sq = fixIds(ans?.squad);
+        if (sq && playSquad(sq)) return;
+        if (!C().unitIssue(sq?.units) && !sq.units.some(id => C().isDemo(C().U.get(id)))) units = sq.units;
       }
-      $("#faction-select [data-faction]:not(:disabled)")?.click(); // fallback: a preset team
+      if (playSquad(fallbackSquad(units))) return;
+      $("#faction-select [data-faction]:not(:disabled)")?.click(); // last resort: a preset team
     } finally { squadBusy = false; document.body.classList.remove("claude-thinking"); }
+  }
+
+  // Legal 3/9 from real cards: the model's units if they were legal, else 3 random legal units; deck filled by autoDeck.
+  function fallbackSquad(units) {
+    const c = C();
+    units ||= legalUnits().map(u => u.id).sort(() => Math.random() - 0.5).slice(0, 3);
+    return { name: "Claude", units, deck: c.autoDeck(units, Math.random, { legalOnly: true }) };
   }
 
   // --- VS CLAUDE title button and token setup (only when served by remote_server.py) ---
@@ -262,7 +279,7 @@
       help: "Create a key at platform.claude.com (API keys). Billed per token to that account.", placeholder: "sk-ant-api03-..." },
     openai: { label: "OpenAI", key: "OpenAI API key", models: [["gpt-6.2-sol", "GPT-6.2 Sol"], ["gpt-6.3-astra", "GPT-6.3 Astra"], ["gpt-6.1-terra", "GPT-6.1 Terra"], ["gpt-6-luna", "GPT-6 Luna"]],
       help: "Create a key at platform.openai.com (API keys).", placeholder: "sk-..." },
-    gemini: { label: "Gemini", key: "Gemini API key", models: [["gemini-3.8-flash", "Gemini 3.8 Flash"], ["gemini-4-carbon", "Gemini 4 Carbon"], ["gemini-4-neon", "Gemini 4 Neon"], ["gemini-4-hydrogen", "Gemini 4 Hydrogen"], ["gemini-3.5-flash-lite", "Gemini 3.5 Flash-Lite"]],
+    gemini: { label: "Gemini", key: "Gemini API key", models: [["gemini-3.8-flash", "Gemini 3.8 Flash"], ["gemini-4-carbon", "Gemini 4 Carbon"], ["gemini-4-neon", "Gemini 4 Neon"], ["gemini-4-hydrogen", "Gemini 4 Hydrogen"]],
       help: "Create a key at aistudio.google.com (Get API key).", placeholder: "AIza..." },
   };
 
@@ -341,6 +358,13 @@
   statusPill.className = "remote-seat-status";
   statusPill.setAttribute("aria-live", "polite");
   document.body.appendChild(statusPill);
+  const warnPill = document.createElement("div");
+  warnPill.className = "remote-seat-warn";
+  warnPill.setAttribute("role", "alert");
+  warnPill.hidden = true;
+  document.body.appendChild(warnPill);
+  let warnTimer;
+  function warn(text) { warnPill.textContent = text; warnPill.hidden = false; clearTimeout(warnTimer); warnTimer = setTimeout(() => { warnPill.hidden = true; }, 12000); }
   // Token use of this game, from the server (it counts every claude -p call).
   const usageBadge = document.createElement("div");
   usageBadge.className = "remote-seat-usage";
@@ -356,6 +380,7 @@
   style.textContent = `
     .remote-seat-status{position:fixed;top:12px;left:50%;transform:translateX(-50%);z-index:9999;padding:6px 14px;border-radius:14px;background:#d9b76a;color:#111;font:600 13px system-ui;display:none}
     body.claude-thinking .remote-seat-status{display:block}
+    .remote-seat-warn{position:fixed;top:48px;left:50%;transform:translateX(-50%);z-index:9999;max-width:min(92vw,560px);padding:6px 14px;border-radius:10px;background:#b8322a;color:#fff;font:600 13px system-ui;text-align:center}
     .remote-seat-usage{position:fixed;left:0;right:0;bottom:0;z-index:26;box-sizing:border-box;height:calc(24px + env(safe-area-inset-bottom));padding:4px 10px env(safe-area-inset-bottom);background:#06111d;border-top:1px solid #3e9ed2;color:#d9b76a;font:12px/16px system-ui;text-align:center;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
     @media (max-width:520px){.remote-seat-usage{font-size:10px}}
     body.ga-usage-bar{padding-bottom:calc(24px + env(safe-area-inset-bottom))}
