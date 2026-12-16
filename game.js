@@ -5966,6 +5966,6 @@
     menuOpen=false;menuView="main";renderAll();
   });
   // Read-only hooks for remote-seat.js (a remote player on a LAN server).
-  globalThis.GA_BRIDGE={state:()=>state,activeUnit,featureAt,getTactic,teamName,setClaudeMatch:on=>{claudeMatch=!!on;},setCcClock:(on,enforce)=>{ccClock=!!on;ccEnforce=!!on&&!!enforce;},claudeMatch:()=>claudeMatch,aiTeam:()=>aiTeam};
+  globalThis.GA_BRIDGE={state:()=>state,activeUnit,featureAt,getTactic,teamName,setClaudeMatch:on=>{claudeMatch=!!on;},setCcClock:(on,enforce)=>{ccClock=!!on;ccEnforce=!!on&&!!enforce;},claudeMatch:()=>claudeMatch,aiTeam:()=>aiTeam,matchInfo:()=>({mode:matchMode,aiMode:matchAiMode,ccClock,ccEnforce,humanTeam,aiTeam})};
   initTitle();
 })();

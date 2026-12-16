@@ -1,0 +1,240 @@
+// Match history, rematch and UX telemetry. Needs remote_server.py (SQLite on the
+// server); on a plain static host it does nothing.
+// - Every finished game (any mode) is saved: both squads, cards used, final units, whole log.
+// - HISTORY on the title screen: past games, battle report, both teams' cards,
+//   copy a squad into MY CUSTOM TEAMS, REMATCH with the same setup.
+// - Telemetry: button presses, board taps, think time (ms since the previous event), activations.
+(function () {
+  "use strict";
+  const B = () => globalThis.GA_BRIDGE, C = () => globalThis.GA_CUSTOM, D = () => globalThis.GA_DATA;
+  const $ = s => document.querySelector(s);
+  const esc = s => String(s ?? "").replace(/[&<>"']/g, ch => `&#${ch.charCodeAt(0)};`);
+  const SIDES = ["fed", "zeon"];
+  const session = Math.random().toString(36).slice(2, 10) + Date.now().toString(36);
+  let online = false;
+
+  async function api(path, body) {
+    try {
+      const r = await fetch(path, body ? { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) } : { cache: "no-store" });
+      return await r.json();
+    } catch { return null; }
+  }
+
+  // ---------- telemetry ----------
+  let queue = [], lastAt = Date.now();
+  function track(kind, label, data) {
+    if (!online) return;
+    const now = Date.now(), st = B()?.state();
+    queue.push({ session, at: now, kind, label, ms: now - lastAt, data: { ...data, phase: st?.phase, round: st?.round, screen: document.body.classList.contains("title-active") ? "title" : st ? "game" : "menu" } });
+    lastAt = now;
+    if (queue.length >= 50) flush();
+  }
+  function flush(beacon) {
+    if (!queue.length) return;
+    const body = JSON.stringify({ events: queue });
+    queue = [];
+    if (beacon && navigator.sendBeacon) navigator.sendBeacon("/api/telemetry", new Blob([body], { type: "application/json" }));
+    else fetch("/api/telemetry", { method: "POST", headers: { "content-type": "application/json" }, body }).catch(() => {});
+  }
+  document.addEventListener("click", e => {
+    const el = e.target.closest?.("button,[role=button],a,summary,.hex,.unit-node");
+    if (!el || el.closest(".mh-dialog")) return;
+    const hex = el.closest(".hex");
+    if (hex) return track("hex", `${hex.dataset.q},${hex.dataset.r}`);
+    const label = (el.getAttribute("aria-label") || el.textContent || "").replace(/\s+/g, " ").trim().slice(0, 60);
+    track("click", label || el.id || el.className, { id: el.id || undefined, unit: el.dataset?.unitId });
+  }, true);
+  addEventListener("error", e => track("error", String(e.message).slice(0, 120)));
+  document.addEventListener("visibilitychange", () => { if (document.hidden) flush(true); });
+  setInterval(flush, 15000);
+
+  // ---------- record a finished game ----------
+  const unitCard = id => D().units.find(u => u.id === id);
+  const tacticCard = id => D().tactics.find(t => t.id === id);
+  function modeOf() {
+    const info = B().matchInfo();
+    return info.ccClock ? "cc" : B().claudeMatch() ? "claude" : info.mode;
+  }
+  function buildRecord(st) {
+    const info = B().matchInfo(), mode = modeOf(), d = D();
+    const player = s => mode === "hotseat" || s === info.humanTeam ? "human" : mode === "claude" || mode === "cc" ? "claude" : "bot";
+    const sides = Object.fromEntries(SIDES.map(s => {
+      const f = st.factions?.[s] || s, custom = d.customTeams?.[f], units = st.units.filter(u => u.team === s);
+      return [s, {
+        faction: f, name: d.teams?.[f]?.name || f, player: player(s),
+        units: units.map(u => u.originalId || u.id),
+        deck: custom?.deck || globalThis.GA_ENGINE?.tacticCardIds?.(f) || [],
+        used: [...(st.retiredTactics?.[s] || [])], handAtEnd: [...(st.hands?.[s] || [])],
+        final: units.map(u => ({ id: u.originalId || u.id, name: u.name, hp: u.hp, maxHp: u.maxHp, zone: u.zone })),
+      }];
+    }));
+    return { mode, aiMode: mode === "ai" ? info.aiMode : undefined, ccEnforce: mode === "cc" ? info.ccEnforce : undefined,
+      scenario: st.scenarioId, scenarioName: d.maps?.[st.scenarioId]?.name || st.scenarioId, winner: st.winner, vp: { ...st.vp },
+      durationMs: Date.now() - startedAt, session, sides, log: st.history || [] };
+  }
+
+  let lastState = null, lastStatus = "", lastActive = null, startedAt = Date.now(), lastRecord = null;
+  setInterval(async () => {
+    if (!online || !B()?.matchInfo) return;
+    const st = B().state();
+    if (st && st !== lastState && st.status === "playing") { startedAt = Date.now(); track("game_start", modeOf(), { factions: st.factions, scenario: st.scenarioId }); }
+    if (st?.activeUnitId && st.activeUnitId !== lastActive) {
+      const u = st.units.find(x => x.id === st.activeUnitId);
+      track("activation", u?.name, { side: u?.team, by: modeOf() === "hotseat" || u?.team === B().matchInfo().humanTeam ? "human" : "ai" });
+    }
+    lastActive = st?.activeUnitId || null;
+    if (st && st === lastState && st.status === "finished" && lastStatus === "playing") {
+      const rec = buildRecord(st);
+      track("game_end", rec.winner, { vp: rec.vp });
+      flush();
+      const res = await api("/api/history", { record: rec });
+      lastRecord = res?.id ? { ...rec, id: res.id } : rec;
+    }
+    lastState = st; lastStatus = st?.status || "";
+    addResultButtons();
+  }, 700);
+
+  // REMATCH / REPORT on the result screen.
+  function addResultButtons() {
+    const again = $("#play-again");
+    if (!again || !lastRecord || again.parentElement.querySelector(".mh-result")) return;
+    const box = document.createElement("div");
+    box.className = "mh-result";
+    box.innerHTML = `<button class="action-btn" type="button" data-mh="rematch">REMATCH สู้ซ้ำ</button>${lastRecord.id ? `<button class="action-btn" type="button" data-mh="report">BATTLE REPORT</button>` : ""}`;
+    again.after(box);
+    const rec = lastRecord;
+    box.querySelector('[data-mh="rematch"]').onclick = () => { again.click(); whenTitle(() => rematch(rec)); };
+    box.querySelector('[data-mh="report"]')?.addEventListener("click", () => { again.click(); whenTitle(() => openHistory(rec.id)); });
+  }
+  function whenTitle(fn, tries = 40) {
+    const screen = $("#title-screen");
+    if (document.body.classList.contains("title-active") && screen?.classList.contains("show") && !screen.classList.contains("leaving")) return fn();
+    if (tries > 0) setTimeout(() => whenTitle(fn, tries - 1), 150);
+  }
+
+  // ---------- rematch: same mode, scenario and both squads ----------
+  function teamId(rec, s) {
+    const side = rec.sides[s], d = D();
+    if (!side.faction.startsWith("custom") && d.teams?.[side.faction]) return side.faction;
+    const id = side.player === "claude" ? "custom-claude" : `custom-rm-${s}`;
+    const t = C().clean({ name: side.name || "Squad", units: side.units, deck: side.deck, icon: "" });
+    d.customTeams = { ...(d.customTeams || {}), [id]: t };
+    d.teams[id] = { name: t.name, short: t.name, color: "#d9b76a", icon: unitCard(t.units[0])?.icon || C().DEFAULT_ICON, phaseTwoTacticDraw: 3 };
+    d.tacticDecks[id] = [...t.deck];
+    return id;
+  }
+  function rematch(rec) {
+    if (!rec?.sides?.fed?.faction) return;
+    dialog.close?.();
+    const claude = rec.mode === "claude" || rec.mode === "cc";
+    if (claude) api("/api/claude/newgame", {});
+    const ids = { fed: teamId(rec, "fed"), zeon: teamId(rec, "zeon") };
+    B().setClaudeMatch(claude);
+    B().setCcClock(rec.mode === "cc", rec.ccEnforce);
+    track("rematch", rec.id || "last", { mode: rec.mode });
+    $(rec.mode === "hotseat" ? "#title-two-player" : "#title-one-player")?.click();
+    if (rec.mode === "ai") $(`[data-ai-mode="${rec.aiMode === "hard" ? "hard" : "normal"}"]`)?.click();
+    B().chooseFaction(ids.fed);
+    B().chooseFaction(ids.zeon);
+    $(`[data-scenario="${rec.scenario === "azure-fang" ? "azure-fang" : "sleeping-leviathan"}"]`)?.click();
+  }
+
+  // ---------- copy a squad into MY CUSTOM TEAMS ----------
+  function copySquad(side, slot, msg) {
+    const team = { name: String(side.name || "Squad").replace(/[<>&"'`]/g, "").slice(0, 30) || "Squad", units: side.units, deck: side.deck, icon: "" };
+    const issue = C().validate(team);
+    if (issue) { msg.textContent = `คัดลอกไม่ได้: ${issue}`; return; }
+    const save = () => {
+      try { C().saveSlot(slot, C().clean(team), undefined, C().loadSlot(slot)); globalThis.GA_CUSTOM_UI?.refresh({ lockedSlot: null }); msg.textContent = `บันทึกลง SLOT 0${slot + 1} แล้ว`; track("copy_squad", team.name, { slot }); }
+      catch (e) { msg.textContent = `บันทึกไม่ได้: ${e.message}`; }
+    };
+    const old = C().loadSlot(slot);
+    if (old) globalThis.GA_CUSTOM_UI.confirm(`เขียนทับ SLOT 0${slot + 1} (${old.name})?`, save); else save();
+  }
+
+  // ---------- HISTORY dialog ----------
+  const dialog = document.createElement("dialog");
+  dialog.className = "mh-dialog";
+  dialog.dataset.noLocalize = "";
+  const MODES = { claude: "VS CLAUDE", cc: "CHALLENGER CUP", ai: "1P vs BOT", hotseat: "2 PLAYER" };
+  const who = p => ({ human: "คุณ", claude: "Claude", bot: "BOT" }[p] || "");
+
+  async function openHistory(id) {
+    track("history_open", id || "list");
+    if (!dialog.open) dialog.showModal();
+    if (id) return showGame(id);
+    dialog.innerHTML = `<header><h2>ประวัติการเล่น</h2><button type="button" data-mh="close" aria-label="ปิด">×</button></header><p>กำลังโหลด…</p>`;
+    bindClose();
+    const list = await api("/api/history");
+    if (!Array.isArray(list)) { dialog.querySelector("p").textContent = "โหลดประวัติไม่ได้"; return; }
+    dialog.querySelector("p").outerHTML = list.length ? `<ul class="mh-list">${list.map(g => `<li><button type="button" data-game="${esc(g.id)}">
+      <small>${esc(g.saved)} · ${esc(MODES[g.mode] || g.mode)}${g.model ? ` · ${esc(g.model)}` : ""} · ${esc(g.scenarioName || "")}</small>
+      <span class="${g.winner === "fed" ? "mh-win" : ""}">${esc(g.sides.fed.name)} <i>${who(g.sides.fed.player)}</i> <b>${g.vp.fed ?? "?"}</b></span>
+      <span class="${g.winner === "zeon" ? "mh-win" : ""}"><b>${g.vp.zeon ?? "?"}</b> ${esc(g.sides.zeon.name)} <i>${who(g.sides.zeon.player)}</i></span></button></li>`).join("")}</ul>` : "<p>ยังไม่มีเกมที่จบ</p>";
+    dialog.querySelectorAll("[data-game]").forEach(b => b.onclick = () => showGame(b.dataset.game));
+  }
+  function bindClose() { dialog.querySelector('[data-mh="close"]').onclick = () => dialog.close(); }
+
+  const cardImg = (c, used) => c ? `<figure class="${used ? "mh-used" : ""}"><img loading="lazy" src="${esc(globalThis.GA_I18N?.cardPath(c.card) || c.card)}" alt="${esc(c.name)}"><figcaption>${esc(c.name)}${used ? " · ใช้แล้ว" : ""}</figcaption></figure>` : "";
+
+  async function showGame(id) {
+    dialog.innerHTML = `<p>กำลังโหลด…</p>`;
+    const g = await api(`/api/history/${encodeURIComponent(id)}`);
+    if (!g || g.error) { dialog.innerHTML = `<p>โหลดเกมนี้ไม่ได้</p><button type="button" data-mh="back">‹ กลับ</button>`; dialog.querySelector('[data-mh="back"]').onclick = () => openHistory(); return; }
+    const full = !g.legacy && g.sides;
+    const side = s => {
+      const x = g.sides[s], used = new Set(x.used || []);
+      return `<section class="mh-side ${g.winner === s ? "mh-win" : ""}"><h3>${esc(x.name)} <small>${who(x.player)} · ${g.vp?.[s] ?? "?"} VP</small></h3>
+        <div class="mh-cards">${(x.final || x.units.map(id => ({ id }))).map(u => cardImg(unitCard(u.id)) .replace("</figcaption>", u.zone ? ` · HP ${u.hp}/${u.maxHp}${u.zone === "board" ? "" : " · " + esc(u.zone)}</figcaption>` : "</figcaption>")).join("")}</div>
+        <div class="mh-cards mh-tactics">${x.deck.map(t => cardImg(tacticCard(t), used.has(t))).join("")}</div>
+        <div class="mh-copy"><select aria-label="ช่องทีม">${[0, 1, 2, 3, 4].map(i => `<option value="${i}">SLOT 0${i + 1} · ${esc(C().loadSlot(i)?.name || "ว่าง")}</option>`).join("")}</select><button type="button" class="action-btn" data-copy="${s}">คัดลอกทีมนี้</button><small class="mh-msg" aria-live="polite"></small></div></section>`;
+    };
+    const legacy = g.result || {};
+    dialog.innerHTML = `<header><button type="button" data-mh="back">‹ ประวัติ</button><h2>${esc(g.saved)} · ${esc(MODES[g.mode] || g.mode)} · ${esc(g.scenarioName || legacy.map || "")}</h2><button type="button" data-mh="close" aria-label="ปิด">×</button></header>
+      ${full ? `<div class="mh-actions"><button type="button" class="primary-btn" data-mh="rematch">REMATCH สู้ซ้ำ (ทีมเดิม แผนที่เดิม)</button><a class="action-btn" href="/api/history/${esc(g.id)}" target="_blank" rel="noopener">JSON</a></div>
+        <div class="mh-sides">${side("fed")}${side("zeon")}</div>`
+        : `<p>เกมเก่า (เก็บก่อนมีระบบนี้): คุณ ${esc(legacy.humanSquad)} ${legacy.humanVP} VP · Claude ${esc(legacy.claudeSquad)} ${legacy.claudeVP} VP</p>`}
+      <details open><summary>Battle report (${(g.log || []).length})</summary><ol class="mh-log">${(g.log || []).map(l => `<li>${esc(l)}</li>`).join("")}</ol></details>
+      ${(g.decisions || []).length ? `<details><summary>เหตุผลของ Claude (${g.decisions.length})</summary><ol class="mh-log">${g.decisions.map(l => `<li>${esc(l)}</li>`).join("")}</ol></details>` : ""}`;
+    bindClose();
+    dialog.querySelector('[data-mh="back"]').onclick = () => openHistory();
+    dialog.querySelector('[data-mh="rematch"]')?.addEventListener("click", () => rematch(g));
+    dialog.querySelectorAll("[data-copy]").forEach(b => b.onclick = () => copySquad(g.sides[b.dataset.copy], Number(b.previousElementSibling.value), b.nextElementSibling));
+    track("history_game", g.id);
+  }
+
+  const style = document.createElement("style");
+  style.textContent = `
+    .mh-title-btn{position:absolute;top:12px;left:12px;z-index:6}
+    body:not(.title-active) .mh-title-btn,#title-screen:has(.show) .mh-title-btn{display:none}
+    .mh-result{display:flex;gap:8px;justify-content:center;margin-top:8px}
+    .mh-dialog{width:min(980px,96vw);max-height:92dvh;background:#0d1a26;color:#e6f2ff;border:1px solid #3aa0d8;border-radius:8px;padding:12px}
+    .mh-dialog header{display:flex;align-items:center;gap:8px;position:sticky;top:-12px;background:#0d1a26;padding:4px 0;z-index:1}
+    .mh-dialog header h2{flex:1;margin:0;font-size:1rem}
+    .mh-dialog button{background:#13283a;color:#e6f2ff;border:1px solid #3aa0d8;border-radius:4px;padding:4px 10px;cursor:pointer}
+    .mh-list{list-style:none;padding:0;margin:0;display:grid;gap:4px}
+    .mh-list button{width:100%;display:grid;grid-template-columns:1fr 1fr;text-align:left;gap:2px 10px}
+    .mh-list small{grid-column:1/-1;color:#8fa9bf}.mh-list i{color:#8fa9bf;font-style:normal;font-size:.8em}
+    .mh-win{color:#ffd76a}.mh-list span:last-child{text-align:right}
+    .mh-actions{display:flex;gap:8px;margin:8px 0}
+    .mh-sides{display:grid;grid-template-columns:1fr 1fr;gap:12px}@media (max-width:700px){.mh-sides{grid-template-columns:1fr}}
+    .mh-side h3{margin:4px 0;font-size:.95rem}.mh-side h3 small{color:#8fa9bf;font-weight:400}
+    .mh-cards{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin:6px 0}.mh-tactics{grid-template-columns:repeat(auto-fill,minmax(80px,1fr))}
+    .mh-cards figure{margin:0}.mh-cards img{width:100%;border-radius:4px;display:block}.mh-cards figcaption{font-size:.7rem;color:#c8d8e6}
+    .mh-used img{outline:2px solid #ffd76a}.mh-used figcaption{color:#ffd76a}
+    .mh-copy{display:flex;flex-wrap:wrap;gap:6px;align-items:center}.mh-copy select{background:#0d1a26;color:#e6f2ff;border:1px solid #3aa0d8;padding:4px}
+    .mh-msg{color:#ffd76a}.mh-log{font-size:.8rem;max-height:40dvh;overflow:auto;padding-left:2.4em}
+    .mh-dialog summary{cursor:pointer;margin:8px 0 4px;color:#d9b76a}`;
+
+  (async () => {
+    if (!Array.isArray(await api("/api/history"))) return; // static host: no server, no history
+    online = true;
+    document.head.appendChild(style);
+    document.body.appendChild(dialog);
+    const btn = document.createElement("button");
+    btn.type = "button"; btn.className = "action-btn mh-title-btn"; btn.textContent = "HISTORY ประวัติ";
+    btn.onclick = () => openHistory();
+    $("#title-screen")?.appendChild(btn);
+  })();
+  globalThis.GA_HISTORY = { openHistory, rematch, buildRecord };
+})();
