@@ -6,7 +6,9 @@ Static files plus:
                             -> Claude's JSON answer, or {error}
   GET  /api/claude/status   {hasToken, keys: {provider: bool}, provider, model, effort, last, error, game}
   POST /api/claude/settings {provider, model, effort}: saved in ~/.config/ga-player.json
-  POST /api/claude/token    {token, provider}: checks it with one call, then saves it (600 env file)
+  GET  /api/claude/pubkey   {spki}: the Pi's RSA public key; the browser seals tokens/keys with it (E2EE through Cloudflare)
+  POST /api/claude/token    {sealed | token, provider}: checks it with one call, then saves it (600 env file).
+                            Plain `token` only off the tunnel (LAN http); via Cloudflare it must be `sealed`.
 Providers: claude-code (`claude -p` with CLAUDE_CODE_OAUTH_TOKEN), anthropic, openai, gemini (API keys, plain HTTPS).
   POST /api/claude/newgame  resets Claude's per-game notes (a rematch skips the squad call)
   GET  /api/history[/<id>]  match history (SQLite, see match_history.py)
@@ -20,7 +22,7 @@ Usage: python3 remote_server.py [port]   (binds 0.0.0.0, meant for a LAN)
 Env: CLAUDE_MODEL (e.g. sonnet), CLAUDE_EFFORT (low/medium/high), CLAUDE_BIN.
 Secrets: ~/.config/ga-player.env (GA_TOKEN_FILE), mode 600, lines CLAUDE_CODE_OAUTH_TOKEN= / ANTHROPIC_API_KEY= / OPENAI_API_KEY= / GEMINI_API_KEY=.
 """
-import json, os, re, subprocess, sys, threading, time, urllib.request, urllib.error
+import base64, json, os, re, subprocess, sys, threading, time, urllib.request, urllib.error
 import match_history
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlparse
@@ -121,6 +123,32 @@ def save_token(provider, tok):
     os.fchmod(fd, 0o600)  # an older file may have looser perms
     with os.fdopen(fd, "w") as f:
         f.write("".join(f"{k}={v}\n" for k, v in vals.items()))
+
+
+E2EE_KEY = os.path.expanduser(os.environ.get("GA_E2EE_KEY", "~/.config/ga-e2ee-key.pem"))
+
+
+def e2ee_public():
+    """Base64 SPKI of the Pi's RSA-4096 key (made on first use, private half 600 on the Pi only).
+    The browser encrypts tokens/keys with it (RSA-OAEP SHA-256), so the Cloudflare tunnel only sees ciphertext."""
+    if not os.path.exists(E2EE_KEY):
+        os.makedirs(os.path.dirname(E2EE_KEY), exist_ok=True)
+        old = os.umask(0o077)
+        try:
+            subprocess.run(["openssl", "genpkey", "-algorithm", "RSA", "-pkeyopt", "rsa_keygen_bits:4096", "-out", E2EE_KEY], check=True, capture_output=True)
+        finally:
+            os.umask(old)
+    der = subprocess.run(["openssl", "pkey", "-in", E2EE_KEY, "-pubout", "-outform", "DER"], check=True, capture_output=True).stdout
+    return base64.b64encode(der).decode()
+
+
+def e2ee_decrypt(b64):
+    out = subprocess.run(["openssl", "pkeyutl", "-decrypt", "-inkey", E2EE_KEY, "-pkeyopt", "rsa_padding_mode:oaep",
+                          "-pkeyopt", "rsa_oaep_md:sha256", "-pkeyopt", "rsa_mgf1_md:sha256"],
+                         input=base64.b64decode(b64, validate=True), capture_output=True)
+    if out.returncode:
+        raise ValueError("could not decrypt")
+    return out.stdout.decode()
 
 
 def post_json(url, body, headers, timeout):
@@ -410,6 +438,8 @@ input{background:#0d1a26;color:#e6f2ff}button{background:#3aa0d8;color:#06111d;f
 
     def do_GET(self):
         url = urlparse(self.path)
+        if url.path == "/api/claude/pubkey":
+            return self.send_json({"spki": e2ee_public()})
         if url.path == "/api/claude/status":
             keys = {p: bool(v) for p, v in ((p, secrets_file().get(e)) for p, (e, _) in PROVIDERS.items())}
             return self.send_json({"hasToken": bool(token()), "keys": keys, **settings(), **player})
@@ -438,7 +468,15 @@ input{background:#0d1a26;color:#e6f2ff}button{background:#3aa0d8;color:#06111d;f
             return self.send_json({"ok": True, **settings()})
         if path == "/api/claude/token":
             provider = data.get("provider", "claude-code")
-            tok = str(data.get("token", "")).strip()
+            if data.get("sealed"):
+                try:
+                    tok = e2ee_decrypt(str(data["sealed"])).strip()
+                except ValueError:
+                    return self.send_json({"error": "Could not decrypt the key: reload the page and try again."}, 400)
+            elif self.headers.get("cf-connecting-ip"):  # came through the Cloudflare tunnel: plaintext would be readable there
+                return self.send_json({"error": "Keys must be encrypted in the browser over the public URL: reload the page."}, 400)
+            else:  # LAN over http: no WebCrypto there, and nothing in between
+                tok = str(data.get("token", "")).strip()
             if provider not in PROVIDERS or not re.fullmatch(r"[A-Za-z0-9_.\-]{20,400}", tok):
                 return self.send_json({"error": "That does not look like a token or API key."}, 400)
             cur = settings()
@@ -478,4 +516,5 @@ input{background:#0d1a26;color:#e6f2ff}button{background:#3aa0d8;color:#06111d;f
 if __name__ == "__main__":
     port = int(sys.argv[1]) if len(sys.argv) > 1 else 8090
     match_history.init()
+    e2ee_public()  # RSA-4096 keygen can take a while on a Pi: do it before serving
     ThreadingHTTPServer(("0.0.0.0", port), Handler).serve_forever()

@@ -260,7 +260,19 @@
       e.preventDefault();
       const msg = d.querySelector(".claude-token-msg");
       msg.textContent = "Checking...";
-      const res = await post("/api/claude/token", { provider, token: d.querySelector("input").value.trim() });
+      const token = d.querySelector("input").value.trim();
+      // E2EE: seal the key with the Pi's public key, so the Cloudflare tunnel only carries ciphertext.
+      // No WebCrypto on plain http (LAN), where the key goes straight to the Pi anyway.
+      let body = { provider, token };
+      if (crypto.subtle) {
+        try {
+          const { spki } = await (await fetch("/api/claude/pubkey", { cache: "no-store" })).json();
+          const pub = await crypto.subtle.importKey("spki", Uint8Array.from(atob(spki), c => c.charCodeAt(0)), { name: "RSA-OAEP", hash: "SHA-256" }, false, ["encrypt"]);
+          const sealed = new Uint8Array(await crypto.subtle.encrypt({ name: "RSA-OAEP" }, pub, new TextEncoder().encode(token)));
+          body = { provider, sealed: btoa(String.fromCharCode(...sealed)) };
+        } catch { msg.textContent = "Could not encrypt the key."; return; }
+      }
+      const res = await post("/api/claude/token", body);
       if (res?.ok) { d.close(); onSaved?.(); } else msg.textContent = res?.error || "Could not save the key.";
     });
     d.addEventListener("close", () => d.remove());
