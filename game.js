@@ -1595,7 +1595,8 @@
       scenarioSelect?.classList.remove("show");
       scenarioSelect?.setAttribute("aria-hidden","true");
       pendingFactions=null;
-      showFactionStep(selectingMode,2);
+      // VS AI: step 2 is the AI's own pick, which would just bring this screen back (loop): go to the player's team.
+      if(claudeMatch){firstFaction=null;showFactionStep(selectingMode,1);}else showFactionStep(selectingMode,2);
     });
     $("#faction-select-back")?.addEventListener("click",()=>{
       SFX.menuConfirm();
