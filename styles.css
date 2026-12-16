@@ -3094,3 +3094,129 @@ html[lang=en] .modal-card p,html[lang=en] .rules-list li{overflow-wrap:anywhere;
 .score .score-details .controller-badge{margin:0;padding:2px 3px;font-size:.5rem;flex:none}
 .score .score-details .custom-score-icon{width:17px;height:17px;margin:0;flex:0 1 17px;min-width:0}
 @media(max-width:720px){.match-state{grid-template-columns:minmax(0,1fr) minmax(0,1.15fr) minmax(0,1fr)}.score{padding-inline:2px}.score .score-details{gap:2px}.score .score-details strong{font-size:clamp(.9rem,20cqi,1.25rem)}.score .score-details .controller-badge{font-size:.47rem;padding-inline:2px}.score .score-details .custom-score-icon{width:14px;height:14px;flex-basis:14px}}
+
+/* Beta15.7.19: reserve the enlarged card size before its image loads.
+   The modal is viewport-sized, not shrink-to-fit around a decoded image. */
+.ct-preview-dialog{
+  --ct-preview-max-height:min(82dvh,calc(100dvh - 74px));
+  box-sizing:content-box;
+  padding:8px;
+  max-width:calc(100vw - 20px);
+  max-height:calc(100dvh - 20px);
+}
+.ct-preview-dialog.ct-preview-tactic{
+  width:min(85vw,calc(var(--ct-preview-max-height) * .714285714),750px);
+}
+.ct-preview-dialog.ct-preview-unit{
+  width:min(85vw,calc(var(--ct-preview-max-height) * 1.4),900px);
+}
+.ct-preview-stage{
+  display:grid;
+  grid-template: minmax(0,1fr) / minmax(0,1fr);
+  place-items:center;
+  width:100%;
+  min-width:0;
+  overflow:hidden;
+}
+.ct-preview-tactic .ct-preview-stage{aspect-ratio:5/7}
+.ct-preview-unit .ct-preview-stage{aspect-ratio:7/5}
+.ct-preview-stage>img{
+  display:block;
+  width:100%;
+  height:100%;
+  min-width:0;
+  min-height:0;
+  max-width:100%;
+  max-height:100%;
+  object-fit:contain;
+}
+.ct-preview-stage>.ct-preview-classic-en,
+.ct-preview-stage>.ct-preview-unit-en{width:100%;max-width:100%;min-width:0}
+
+/* Beta15.7.20: navigate the currently filtered card catalog in-place. */
+.ct-preview-nav{
+  display:grid;
+  grid-template-columns:44px minmax(0,1fr) 44px 44px;
+  align-items:center;
+  gap:4px;
+  margin-bottom:5px;
+}
+.ct-preview-dialog .ct-preview-nav button{
+  margin:0;
+  padding:0;
+  width:100%;
+  min-height:44px;
+  font-size:1.5rem;
+  line-height:1;
+}
+.ct-preview-nav button:disabled{opacity:.35;cursor:default}
+.ct-preview-nav [data-preview-index]{font-size:.7rem;text-align:center;color:#c1daed;white-space:nowrap;letter-spacing:-.03em}
+.ct-preview-stage{touch-action:pan-y pinch-zoom}
+.ct-preview-stage img{-webkit-user-drag:none;user-select:none}
+
+/* Card content and action footer are siblings. Never clip the final controls
+   inside the image/details scroller, even with a long Response inspection. */
+#game-modal .tactic-confirm-modal{
+  display:flex;
+  flex-direction:column;
+  min-height:0;
+  overflow:hidden;
+  clip-path:none;
+}
+#game-modal .tactic-modal-body{
+  flex:1 1 auto;
+  min-height:0;
+  min-width:0;
+  overflow:auto;
+  overscroll-behavior:contain;
+  -webkit-overflow-scrolling:touch;
+}
+#game-modal .tactic-modal-body .tactic-confirm-layout{
+  max-height:none;
+  overflow:visible;
+}
+#game-modal .tactic-confirm-modal>.modal-close{
+  position:static;
+  align-self:flex-end;
+  flex:none;
+  margin:0 0 4px;
+}
+#game-modal .tactic-confirm-modal>.modal-actions{
+  position:static;
+  flex:0 0 auto;
+  z-index:5;
+  margin-top:8px;
+  padding:10px 0 0;
+  border-top:1px solid var(--line);
+  background:#071522;
+}
+#game-modal .tactic-confirm-modal>.modal-actions button{
+  flex:1 1 0;
+  min-width:0;
+  min-height:44px;
+  justify-content:center;
+  text-align:center;
+  white-space:normal;
+  overflow-wrap:anywhere;
+}
+@media (max-width:680px),(max-height:520px){
+  #game-modal.overlay{
+    padding:max(8px,env(safe-area-inset-top)) max(8px,env(safe-area-inset-right)) max(8px,env(safe-area-inset-bottom)) max(8px,env(safe-area-inset-left));
+    place-items:center;
+    grid-template-rows:minmax(0,1fr);
+    overflow:hidden;
+  }
+  #game-modal .modal-card{
+    box-sizing:border-box;
+    min-height:0;
+    max-width:100%;
+    max-height:calc(100dvh - max(8px,env(safe-area-inset-top)) - max(8px,env(safe-area-inset-bottom)));
+    clip-path:none;
+  }
+  #game-modal .tactic-confirm-modal{padding:10px;max-height:calc(100dvh - max(8px,env(safe-area-inset-top)) - max(8px,env(safe-area-inset-bottom)))}
+  #game-modal .tactic-modal-body .tactic-confirm-layout{padding:2px;gap:8px}
+  #game-modal .tactic-modal-body .modal-card-image{max-height:min(38dvh,250px);object-fit:contain}
+  #game-modal .tactic-confirm-modal>.modal-actions{gap:6px;padding-top:8px}
+  #game-modal .tactic-confirm-modal>.modal-actions button{padding:8px 6px;font-size:.84rem;gap:4px}
+  #game-modal .modal-card:not(.tactic-confirm-modal) .modal-actions button{min-width:0;min-height:44px;white-space:normal;overflow-wrap:anywhere}
+}

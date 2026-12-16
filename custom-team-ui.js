@@ -159,9 +159,50 @@ function previewArt(t,isTactic){
  const style=`left:${pct(x,750)};top:${pct(y,1050)};width:${pct(right-x,750)};height:${pct(bottom-y,1050)};background:${color}`;
  return `<div class="ct-preview-classic-en">${image}<div class="ct-classic-en-text" lang="en" style="${style}"><span>${esc(t.textEn)}${reminder?`<small class="ct-classic-en-reminder">${esc(reminder)}</small>`:''}</span></div></div>`;
 }
-function preview(t,isTactic=false){const p=document.createElement('dialog');p.className='ct-preview-dialog';p.dataset.noLocalize='';p.innerHTML=`<button type="button" aria-label="Close">×</button>${previewArt(t,isTactic)}`;document.body.append(p);p.querySelector('button').onclick=()=>p.close();p.addEventListener('close',()=>p.remove());p.showModal();}
+function preview(t,isTactic=false,pool=[t]){
+ if(!t)return;
+ const cards=pool.some(card=>card.id===t.id)?pool.slice():[t];
+ let index=cards.findIndex(card=>card.id===t.id),gesture=null;
+ const p=document.createElement('dialog');
+ p.className=`ct-preview-dialog ${isTactic?'ct-preview-tactic':'ct-preview-unit'}`;
+ p.dataset.noLocalize='';
+ p.innerHTML=`<div class="ct-preview-nav"><button type="button" data-preview-prev aria-label="${tr('Previous card','การ์ดก่อนหน้า')}">‹</button><span data-preview-index aria-live="polite"></span><button type="button" data-preview-next aria-label="${tr('Next card','การ์ดถัดไป')}">›</button><button type="button" data-preview-close aria-label="${tr('Close','ปิด')}">×</button></div><div class="ct-preview-stage"></div>`;
+ const stage=p.querySelector('.ct-preview-stage'),counter=p.querySelector('[data-preview-index]'),prev=p.querySelector('[data-preview-prev]'),next=p.querySelector('[data-preview-next]');
+ function renderPreview(){
+  const card=cards[index];
+  p.setAttribute('aria-label',card.name);
+  stage.innerHTML=previewArt(card,isTactic);
+  counter.textContent=`${index+1}/${cards.length}`;
+  prev.disabled=next.disabled=cards.length<=1;
+ }
+ function navigate(delta){
+  if(cards.length<=1)return;
+  index=(index+delta+cards.length)%cards.length;
+  renderPreview();
+ }
+ prev.onclick=()=>navigate(-1);
+ next.onclick=()=>navigate(1);
+ p.querySelector('[data-preview-close]').onclick=()=>p.close();
+ p.addEventListener('keydown',e=>{
+  if(e.key==='ArrowLeft'||e.key==='ArrowRight'){e.preventDefault();navigate(e.key==='ArrowLeft'?-1:1);}
+ });
+ stage.addEventListener('pointerdown',e=>{
+  if(e.pointerType==='mouse'||e.isPrimary===false){gesture=null;return;}
+  gesture={id:e.pointerId,x:e.clientX,y:e.clientY};
+ });
+ stage.addEventListener('pointerup',e=>{
+  if(!gesture||gesture.id!==e.pointerId)return;
+  const dx=e.clientX-gesture.x,dy=e.clientY-gesture.y;gesture=null;
+  if(Math.abs(dx)>=45&&Math.abs(dx)>Math.abs(dy)*1.35)navigate(dx<0?1:-1);
+ });
+ stage.addEventListener('pointercancel',()=>{gesture=null;});
+ renderPreview();
+ document.body.append(p);
+ p.addEventListener('close',()=>p.remove());
+ p.showModal();
+}
 function closeEditor(){if(pending)return;checkpoint();dialog.close();draft=null;refresh();}
-function editAction(action){if(pending)return;const [cmd,id]=action.split(':');if(cmd==='close'){closeEditor();return;}if(cmd==='preview-unit'||cmd==='preview-tactic'){preview(cmd==='preview-unit'?C.U.get(id):C.T.get(id),cmd==='preview-tactic');return;}if(cmd==='back'){step=Math.max(0,step-1);search="";checkpoint();render();return;}if(cmd==='next'){const issue=step===0?C.unitIssue(draft.units):C.deckIssue(draft.units,draft.deck);if(issue){error(issue);return;}step++;search="";checkpoint();render();return;}if(cmd==='save'){const issue=C.validate(draft);if(issue){error(issue);return;}if(draftConflict){error(tr('Draft changed in another tab. Save is blocked to protect both versions.','ร่างถูกแก้ในอีกแท็บ จึงระงับการบันทึกเพื่อป้องกันข้อมูลทับกัน'));return;}const commit=()=>{if(persist(slot,C.clean(draft),savedBase)){forgetDraft(slot,draftBase);draft=null;dialog.close();refresh();}};if(slots[slot])promptGame(slots[slot].corrupted?tr('Overwrite corrupted data? This will replace the original stored data.','บันทึกทับข้อมูลเสียหายหรือไม่? ข้อมูลเดิมจะถูกแทนที่'):tr('Overwrite this slot?','บันทึกทับสล็อตนี้หรือไม่?'),commit);else commit();return;}
+function editAction(action){if(pending)return;const [cmd,id]=action.split(':');if(cmd==='close'){closeEditor();return;}if(cmd==='preview-unit'||cmd==='preview-tactic'){preview(cmd==='preview-unit'?C.U.get(id):C.T.get(id),cmd==='preview-tactic',cmd==='preview-tactic'?tacticPool():unitPool());return;}if(cmd==='back'){step=Math.max(0,step-1);search="";checkpoint();render();return;}if(cmd==='next'){const issue=step===0?C.unitIssue(draft.units):C.deckIssue(draft.units,draft.deck);if(issue){error(issue);return;}step++;search="";checkpoint();render();return;}if(cmd==='save'){const issue=C.validate(draft);if(issue){error(issue);return;}if(draftConflict){error(tr('Draft changed in another tab. Save is blocked to protect both versions.','ร่างถูกแก้ในอีกแท็บ จึงระงับการบันทึกเพื่อป้องกันข้อมูลทับกัน'));return;}const commit=()=>{if(persist(slot,C.clean(draft),savedBase)){forgetDraft(slot,draftBase);draft=null;dialog.close();refresh();}};if(slots[slot])promptGame(slots[slot].corrupted?tr('Overwrite corrupted data? This will replace the original stored data.','บันทึกทับข้อมูลเสียหายหรือไม่? ข้อมูลเดิมจะถูกแทนที่'):tr('Overwrite this slot?','บันทึกทับสล็อตนี้หรือไม่?'),commit);else commit();return;}
  const body=dialog.querySelector('.ct-body'),scroll=body?.scrollTop||0;
  if(cmd==='add-unit'){if(draft.units.length<3&&(!draft.units.includes(id)||C.traits(id).includes('Mass Produced')))draft.units.push(id);}
  if(cmd==='remove-unit')draft.units.splice(Number(id),1);
