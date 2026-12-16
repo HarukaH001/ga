@@ -15,7 +15,7 @@ Providers: claude-code (`claude -p` with CLAUDE_CODE_OAUTH_TOKEN), anthropic, op
   POST /api/history         {record}: a finished game -> {id}
   POST /api/telemetry       {events}: UX telemetry batch
 The game engine plays the rules; the AI only answers decisions. Tokens/keys are never sent back out.
-Friends only (access.py): every path is a bare 404 without a session cookie, made from a one-use
+Friends only (access.py): without a session cookie a GET goes to /login (Google sign-in on), anything else is a bare 404; made from a one-use
 invite link /i/<code> (owner: "Invite friend" on the title screen; first owner link: python3 access.py owner).
   GET  /login, POST /auth/google {credential, code?}: Google sign-in (GA_GOOGLE_CLIENT_ID), see access.py
   GET  /api/me  {name, role, google, googleClientId, locked?}   POST /api/access/device {id? (owner only)} -> 10-minute device link
@@ -395,7 +395,10 @@ class Handler(SimpleHTTPRequestHandler):
             self.google_auth(user)
             return False
         if not user:
-            self.bare(404)
+            if self.command == "GET" and access.google_client_id():
+                self.bare(303, b"", extra=[("location", "/login")])  # strangers land on Google sign-in (user's choice)
+            else:
+                self.bare(404)
             return False
         owner = user["role"] == "owner"
         if path in ("/", "/index.html"):
