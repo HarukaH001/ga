@@ -9,6 +9,8 @@ os.chdir(os.path.join(os.path.dirname(__file__), ".."))
 import access, remote_server as rs
 from http.server import ThreadingHTTPServer
 rs.SETTINGS_FILE = os.path.join(tmp, "player.json")
+rs.match_history.GAMES_DIR, rs.match_history.DB_FILE = tmp, os.path.join(tmp, "ga.sqlite3")  # guest picks live here
+rs.match_history.init()
 
 calls = []
 def fake_post(url, body, headers, timeout):
