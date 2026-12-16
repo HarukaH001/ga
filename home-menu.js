@@ -67,7 +67,7 @@
     pref.effort = syncEffortForAgent(selProv, selModel, pref.effort);
     const style = loadStyle();
     let html = `<header><h2>PLAY · เล่น</h2><button type="button" data-close aria-label="Close">×</button></header>
-      <h3>1. เล่นกับอะไร</h3>${tiles("opponent", [["bot", "VS BOT", "บอทในเครื่อง"], ["ai", "VS AI", st ? "Claude · GPT · Gemini · OpenRouter" : "ต้องเล่นผ่านเซิร์ฟเวอร์", !st], ["player", "VS PLAYER", "2 คน เครื่องเดียว"], ["online", "ONLINE", "เร็ว ๆ นี้", true]], pref.opponent)}
+      <h3>1. เล่นกับอะไร</h3>${tiles("opponent", [["bot", "VS BOT", "บอทในเครื่อง"], ["ai", "VS AI", st ? "Claude · GPT · Gemini" : "ต้องเล่นผ่านเซิร์ฟเวอร์", !st], ["player", "VS PLAYER", "2 คน เครื่องเดียว"], ["online", "ONLINE", "เร็ว ๆ นี้", true]], pref.opponent)}
       <h3>2. โหมด</h3>${tiles("mode", [["standard", "STANDARD", "ทีม 3/9"], ["cc", "CHALLENGER CUP", pref.opponent === "bot" ? "VS AI / PLAYER" : "pool 4/12 · นาฬิกา 30:00", pref.opponent === "bot"]], pref.mode)}`;
     if (pref.opponent === "bot") html += `<h3>3. ความยาก</h3>${tiles("bot", [["normal", "NORMAL", "STANDARD"], ["hard", "HARD", "TACTICAL"]], pref.bot)}`;
     if (pref.opponent === "ai") {
@@ -75,7 +75,7 @@
       const prov = selProv, provs = [...new Set(list.map(([p]) => p))];
       html += `<h3>Agent</h3>${list.length ? row("ยี่ห้อ · Brand", tiles("prov", provs.map(p => [p, esc(AI().PROVIDERS[p]?.label || p)]), prov))
         + row("โมเดล · Model", tiles("model", list.filter(([p]) => p === prov).map(([p, m]) => [`${p}|${m}`, esc(m)]), pref.agent))
-        : `<p class="home-hint">ยังไม่มีโมเดลให้เลือก: เจ้าของต้องตั้งค่า OpenRouter key ใน SETTING ก่อน</p>`}
+        : `<p class="home-hint">ยังไม่มีโมเดลให้เลือก: เจ้าของต้องใส่ key ใน SETTING ก่อน</p>`}
         ${availEfforts.length ? (st.owner
           ? row("ความจริงจัง · Effort", tiles("effort", availEfforts.map((v, idx) => [v, esc(v.toUpperCase()), idx === 0 ? "ต่ำสุด" : ""]), pref.effort))
           : `<p class="home-hint">${esc(st.effort ?? availEfforts[0])} (เจ้าของกำหนด)</p>`) : ""}`;
@@ -152,26 +152,17 @@
   }
 
   // ---------- SETTING ----------
-  function canSetupProvider(p) {
-    if (p === "openrouter" || BYPASS_OR.has(p)) return true;
-    if (st?.enabledProviders && p in st.enabledProviders) return !!st.enabledProviders[p];
-    if (st?.hasOpenRouterKey) return true;
-    return !!st?.keys?.[p];
-  }
-
   function renderAgent() {
     const box = settings.querySelector(".agent-setup");
     box.hidden = !st?.owner;
     if (!st?.owner) return;
     const P = AI().PROVIDERS;
-    const hasOr = !!(st.hasOpenRouterKey || st.keys?.openrouter);
     box.querySelector(".agent-keys").innerHTML = Object.entries(P).map(([p, x]) => {
-      const unlocked = canSetupProvider(p);
-      const statusText = st.keys?.[p]
-        ? `✓ key · ${(st.models?.[p] || []).length} models`
-        : unlocked ? "ready" : "ต้องใส่ OpenRouter key ก่อน";
-      return `<div class="agent-key-row"><span>${esc(x.label)} · ${esc(statusText)}</span><button type="button" class="action-btn" data-key="${esc(p)}" ${unlocked ? "" : "disabled"}>${st.keys?.[p] ? "Replace" : "Set key"}</button>${st.keys?.[p] ? `<button type="button" class="action-btn" data-unkey="${esc(p)}">Remove</button>` : ""}</div>`;
-    }).join("") + (!hasOr ? `<p class="home-hint">ตั้งค่า OpenRouter key ก่อน เพื่อปลดล็อกผู้ให้บริการอื่น (ยกเว้นผู้ให้บริการที่ข้าม OpenRouter gate)</p>` : "");
+      // OpenRouter is read-only: its catalog gives the other brands' real effort levels, it is never an opponent.
+      const statusText = !st.keys?.[p] ? (p === "openrouter" ? "optional · ใช้ดึงรายการ effort ของแต่ละโมเดล" : "no key")
+        : p === "openrouter" ? "✓ key · read-only catalog" : `✓ key · ${(st.models?.[p] || []).length} models`;
+      return `<div class="agent-key-row"><span>${esc(x.label)} · ${esc(statusText)}</span><button type="button" class="action-btn" data-key="${esc(p)}">${st.keys?.[p] ? "Replace" : "Set key"}</button>${st.keys?.[p] ? `<button type="button" class="action-btn" data-unkey="${esc(p)}">Remove</button>` : ""}</div>`;
+    }).join("");
 
     const fmt = b => b ? `${b.tokens >= 1e6 ? (b.tokens / 1e6).toFixed(2) + "M" : Math.round(b.tokens / 1e3) + "k"}${b.cost ? ` · $${b.cost.toFixed(2)}` : ""}` : "—";
     const used = Object.entries(st.usage || {});

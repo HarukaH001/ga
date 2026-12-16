@@ -84,25 +84,13 @@ def provider_bypasses_openrouter(provider):
 
 
 def is_provider_enabled(provider, keys=None):
-    if provider not in PROVIDERS:
-        return False
-    if provider_bypasses_openrouter(provider):
-        return True
+    """A playable provider with its own key. The OpenRouter key only reads the model catalog; it never stands in for another key."""
     k = keys if keys is not None else secrets_file()
-    if has_openrouter_key(k):
-        return True
-    env = PROVIDERS[provider][0]
-    return bool((k or {}).get(env))
+    return provider in PROVIDERS and provider != "openrouter" and bool((k or {}).get(PROVIDERS[provider][0]))
 
 
 def _first_provider_with_token(keys=None):
-    k = keys if keys is not None else secrets_file()
-    for p, (env, _) in PROVIDERS.items():
-        if p == "openrouter":
-            continue
-        if k.get(env):
-            return p
-    return None
+    return next((p for p in PROVIDERS if is_provider_enabled(p, keys)), None)
 
 
 def guest_default():
@@ -113,7 +101,7 @@ def guest_default():
         if provider_bypasses_openrouter(d["provider"]) and not eff:
             eff = "low"
         return {"provider": d["provider"], "model": d["model"], "effort": eff}
-    return {"provider": "claude-code", "effort": "low", **{k: v for k, v in access.GUEST.items() if k != "effort"}}
+    return {"provider": "claude-code", **access.GUEST}  # Haiku medium (user's choice 2026-12-16)
 
 
 def guest_allowed(provider, model):
@@ -136,7 +124,7 @@ def settings():
         return {"provider": use["provider"], "model": use["model"], "effort": eff}
     saved = saved_settings()
     provider = saved.get("provider") if (saved.get("provider") in PROVIDERS and saved.get("provider") != "openrouter") else "claude-code"
-    if not keys.get(PROVIDERS[provider][0]) and not (not provider_bypasses_openrouter(provider) and has_openrouter_key(keys)):
+    if not is_provider_enabled(provider, keys):
         fallback_p = _first_provider_with_token(keys)
         if fallback_p:
             provider = fallback_p
@@ -261,64 +249,59 @@ def fetch_models(provider, key):
     return sorted(set(ids))
 
 
-def fetch_openrouter_catalog(or_key, query=None, input_weight=1.0, output_weight=3.0):
-    """Query OpenRouter /api/v1/models (with optional `q` filter) and return exact model entries with ordered `efforts`."""
-    params = {
-        "sort": "pricing-low-to-high",
-        "min_price": "0.000001",
-        "endpoints": "/api/v1/chat/completions",
-    }
-    if query:
-        params["q"] = query
-    url = "https://openrouter.ai/api/v1/models?" + urllib.parse.urlencode(params)
-    raw_models = _http_get_json(url, {"Authorization": "Bearer " + or_key}).get("data", [])
+EFFORT_ORDER = ("none", "minimal", "low", "medium", "high", "xhigh", "max")
+# What each provider's own API accepts (OpenRouter lists its gateway values; Gemini's thinkingLevel has no none/xhigh).
+NATIVE_EFFORTS = {"anthropic": {"low", "medium", "high", "xhigh", "max"}, "openai": {"none", "minimal", "low", "medium", "high", "xhigh"},
+                  "gemini": {"minimal", "low", "medium", "high"}}
+DEFAULT_EFFORTS = ["low", "medium", "high"]  # no OpenRouter key / model not in its catalog: what this game always sent
 
+
+def or_efforts(m):
+    """Effort levels of one OpenRouter /models entry, lowest first. No `reasoning` = not a thinking model = no effort."""
+    r = m.get("reasoning")
+    if not isinstance(r, dict):
+        return []
+    sup = r.get("supported_efforts")
+    levels = set(EFFORT_ORDER[:6]) if sup is None else set(sup or [])
+    if r.get("mandatory"):
+        levels.discard("none")
+    return [e for e in EFFORT_ORDER if e in levels]
+
+
+def fetch_openrouter_catalog(or_key):
+    """OpenRouter's model list (read-only key): [{id, efforts, weightedCost}], cheapest first."""
+    params = {"sort": "pricing-low-to-high", "endpoints": "/api/v1/chat/completions"}
+    raw = _http_get_json("https://openrouter.ai/api/v1/models?" + urllib.parse.urlencode(params), {"Authorization": "Bearer " + or_key}).get("data", [])
     entries = []
-    for m in raw_models:
-        model_id = m.get("id") or ""
-        if not model_id or str(model_id).startswith("~"):
-            continue
-        pricing = m.get("pricing") or {}
+    for m in raw:
+        mid, pr = str(m.get("id") or ""), m.get("pricing") or {}
         try:
-            p_in = float(pricing.get("prompt", "-1"))
-            p_out = float(pricing.get("completion", "-1"))
+            p_in, p_out = float(pr.get("prompt", -1)), float(pr.get("completion", -1))
         except (TypeError, ValueError):
             continue
-        if p_in <= 0 or p_out <= 0:
-            continue
-
-        supported = set(m.get("supported_parameters") or [])
-        has_reasoning = bool({"reasoning", "include_reasoning", "reasoning_effort"} & supported)
-        efforts = ["none", "minimal", "low", "medium", "high", "xhigh"] if has_reasoning else []
-        score = (p_in * input_weight) + (p_out * output_weight)
-        entries.append({
-            "id": model_id,  # exact OpenRouter model name as-is
-            "name": m.get("name") or model_id,
-            "promptPrice": p_in,
-            "completionPrice": p_out,
-            "weightedCost": score,
-            "efforts": efforts,
-            "lowestEffort": efforts[0] if efforts else None,
-        })
-
-    entries.sort(key=lambda x: (x["weightedCost"], x["id"]))
-    return entries
+        if mid and not mid.startswith("~") and p_in > 0 and p_out > 0:
+            entries.append({"id": mid, "efforts": or_efforts(m), "weightedCost": p_in + 3 * p_out})
+    return sorted(entries, key=lambda x: (x["weightedCost"], x["id"]))
 
 
-def _matches_provider_model_id(provider, candidate_id, direct_available_set):
-    """Cross-check an OpenRouter model ID against a provider's direct `getModels` IDs."""
-    if not direct_available_set:
-        return True
-    if candidate_id in direct_available_set:
-        return True
-    tail = candidate_id.split("/", 1)[-1]
-    if tail in direct_available_set or f"models/{tail}" in direct_available_set:
-        return True
-    if provider == "gemini":
-        norm_tail = tail.replace(".", "-")
-        if norm_tail in direct_available_set or f"models/{norm_tail}" in direct_available_set:
-            return True
-    return False
+def _norm_id(mid):
+    """anthropic/claude-sonnet-5.5 and claude-sonnet-5-5 -> claude-sonnet-5-5 (OpenRouter ids use dots, some APIs dashes)."""
+    return mid.split("/", 1)[-1].lower().replace(".", "-")
+
+
+def native_catalog(provider, ids, or_entries):
+    """The provider's own model ids (what its API takes), each with efforts and price from the matching OpenRouter entry."""
+    prefix = PROVIDER_TO_OPENROUTER_PREFIX.get(provider, provider + "/")
+    by_norm = {_norm_id(e["id"]): e for e in or_entries if e["id"].startswith(prefix)}
+    out = []
+    for mid in ids:
+        e = by_norm.get(_norm_id(mid))
+        if e is None:
+            out.append({"id": mid, "efforts": list(DEFAULT_EFFORTS), "weightedCost": None})
+        else:
+            out.append({"id": mid, "efforts": [x for x in e["efforts"] if x in NATIVE_EFFORTS.get(provider, set(EFFORT_ORDER))],
+                        "weightedCost": e["weightedCost"]})
+    return out
 
 
 def latest_only(ids):
@@ -347,111 +330,43 @@ def cheapest(models):
 
 
 def cheapest_with_effort(entries):
-    """Given catalog entries [{id, efforts, weightedCost, ...}], return {id, effort, efforts, weightedCost}."""
+    """Catalog entries [{id, efforts, weightedCost}] -> the cheapest {id, effort (its lowest), efforts}."""
     if not entries:
         return None
-    best = min(entries, key=lambda x: (x.get("weightedCost", float("inf")), x["id"]))
+    best = min(entries, key=lambda x: (x["weightedCost"] if x.get("weightedCost") is not None else float("inf"), x["id"]))
     efforts = list(best.get("efforts") or [])
-    return {
-        "id": best["id"],
-        "effort": efforts[0] if efforts else None,
-        "efforts": efforts,
-        "weightedCost": best.get("weightedCost"),
-    }
+    return {"id": best["id"], "effort": efforts[0] if efforts else None, "efforts": efforts, "weightedCost": best.get("weightedCost")}
 
 
 def model_lists(refresh=False):
-    """Build per-provider model lists + catalog with ordered efforts, cross-checked with getModels & OpenRouter gate."""
+    """{provider: [model ids]} for every provider with its own saved key (newest of each family), cached a day in MODELS_FILE.
+    With an OpenRouter key its catalog adds each model's real effort levels and price (model_lists._last_catalog)."""
     try:
         with open(MODELS_FILE) as f:
             cache = json.load(f)
     except (OSError, ValueError):
         cache = {}
-    keys = secrets_file()
-    or_key = keys.get(OPENROUTER_KEY_ENV)
-    out, catalog, changed = {}, {}, False
-
-    or_hit = cache.get("openrouter") or {}
-    if or_key:
-        if refresh or not or_hit.get("catalog") or time.time() - or_hit.get("at", 0) > 86400:
-            try:
-                or_entries = fetch_openrouter_catalog(or_key)
-                or_hit = {
-                    "models": [e["id"] for e in or_entries],
-                    "catalog": or_entries,
-                    "at": time.time(),
-                }
-                cache["openrouter"], changed = or_hit, True
-            except (OSError, ValueError, KeyError):
-                or_hit = {**or_hit, "at": time.time()}
-                cache["openrouter"], changed = or_hit, True
-
-    or_all_entries = or_hit.get("catalog") or []
-
+    keys, out, catalog, changed = secrets_file(), {}, {}, False
     for p, (env, _) in PROVIDERS.items():
-        if p == "openrouter":
+        if not keys.get(env):
             continue
-
-        if p == "claude-code":
-            hit = cache.get(p) or {}
-            if refresh or not hit.get("models"):
-                hit = {"models": fetch_models(p, ""), "at": time.time()}
-                cache[p], changed = hit, True
-            c_ids = hit.get("models") or ["haiku", "sonnet", "opus"]
-            out[p] = c_ids
-            catalog[p] = [
-                {
-                    "id": mid,
-                    "name": mid,
-                    "efforts": ["low", "medium", "high"],
-                    "lowestEffort": "low",
-                    "weightedCost": None,
-                }
-                for mid in c_ids
-            ]
-            continue
-
-        if not or_key and not keys.get(env):
-            continue
-
-        direct_models = None
-        if keys.get(env):
-            hit = cache.get(p) or {}
-            if refresh or not hit.get("models") or time.time() - hit.get("at", 0) > 86400:
-                try:
-                    hit = {"models": fetch_models(p, keys[env]), "at": time.time()}
-                    cache[p], changed = hit, True
-                except (OSError, ValueError, KeyError):
-                    hit = {**hit, "at": time.time()}
-                    cache[p], changed = hit, True
-            direct_models = set(hit.get("models") or [])
-
-        prefix = PROVIDER_TO_OPENROUTER_PREFIX.get(p, f"{p}/")
-        matched = [
-            dict(e) for e in or_all_entries
-            if str(e.get("id", "")).startswith(prefix)
-            and _matches_provider_model_id(p, e["id"], direct_models)
-        ] if or_all_entries else []
-        if not matched and direct_models:
-            matched = [
-                {
-                    "id": mid,
-                    "name": mid,
-                    "efforts": ["low", "medium", "high"],
-                    "lowestEffort": "low",
-                    "weightedCost": None,
-                }
-                for mid in sorted(direct_models)
-            ]
-
-        out[p] = [e["id"] for e in matched]
-        catalog[p] = matched
-
+        hit = cache.get(p) or {}
+        stale = refresh or hit.get("v") != 2 or time.time() - hit.get("at", 0) > 86400 or not hit.get("catalog" if p == "openrouter" else "models")  # v2: efforts from reasoning.supported_efforts
+        if stale:
+            try:
+                hit = {"catalog": fetch_openrouter_catalog(keys[env])} if p == "openrouter" else {"models": fetch_models(p, keys[env])}
+            except (OSError, ValueError, KeyError):
+                pass  # keep the old list and retry tomorrow, not on every status poll
+            cache[p], changed = {**hit, "at": time.time(), "v": 2}, True
+        if p != "openrouter":
+            out[p] = latest_only(hit.get("models") or [])
+    or_entries = (cache.get("openrouter") or {}).get("catalog") or [] if keys.get(OPENROUTER_KEY_ENV) else []
+    for p, ids in out.items():
+        catalog[p] = native_catalog(p, ids, [] if p == "claude-code" else or_entries)
     if changed:
         os.makedirs(os.path.dirname(MODELS_FILE), exist_ok=True)
         with open(MODELS_FILE, "w") as f:
             json.dump(cache, f)
-
     model_lists._last_catalog = catalog
     return out
 
@@ -472,11 +387,9 @@ def catalog_entry(provider, model):
 
 def efforts_for_model(provider, model):
     if provider_bypasses_openrouter(provider):
-        return ["low", "medium", "high"]
+        return list(DEFAULT_EFFORTS)
     entry = catalog_entry(provider, model)
-    if entry is not None:
-        return list(entry.get("efforts") or [])
-    return []
+    return list(entry.get("efforts") or []) if entry is not None else list(DEFAULT_EFFORTS)
 
 
 def resolve_effort_choice(provider, model, requested_effort):
@@ -494,16 +407,7 @@ def resolve_effort_choice(provider, model, requested_effort):
 
 def token(provider=None):
     """The saved token/key of a provider (default: the one in use)."""
-    keys = secrets_file()
-    p = provider or settings()["provider"]
-    if p == "openrouter":
-        return keys.get(OPENROUTER_KEY_ENV)
-    tok = keys.get(PROVIDERS[p][0])
-    if tok:
-        return tok
-    if not provider_bypasses_openrouter(p):
-        return keys.get(OPENROUTER_KEY_ENV)
-    return None
+    return secrets_file().get(PROVIDERS[provider or settings()["provider"]][0])
 
 
 def save_token(provider, tok):
@@ -755,11 +659,9 @@ def fallbacks():
     for p, (env, m) in PROVIDERS.items():
         if p == cur["provider"] or p == "openrouter" or not is_provider_enabled(p, keys):
             continue
-        cat = current_model_catalog().get(p) or []
-        best = cheapest_with_effort(cat)
-        chosen_model = best["id"] if best else m
-        chosen_effort = best["effort"] if best else ("low" if provider_bypasses_openrouter(p) else None)
-        out.append({"provider": p, "model": chosen_model, "effort": chosen_effort})
+        ids = [e["id"] for e in current_model_catalog().get(p) or []]
+        model = m if m in ids or not ids else ids[-1]  # its default model, else the newest listed
+        out.append({"provider": p, "model": model, "effort": resolve_effort_choice(p, model, "medium")})
     return out
 
 
@@ -1010,7 +912,24 @@ class Handler(SimpleHTTPRequestHandler):
             raise ValueError("body too large")
         return json.loads(self.rfile.read(n) or b"{}")
 
+    def safely(self, fn):
+        """A bug in a handler must reach the page as a JSON error, not a dropped connection (nginx/Cloudflare 502)."""
+        try:
+            return fn()
+        except Exception as e:
+            traceback.print_exc()
+            try:
+                self.send_json({"error": f"server bug: {type(e).__name__}: {e}"[:300]}, 500)
+            except OSError:
+                pass
+
     def do_GET(self):
+        return self.safely(self._get)
+
+    def do_POST(self):
+        return self.safely(self._post)
+
+    def _get(self):
         url = urlparse(self.path)
         if url.path == "/api/claude/pubkey":
             return self.send_json({"spki": e2ee_public()})
@@ -1049,7 +968,7 @@ class Handler(SimpleHTTPRequestHandler):
             return self.send_json(game or {"error": "not found"}, 200 if game else 404)
         return super().do_GET()
 
-    def do_POST(self):
+    def _post(self):
         path = urlparse(self.path).path
         try:
             data = self.read_json()
@@ -1058,7 +977,7 @@ class Handler(SimpleHTTPRequestHandler):
         if path == "/api/claude/settings" and access.current().get("role") == "guest":
             if data.get("provider") == "openrouter" or not guest_allowed(data.get("provider"), data.get("model")):
                 return self.send_json({"error": "that model is not on the owner's guest list"}, 403)
-            eff = resolve_effort_choice(data["provider"], data["model"], data.get("effort"))
+            eff = resolve_effort_choice(data["provider"], data["model"], data.get("effort") or guest_default().get("effort"))
             GUEST_PICK[access.current().get("id")] = {"provider": data["provider"], "model": data["model"], "effort": eff}
             return self.send_json({"ok": True, **settings(), "efforts": efforts_for_model(data["provider"], data["model"])})
         if path == "/api/claude/guest":
@@ -1067,7 +986,7 @@ class Handler(SimpleHTTPRequestHandler):
             if any(x.get("provider") not in PROVIDERS or x.get("provider") == "openrouter" or not API_MODEL.fullmatch(str(x.get("model", ""))) or TOO_WEAK.search(x["model"]) for x in pairs):
                 return self.send_json({"error": "unknown provider or model"}, 400)
             if any(not is_provider_enabled(x["provider"]) for x in pairs):
-                return self.send_json({"error": "OpenRouter API key required before enabling this provider"}, 400)
+                return self.send_json({"error": "no key saved for that provider"}, 400)
             eff = resolve_effort_choice(d["provider"], d["model"], d.get("effort"))
             save_settings(
                 guestDefault={"provider": d["provider"], "model": d["model"], "effort": eff},
@@ -1080,7 +999,7 @@ class Handler(SimpleHTTPRequestHandler):
             if provider not in PROVIDERS or provider == "openrouter":
                 return self.send_json({"error": "unknown provider"}, 400)
             if not is_provider_enabled(provider):
-                return self.send_json({"error": "OpenRouter API key is required before enabling this provider"}, 400)
+                return self.send_json({"error": "no key saved for that provider"}, 400)
             ok_model = model in MODELS if provider == "claude-code" else bool(API_MODEL.fullmatch(model))
             if TOO_WEAK.search(model):
                 return self.send_json({"error": "model too weak for this game: pick a Flash or larger model"}, 400)
@@ -1108,10 +1027,6 @@ class Handler(SimpleHTTPRequestHandler):
             if provider not in PROVIDERS or not re.fullmatch(r"[A-Za-z0-9_.\-]{20,400}", tok):
                 return self.send_json({"error": "That does not look like a token or API key."}, 400)
 
-            existing_keys = secrets_file()
-            if not provider_bypasses_openrouter(provider) and provider != "openrouter" and not existing_keys.get(OPENROUTER_KEY_ENV):
-                return self.send_json({"error": "Save an OpenRouter API key first before configuring this provider."}, 400)
-
             try:
                 models = fetch_models(provider, tok)
             except urllib.error.HTTPError as e:
@@ -1120,28 +1035,21 @@ class Handler(SimpleHTTPRequestHandler):
                 return self.send_json({"error": f"Could not list {provider} models: {e}"}, 500)
             if not models:
                 return self.send_json({"error": f"{provider} lists no usable models for this key."}, 400)
-
-            if provider == "openrouter":
-                return save_token(provider, tok) or model_lists(refresh=True) or self.send_json({"ok": True, "tested": "/models"})
-
-            if not provider_bypasses_openrouter(provider):
-                or_key = existing_keys.get(OPENROUTER_KEY_ENV)
-                prefix = PROVIDER_TO_OPENROUTER_PREFIX.get(provider, f"{provider}/")
-                try:
-                    or_entries = fetch_openrouter_catalog(or_key)
-                except (OSError, ValueError, KeyError) as e:
-                    return self.send_json({"error": f"Could not cross-check OpenRouter models: {e}"}, 500)
-                direct_set = set(models)
-                cross_checked = [
-                    e for e in or_entries
-                    if str(e.get("id", "")).startswith(prefix) and _matches_provider_model_id(provider, e["id"], direct_set)
-                ]
-                pick = cheapest_with_effort(cross_checked) if cross_checked else None
-                test_model = pick["id"] if pick else cheapest(models)
-                test_effort = pick["effort"] if pick else None
-            else:
-                test_model = cheapest(models)
-                test_effort = "low" if provider_bypasses_openrouter(provider) else None
+            if provider == "openrouter":  # read-only catalog key: listing the models is the whole test
+                save_token(provider, tok)
+                model_lists(refresh=True)
+                return self.send_json({"ok": True, "tested": f"{len(models)} models"})
+            # Test on the cheapest model at its lowest effort (real levels from the OpenRouter catalog when there is one).
+            cached = {}
+            try:
+                with open(MODELS_FILE) as f:
+                    cached = json.load(f).get("openrouter") or {}
+            except (OSError, ValueError):
+                pass
+            cat = native_catalog(provider, models, [] if provider_bypasses_openrouter(provider) else cached.get("catalog") or [])
+            priced = [e for e in cat if e["weightedCost"] is not None]
+            pick = cheapest_with_effort(priced) or next(e for e in cat if e["id"] == cheapest(models))
+            test_model, test_effort = pick["id"], (pick.get("efforts") or [None])[0]
 
             use = {"provider": provider, "model": test_model, "effort": test_effort}
             try:
