@@ -1049,7 +1049,8 @@ class Handler(SimpleHTTPRequestHandler):
             cat = native_catalog(provider, models, [] if provider_bypasses_openrouter(provider) else cached.get("catalog") or [])
             priced = [e for e in cat if e["weightedCost"] is not None]
             pick = cheapest_with_effort(priced) or next(e for e in cat if e["id"] == cheapest(models))
-            test_model, test_effort = pick["id"], (pick.get("efforts") or [None])[0]
+            # No effort in the test call: it only proves the key, and a guessed level can fail on a non-thinking model.
+            test_model, test_effort = pick["id"], ("low" if provider_bypasses_openrouter(provider) else None)
 
             use = {"provider": provider, "model": test_model, "effort": test_effort}
             try:
