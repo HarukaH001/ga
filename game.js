@@ -2273,6 +2273,8 @@
     const fedMeta=teamMeta("fed"),zeonMeta=teamMeta("zeon");
     $("#fed-team-name").textContent=fedMeta.short;
     $("#zeon-team-name").textContent=zeonMeta.short;
+    $("#fed-team-name").title=fedMeta.name;
+    $("#zeon-team-name").title=zeonMeta.name;
     for(const [side,meta] of [["fed",fedMeta],["zeon",zeonMeta]]){const icon=$("#"+side+"-custom-icon");if(icon){icon.hidden=!meta.icon;if(meta.icon&&icon.getAttribute("src")!==meta.icon)icon.src=meta.icon;else if(!meta.icon)icon.removeAttribute("src");}}
     const fedColor=sideColor("fed"),zeonColor=sideColor("zeon");
     $("#fed-team-name").style.color=fedColor;
@@ -2745,6 +2747,7 @@
         ...kickUnitTargets.map(target=>`<button class="command-item char-kick-damage" data-char-kick-unit="${target.id}"><span>ทำ Damage 1</span><small>${target.name}</small></button>`),
         ...kickGarrisonTargets.map(target=>`<button class="command-item char-kick-damage" data-char-kick-garrison="${target.id}"><span>ทำ Damage 1</span><small>${target.entityType==="rws"?target.name:`${teamMeta(target.team).short} Garrison`}</small></button>`)
       ].join(""):"";
+      const skipKickButton=mode.type==="char-kick"?`<button type="button" class="command-item command-nav" id="skip-char-kick"><span>ไม่ใช้ Char Kick</span><small>${draftKick?`CONFIRM DASH · TL${movementDraft?.cost??0}`:"CONTINUE WITHOUT DAMAGE"}</small></button>`:"";
       const pushAlert=mode.type==="push-direction"?`<div class="char-kick-alert push-direction-alert"><strong>PUSH</strong><span>UP TO ${mode.remaining} HEX</span><small>เลือก Hex สีแดงที่ไกลจากต้นทางขึ้นทีละช่อง · หรือหยุดได้ทันที</small></div>`:"";
       const pullAlert=mode.type==="pull-target"?`<div class="char-kick-alert push-direction-alert"><strong>PULL</strong><span>UP TO 1 HEX</span><small>เลือก Hex สีแดงที่ใกล้ผู้ดึงขึ้น · หรือเลือก Pull 0 เพื่อไม่เคลื่อนที่</small></div>`:"";
       const attackAlert=mode.type==="attack"?`<div class="attack-range-note"><strong>RANGE ${mode.weapon.range} · ${mode.targets.size} VALID TARGET${mode.targets.size===1?"":"S"}</strong><small>Dark red: attack range · Bright red: valid target${mode.losBlockedTargets?.size?" · Dashed: LOS blocked":""}</small>${mode.losWarningKey?'<span class="attack-los-note" role="status">⚠ LOS BLOCKED — Cannot attack this target.</span>':""}</div>`:"";
@@ -2755,7 +2758,8 @@
       const stopPushButton=mode.type==="push-direction"&&mode.canStop?`<button class="command-item" id="stop-push"><span>หยุด Push</span><small>ยืนยันระยะปัจจุบัน</small></button>`:"";
       const stopPullButton=mode.type==="pull-target"&&mode.canStop?`<button class="command-item" id="stop-pull"><span>Pull 0</span><small>ไม่เคลื่อนที่ · การโจมตียังดำเนินต่อ</small></button>`:"";
       const twinDirectionButtons=mode.type==="aoe-direction"?(mode.directionChoices||[]).map(choice=>`<button class="command-item" data-aoe-rotation="${choice.rotation}"><span>แนวยิง ${choice.rotation+1}</span><small>${choice.legal?`${choice.targets.length} TARGET${choice.targets.length===1?"":"S"}`:"PREVIEW"}</small></button>`).join(""):"";
-      menu.innerHTML=`<div class="command-caption"><span>${mode.type==="ex-hex"?mode.hint:mode.type.toUpperCase()}</span><span>${draftKick?"DASH DECISION":"SELECTING"}</span></div><div class="command-list">${cancelButton}${dropWarning}${charKickAlert}${pushAlert}${pullAlert}${attackAlert}${kickButtons}${twinDirectionButtons}${uniCanPlanBlitz(unit,mode)?'<button class="command-item" id="uni-plan-route"><span>Choose Route</span><small>OPTIONAL · BLITZING SLASH</small></button>':""}${mode.type==="move"&&mode.allowStay?`<button class="command-item" id="stay-in-place"><span>อยู่ช่องเดิม</span><small>0 HEX</small></button>`:""}${stopPushButton}${stopPullButton}</div>`;
+      menu.innerHTML=`<div class="command-caption"><span>${mode.type==="ex-hex"?mode.hint:mode.type.toUpperCase()}</span><span>${draftKick?"DASH DECISION":"SELECTING"}</span></div><div class="command-list">${cancelButton}${dropWarning}${charKickAlert}${pushAlert}${pullAlert}${attackAlert}${kickButtons}${skipKickButton}${twinDirectionButtons}${uniCanPlanBlitz(unit,mode)?'<button class="command-item" id="uni-plan-route"><span>Choose Route</span><small>OPTIONAL · BLITZING SLASH</small></button>':""}${mode.type==="move"&&mode.allowStay?`<button class="command-item" id="stay-in-place"><span>อยู่ช่องเดิม</span><small>0 HEX</small></button>`:""}${stopPushButton}${stopPullButton}</div>`;
+      menu.querySelector("#skip-char-kick")?.addEventListener("click",()=>skipCharKick(unit));
       menu.querySelectorAll("[data-char-kick-unit]").forEach(button=>button.addEventListener("click",()=>{
         const target=state.units.find(candidate=>candidate.id===button.dataset.charKickUnit);
         const continuation=mode?.callback||null;
@@ -3589,11 +3593,11 @@
     if(!draft?.charDash||draft.unitId!==unit.id||uniCombatBlocked(unit.team))return false;
     const targets=adjacentCharKickTargets(unit);
     if(!targets.all.length)return false;
-    addLog(`Char Kick: เลือก Unit, Garrison หรือ RWS ศัตรูที่ติดกันเพื่อทำ Damage 1 หรือ Back เพื่อเปลี่ยนจุด Dash`);
+    addLog(`Char Kick: เลือกศัตรูที่ติดกัน ทำ Damage 1 หรือข้าม Char Kick / Back เพื่อเปลี่ยนจุด Dash`);
     mode={
       type:"char-kick",unitId:unit.id,targets:new Set(targets.all.map(target=>E.key(target.q,target.r))),
       returnMenu:"main",fromDashDraft:true,
-      hint:`Char Kick: ทำ Damage 1 เพื่อยืนยัน ${draft.label} (TL${draft.cost}) หรือ Back เพื่อเปลี่ยนจุด Dash`,
+      hint:`Char Kick: เลือกทำ Damage 1 หรือไม่ใช้ Char Kick เพื่อยืนยัน ${draft.label} (TL${draft.cost})`,
       onCancel:()=>backCharKickDraft(unit)
     };
     menuOpen=true;menuView="main";
@@ -3604,6 +3608,30 @@
   function backCharKickDraft(unit){
     if(!unit||!movementDraft?.charDash||movementDraft.unitId!==unit.id)return false;
     return openMovementDraft(unit);
+  }
+
+  // Response is optional. Confirm the chosen Dash without damage, then resolve
+  // opponent movement Responses and the original paid/free Dash continuation.
+  function skipCharKick(unit) {
+    if(!unit||mode?.type!=="char-kick"||mode.unitId!==unit.id)return false;
+    const current=mode;
+    const draft=current.fromDashDraft&&movementDraft?.charDash&&movementDraft.unitId===unit.id?movementDraft:null;
+    if(current.fromDashDraft&&!draft)return false;
+    mode=null;
+    addLog(`Char Kick: ${unit.name} ไม่ใช้ Char Kick`);
+    if(draft){
+      menuOpen=false;
+      commitMovementDraft(()=>{
+        if(draft.afterEffects)draft.afterEffects();
+        else {menuOpen=true;menuView="main";}
+        renderAll();
+      },{skipCharKick:true});
+    }else {
+      menuOpen=true;menuView="main";
+      current.callback?.();
+      renderAll();
+    }
+    return true;
   }
 
   function resolveCharKickTarget(unit,target,continuation=null) {
