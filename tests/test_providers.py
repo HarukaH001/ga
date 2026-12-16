@@ -166,3 +166,15 @@ def picky(url, body, headers, timeout):
 rs.post_json = picky
 assert rs.run_claude("hi", "k", use={"provider": "gemini", "model": "gemini-3.8-flash-image", "effort": "low"}) == ("ok", "") and seen == [{"thinkingConfig": {"thinkingLevel": "low"}}, {}], seen
 print("effort retry ok")
+# Key test: only the newest models, and a model that refuses (not a key error) moves on to the next one.
+LISTS["gemini"] = ["gemini-2.0-flash-lite", "gemini-3.5-flash-lite", "gemini-3.8-flash"]
+tried = []
+def refuses(url, body, headers, timeout):
+    tried.append(url.split("/models/")[1].split(":")[0])
+    if "3.5-flash-lite" in url:
+        raise urllib.error.HTTPError(url, 404, "gone", {}, io.BytesIO(b"no longer available to new users"))
+    return {"candidates": [{"content": {"parts": [{"text": "ok"}]}}], "usageMetadata": {}}
+rs.post_json = refuses
+st, res = api("POST", "/api/claude/token", {"provider": "gemini", "token": "AIza" + "q" * 30})
+assert st == 200 and res["tested"] == "gemini-3.8-flash" and "gemini-2.0-flash-lite" not in tried, (res, tried)
+print("key test newest ok")
