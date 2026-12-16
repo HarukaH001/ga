@@ -9,7 +9,8 @@ Static files plus:
   POST /api/claude/guest    owner: {default: {provider, model, effort}, allow: [[provider, model]]} = what guests may play against
   Model lists come from each provider's models endpoint (cached a day in ~/.config/ga-models.json), shown in /api/claude/status.
   GET  /api/claude/pubkey   {spki}: the Pi's RSA public key; the browser seals tokens/keys with it (E2EE through Cloudflare)
-  POST /api/claude/token    {sealed | token, provider}: checks it with one call, then saves it (600 env file).
+  POST /api/claude/token    {sealed | token, provider}: checks it with one call, then saves it (600 env file); {provider, remove: true} deletes it.
+  POST /api/logout          forgets this device's session and clears its cookie.
                             Plain `token` only off the tunnel (LAN http); via Cloudflare it must be `sealed`.
 Providers: claude-code (`claude -p` with CLAUDE_CODE_OAUTH_TOKEN), anthropic, openai, gemini (API keys, plain HTTPS).
   POST /api/claude/newgame  resets Claude's per-game notes (a rematch skips the squad call)
@@ -231,7 +232,8 @@ def token(provider=None):
 
 
 def save_token(provider, tok):
-    vals = {**secrets_file(), PROVIDERS[provider][0]: tok}
+    """Save (or with tok=None remove) a provider's key in the 600 env file."""
+    vals = {k: v for k, v in {**secrets_file(), PROVIDERS[provider][0]: tok}.items() if v}
     os.makedirs(os.path.dirname(TOKEN_FILE), exist_ok=True)
     fd = os.open(TOKEN_FILE, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
     os.fchmod(fd, 0o600)  # an older file may have looser perms
@@ -525,7 +527,8 @@ class Handler(SimpleHTTPRequestHandler):
         self.send_header("referrer-policy", "strict-origin")  # invite codes stay out of Referer; Google sign-in needs the origin
         if self.cookie_out:
             secure = "; Secure" if self.headers.get("x-forwarded-proto") == "https" else ""
-            self.send_header("set-cookie", f"{access.COOKIE}={self.cookie_out}; Path=/; Max-Age={access.COOKIE_AGE}; HttpOnly; SameSite=Lax{secure}")
+            age = 0 if self.cookie_out == "-" else access.COOKIE_AGE  # "-" = logged out: the browser drops the cookie
+            self.send_header("set-cookie", f"{access.COOKIE}={self.cookie_out}; Path=/; Max-Age={age}; HttpOnly; SameSite=Lax{secure}")
         super().end_headers()
 
     def bare(self, code, body=b"Not Found", ctype="text/plain", extra=()):
@@ -565,6 +568,11 @@ class Handler(SimpleHTTPRequestHandler):
         owner = user["role"] == "owner"
         if path in ("/", "/index.html"):
             self.cookie_out = user["token"]  # slide the 400-day cookie forward
+        if path == "/api/logout" and self.command == "POST":
+            access.logout(user["token"])
+            self.cookie_out = "-"
+            self.send_json({"ok": True})
+            return False
         if path == "/api/me":
             me = {"name": user["name"], "role": user["role"], "remix": REMIX, "google": user["google"], "googleClientId": access.google_client_id(), **({} if owner else {"locked": guest_default()})}
             self.send_json(me)
@@ -691,6 +699,11 @@ class Handler(SimpleHTTPRequestHandler):
                 return self.send_json({"error": "unknown provider, model or effort"}, 400)
             save_settings(provider=provider, model=model, effort=data["effort"])  # keeps the guest settings in the same file
             return self.send_json({"ok": True, **settings()})
+        if path == "/api/claude/token" and data.get("remove"):
+            if data.get("provider") not in PROVIDERS:
+                return self.send_json({"error": "unknown provider"}, 400)
+            save_token(data["provider"], None)
+            return self.send_json({"ok": True})
         if path == "/api/claude/token":
             provider = data.get("provider", "claude-code")
             if data.get("sealed"):
