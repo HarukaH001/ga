@@ -1,0 +1,21 @@
+# Deploy on merge: the Pi runs a self-hosted GitHub Actions runner (labels: self-hosted, pi).
+# It polls GitHub over HTTPS, so nothing on the Pi is opened to the internet.
+name: Deploy to Pi
+on:
+  push:
+    branches: [claude/rules-fixes-pa01]
+  workflow_dispatch:
+concurrency: deploy-pi
+jobs:
+  deploy:
+    runs-on: [self-hosted, pi]
+    steps:
+      - name: Pull and restart ga-game
+        run: |
+          cd ~/ga
+          git pull --ff-only
+          export XDG_RUNTIME_DIR=/run/user/$(id -u)
+          systemctl --user restart ga-game
+          sleep 5
+          systemctl --user is-active ga-game
+          git log --oneline -1
