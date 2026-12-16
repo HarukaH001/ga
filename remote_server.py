@@ -4,15 +4,15 @@
 Static files plus:
   POST /api/claude/ask      {kind: squad|move|action|response, payload, state}
                             -> Claude's JSON answer, or {error}
-  GET  /api/claude/status   {hasToken, keys: {provider: bool}, provider, model, effort, last, error, game}
-  POST /api/claude/settings {provider, model, effort}: saved in ~/.config/ga-player.json (guest: {provider, model} from the allow list, per guest)
-  POST /api/claude/guest    owner: {default: {provider, model, effort}, allow: [[provider, model]]} = what guests may play against
-  Model lists come from each provider's models endpoint (cached a day in ~/.config/ga-models.json), shown in /api/claude/status.
+  GET  /api/claude/status   {hasToken, keys: {provider: bool}, provider, model, effort, efforts, modelCatalog, last, error, game}
+  POST /api/claude/settings {provider, model, effort?}: saved in ~/.config/ga-player.json (guest: {provider, model, effort?} from the allow list, per guest)
+  POST /api/claude/guest    owner: {default: {provider, model, effort?}, allow: [[provider, model]]} = what guests may play against
+  Model lists come from each provider's models endpoint + OpenRouter catalog (cached a day in ~/.config/ga-models.json), shown in /api/claude/status.
   GET  /api/claude/pubkey   {spki}: the Pi's RSA public key; the browser seals tokens/keys with it (E2EE through Cloudflare)
-  POST /api/claude/token    {sealed | token, provider}: checks it with one call, then saves it (600 env file); {provider, remove: true} deletes it.
+  POST /api/claude/token    {sealed | token, provider}: checks it, then saves it (600 env file); {provider, remove: true} deletes it.
   POST /api/logout          forgets this device's session and clears its cookie.
                             Plain `token` only off the tunnel (LAN http); via Cloudflare it must be `sealed`.
-Providers: claude-code (`claude -p` with CLAUDE_CODE_OAUTH_TOKEN), anthropic, openai, gemini (API keys, plain HTTPS).
+Providers: claude-code (`claude -p` with CLAUDE_CODE_OAUTH_TOKEN), anthropic, openai, gemini (API keys, plain HTTPS) + openrouter (OPENROUTER_API_KEY).
   POST /api/claude/newgame  resets Claude's per-game notes (a rematch skips the squad call)
   GET  /api/history[/<id>]  match history (SQLite, see match_history.py)
   POST /api/history         {record}: a finished game -> {id}
@@ -26,20 +26,33 @@ invite link /i/<code> (owner: "Invite friend" on the title screen; first owner l
   owner only: GET /api/access, POST /api/access/invite, POST /api/access/revoke {id}
 Usage: python3 remote_server.py [port]   (binds 0.0.0.0, meant for a LAN)
 Env: CLAUDE_MODEL (e.g. sonnet), CLAUDE_EFFORT (low/medium/high), CLAUDE_BIN.
-Secrets: ~/.config/ga-player.env (GA_TOKEN_FILE), mode 600, lines CLAUDE_CODE_OAUTH_TOKEN= / ANTHROPIC_API_KEY= / OPENAI_API_KEY= / GEMINI_API_KEY=.
+Secrets: ~/.config/ga-player.env (GA_TOKEN_FILE), mode 600, lines CLAUDE_CODE_OAUTH_TOKEN= / ANTHROPIC_API_KEY= / OPENAI_API_KEY= / GEMINI_API_KEY= / OPENROUTER_API_KEY=.
 """
-import base64, json, os, re, subprocess, sys, threading, time, traceback, urllib.request, urllib.error
+import base64, json, os, re, subprocess, sys, threading, time, traceback, urllib.parse, urllib.request, urllib.error
 import match_history
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlparse
 
 CLAUDE = os.environ.get("CLAUDE_BIN") or os.path.expanduser("~/.local/bin/claude")
 SETTINGS_FILE = os.path.expanduser("~/.config/ga-player.json")
-MODELS, EFFORTS = ("sonnet", "opus", "haiku"), ("low", "medium", "high")
-# provider -> (env var holding its secret, default model). API models are free text (checked by API_MODEL).
-PROVIDERS = {"claude-code": ("CLAUDE_CODE_OAUTH_TOKEN", "sonnet"), "anthropic": ("ANTHROPIC_API_KEY", "claude-sonnet-5-5"),
-             "openai": ("OPENAI_API_KEY", "gpt-6.2-sol"), "gemini": ("GEMINI_API_KEY", "gemini-3.8-flash")}
-API_MODEL = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:-]{0,79}")
+MODELS, EFFORTS = ("sonnet", "opus", "haiku"), ("none", "minimal", "low", "medium", "high", "xhigh")
+OPENROUTER_KEY_ENV = "OPENROUTER_API_KEY"
+# Providers whose models always treat "low" as lowest effort and bypass the OpenRouter key prerequisite.
+OPENROUTER_BYPASS_PROVIDERS = {"claude-code"}
+PROVIDER_TO_OPENROUTER_PREFIX = {
+    "anthropic": "anthropic/",
+    "openai": "openai/",
+    "gemini": "google/",
+}
+# provider -> (env var holding its secret, default model).
+PROVIDERS = {
+    "claude-code": ("CLAUDE_CODE_OAUTH_TOKEN", "sonnet"),
+    "anthropic": ("ANTHROPIC_API_KEY", "claude-sonnet-5-5"),
+    "openai": ("OPENAI_API_KEY", "gpt-6.2-sol"),
+    "gemini": ("GEMINI_API_KEY", "gemini-3.8-flash"),
+    "openrouter": (OPENROUTER_KEY_ENV, "openrouter/auto"),
+}
+API_MODEL = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:/-]{0,119}")
 # Below the minimum for this game (Gemini 3.5 Flash-Lite picked a DEMO squad and wasted AoE, 2026-12-16).
 TOO_WEAK = re.compile(r"lite|nano", re.I)
 import access, html
@@ -61,10 +74,41 @@ def save_settings(**changes):
         json.dump(merged, f)
 
 
+def has_openrouter_key(keys=None):
+    k = keys if keys is not None else secrets_file()
+    return bool((k or {}).get(OPENROUTER_KEY_ENV))
+
+
+def provider_bypasses_openrouter(provider):
+    return provider in OPENROUTER_BYPASS_PROVIDERS
+
+
+def is_provider_enabled(provider, keys=None):
+    if provider not in PROVIDERS:
+        return False
+    if provider_bypasses_openrouter(provider):
+        return True
+    return has_openrouter_key(keys)
+
+
+def default_effort_for_provider(provider, model=None):
+    if provider_bypasses_openrouter(provider):
+        return "low"
+    entry = catalog_entry(provider, model) if model else None
+    if entry and entry.get("efforts"):
+        return entry["efforts"][0]
+    return None
+
+
 def guest_default():
     """The owner's default AI for guests (Setting > Agent setup), else access.GUEST on Claude Code."""
     d = saved_settings().get("guestDefault")
-    return d if isinstance(d, dict) and d.get("provider") in PROVIDERS else {"provider": "claude-code", **access.GUEST}
+    if isinstance(d, dict) and d.get("provider") in PROVIDERS:
+        eff = d.get("effort")
+        if provider_bypasses_openrouter(d["provider"]) and not eff:
+            eff = "low"
+        return {"provider": d["provider"], "model": d["model"], "effort": eff}
+    return {"provider": "claude-code", "effort": "low", **{k: v for k, v in access.GUEST.items() if k != "effort"}}
 
 
 def guest_allowed(provider, model):
@@ -72,23 +116,30 @@ def guest_allowed(provider, model):
     return (provider, model) == (d["provider"], d["model"]) or [provider, model] in saved_settings().get("guestAllow", [])
 
 
-GUEST_PICK = {}  # guest id -> {provider, model} picked in PLAY (in memory: a restart falls back to the default)
+GUEST_PICK = {}  # guest id -> {provider, model, effort?} picked in PLAY (in memory: a restart falls back to the default)
 
 
 def settings():
-    """Provider/model/effort chosen in the app, else CLAUDE_MODEL / CLAUDE_EFFORT, else Claude Code sonnet medium.
-    Guests: their PLAY pick if it is still on the owner's allow list, else the guest default; effort is always the default's."""
+    """Provider/model/effort chosen in the app, else CLAUDE_MODEL / CLAUDE_EFFORT, else Claude Code sonnet low.
+    Guests: their PLAY pick if it is still on the owner's allow list, else the guest default."""
     if access.current().get("role") == "guest":
         d, pick = guest_default(), GUEST_PICK.get(access.current().get("id")) or {}
         use = pick if guest_allowed(pick.get("provider"), pick.get("model")) else d
-        return {"provider": use["provider"], "model": use["model"], "effort": d.get("effort") or "medium"}
+        chosen_effort = pick.get("effort") if pick.get("effort") is not None else d.get("effort")
+        eff = resolve_effort_choice(use["provider"], use["model"], chosen_effort)
+        return {"provider": use["provider"], "model": use["model"], "effort": eff}
     saved = saved_settings()
     provider = saved.get("provider") if saved.get("provider") in PROVIDERS else "claude-code"
+    if not is_provider_enabled(provider):
+        provider = "claude-code"
     model = saved.get("model") or (os.environ.get("CLAUDE_MODEL") if provider == "claude-code" else None) or PROVIDERS[provider][1]
     if TOO_WEAK.search(model):
         model = PROVIDERS[provider][1]
-    return {"provider": provider, "model": model,
-            "effort": saved.get("effort") or os.environ.get("CLAUDE_EFFORT") or "medium"}
+    raw_effort = saved.get("effort") if "effort" in saved else os.environ.get("CLAUDE_EFFORT")
+    eff = resolve_effort_choice(provider, model, raw_effort)
+    return {"provider": provider, "model": model, "effort": eff}
+
+
 TOKEN_FILE = os.path.expanduser(os.environ.get("GA_TOKEN_FILE", "~/.config/ga-player.env"))
 
 lock = threading.Lock()  # one Claude call at a time
@@ -100,10 +151,14 @@ try:
         player.update(json.load(f))
 except (OSError, ValueError):
     pass
+
+
 def api_version():
     """The API version, from api-version.js (one number shared by the page and the server)."""
     with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "api-version.js")) as f:
         return int(re.search(r"GA_API_VERSION = (\d+)", f.read()).group(1))
+
+
 API_VERSION = api_version()
 last_api = [0.0]  # time of the last signed-in /api/ request: the deploy waits until nobody has played for a while
 USAGE_LOG = os.path.expanduser("~/.config/ga-claude-usage.log")
@@ -167,25 +222,96 @@ def secrets_file():
 
 
 MODELS_FILE = os.path.expanduser("~/.config/ga-models.json")
-CHEAP = re.compile(r"nano|lite|mini|haiku|flash|small", re.I)  # cheapest tiers first, for the key test
+CHEAP = re.compile(r"nano|lite|mini|haiku|flash|small", re.I)  # cheapest tiers first, fallback heuristic
+
+
+def _http_get_json(url, headers):
+    with urllib.request.urlopen(urllib.request.Request(url, headers=headers), timeout=30) as r:
+        return json.load(r)
 
 
 def fetch_models(provider, key):
     """The provider's current model ids, from its own models endpoint (needs the key; also proves the key works)."""
     if provider == "claude-code":
         return ["haiku", "sonnet", "opus"]  # CLI aliases always point at the latest of each
-    def get(url, headers):
-        with urllib.request.urlopen(urllib.request.Request(url, headers=headers), timeout=30) as r:
-            return json.load(r)
+    if provider == "openrouter":
+        qs = urllib.parse.urlencode({
+            "sort": "pricing-low-to-high",
+            "min_price": "0.000001",
+            "endpoints": "/api/v1/chat/completions",
+        })
+        data = _http_get_json(f"https://openrouter.ai/api/v1/models?{qs}", {"Authorization": "Bearer " + key})
+        return [m["id"] for m in data.get("data", []) if m.get("id") and not str(m["id"]).startswith("~")]
     if provider == "anthropic":
-        ids = [m["id"] for m in get("https://api.anthropic.com/v1/models?limit=1000", {"x-api-key": key, "anthropic-version": "2023-06-01"}).get("data", [])]
+        ids = [m["id"] for m in _http_get_json("https://api.anthropic.com/v1/models?limit=1000", {"x-api-key": key, "anthropic-version": "2023-06-01"}).get("data", [])]
     elif provider == "openai":
-        ids = [m["id"] for m in get("https://api.openai.com/v1/models", {"authorization": "Bearer " + key}).get("data", [])
+        ids = [m["id"] for m in _http_get_json("https://api.openai.com/v1/models", {"authorization": "Bearer " + key}).get("data", [])
                if m["id"].startswith("gpt-") and not re.search(r"audio|realtime|tts|image|transcribe|search|embed|instruct", m["id"])]
     else:
-        ids = [m["name"].split("/", 1)[1] for m in get("https://generativelanguage.googleapis.com/v1beta/models?pageSize=1000", {"x-goog-api-key": key}).get("models", [])
+        ids = [m["name"].split("/", 1)[1] for m in _http_get_json("https://generativelanguage.googleapis.com/v1beta/models?pageSize=1000", {"x-goog-api-key": key}).get("models", [])
                if m["name"].startswith("models/gemini-") and "generateContent" in m.get("supportedGenerationMethods", [])]
     return sorted(set(ids))
+
+
+def fetch_openrouter_catalog(or_key, query=None, input_weight=1.0, output_weight=3.0):
+    """Query OpenRouter /api/v1/models (with optional `q` filter) and return exact model entries with ordered `efforts`."""
+    params = {
+        "sort": "pricing-low-to-high",
+        "min_price": "0.000001",
+        "endpoints": "/api/v1/chat/completions",
+    }
+    if query:
+        params["q"] = query
+    url = "https://openrouter.ai/api/v1/models?" + urllib.parse.urlencode(params)
+    raw_models = _http_get_json(url, {"Authorization": "Bearer " + or_key}).get("data", [])
+
+    entries = []
+    for m in raw_models:
+        model_id = m.get("id") or ""
+        if not model_id or str(model_id).startswith("~"):
+            continue
+        pricing = m.get("pricing") or {}
+        try:
+            p_in = float(pricing.get("prompt", "-1"))
+            p_out = float(pricing.get("completion", "-1"))
+        except (TypeError, ValueError):
+            continue
+        if p_in <= 0 or p_out <= 0:
+            continue
+
+        supported = set(m.get("supported_parameters") or [])
+        has_reasoning = bool({"reasoning", "include_reasoning", "reasoning_effort"} & supported)
+        efforts = ["none", "minimal", "low", "medium", "high", "xhigh"] if has_reasoning else []
+        score = (p_in * input_weight) + (p_out * output_weight)
+        entries.append({
+            "id": model_id,  # exact OpenRouter model name as-is
+            "name": m.get("name") or model_id,
+            "promptPrice": p_in,
+            "completionPrice": p_out,
+            "weightedCost": score,
+            "efforts": efforts,
+            "lowestEffort": efforts[0] if efforts else None,
+        })
+
+    entries.sort(key=lambda x: (x["weightedCost"], x["id"]))
+    return entries
+
+
+def _matches_provider_model_id(provider, candidate_id, direct_available_set):
+    """Cross-check an OpenRouter model ID against a provider's direct `getModels` IDs."""
+    if not direct_available_set:
+        return True
+    if candidate_id in direct_available_set:
+        return True
+    # OpenRouter uses `author/model-slug`; direct endpoints often use `model-slug` or `models/model-slug`.
+    tail = candidate_id.split("/", 1)[-1]
+    if tail in direct_available_set or f"models/{tail}" in direct_available_set:
+        return True
+    if provider == "gemini":
+        norm_tail = tail.replace(".", "-")
+        if norm_tail in direct_available_set or f"models/{norm_tail}" in direct_available_set:
+            return True
+    return False
 
 
 def latest_only(ids):
@@ -213,36 +339,170 @@ def cheapest(models):
     return min(models, key=lambda m: (min([tiers.index(t.lower()) for t in CHEAP.findall(m)] or [99]), m))
 
 
+def cheapest_with_effort(entries):
+    """Given catalog entries [{id, efforts, weightedCost, ...}], return {id, effort, efforts, weightedCost}."""
+    if not entries:
+        return None
+    best = min(entries, key=lambda x: (x.get("weightedCost", float("inf")), x["id"]))
+    efforts = list(best.get("efforts") or [])
+    return {
+        "id": best["id"],
+        "effort": efforts[0] if efforts else None,
+        "efforts": efforts,
+        "weightedCost": best.get("weightedCost"),
+    }
+
+
 def model_lists(refresh=False):
-    """{provider: [model ids]} for every provider with a saved key, cached a day in MODELS_FILE."""
+    """Build per-provider model lists + catalog with ordered efforts, cross-checked with getModels & OpenRouter gate."""
     try:
         with open(MODELS_FILE) as f:
             cache = json.load(f)
     except (OSError, ValueError):
         cache = {}
-    keys, out, changed = secrets_file(), {}, False
-    for p, (env, _) in PROVIDERS.items():
-        if not keys.get(env):
-            continue
-        hit = cache.get(p) or {}
-        if refresh or not hit.get("models") or time.time() - hit.get("at", 0) > 86400:
+    keys = secrets_file()
+    or_key = keys.get(OPENROUTER_KEY_ENV)
+    out, catalog, changed = {}, {}, False
+
+    # Refresh OpenRouter catalog if an OpenRouter key is present
+    or_hit = cache.get("openrouter") or {}
+    if or_key:
+        if refresh or not or_hit.get("catalog") or time.time() - or_hit.get("at", 0) > 86400:
             try:
-                hit = {"models": fetch_models(p, keys[env]), "at": time.time()}
-                cache[p], changed = hit, True
+                or_entries = fetch_openrouter_catalog(or_key)
+                or_hit = {
+                    "models": [e["id"] for e in or_entries],
+                    "catalog": or_entries,
+                    "at": time.time(),
+                }
+                cache["openrouter"], changed = or_hit, True
             except (OSError, ValueError, KeyError):
-                hit = {**hit, "at": time.time()}  # keep the old list and retry tomorrow, not on every status poll
+                or_hit = {**or_hit, "at": time.time()}
+                cache["openrouter"], changed = or_hit, True
+
+    or_all_entries = or_hit.get("catalog") or []
+
+    for p, (env, _) in PROVIDERS.items():
+        if p == "claude-code":
+            # Always bypasses OpenRouter gate; "low" is always lowest effort for any model.
+            hit = cache.get(p) or {}
+            if refresh or not hit.get("models"):
+                hit = {"models": fetch_models(p, ""), "at": time.time()}
                 cache[p], changed = hit, True
-        out[p] = latest_only(hit.get("models") or [])
+            c_ids = hit.get("models") or ["haiku", "sonnet", "opus"]
+            out[p] = c_ids
+            catalog[p] = [
+                {
+                    "id": mid,
+                    "name": mid,
+                    "efforts": ["low", "medium", "high"],
+                    "lowestEffort": "low",
+                    "weightedCost": None,
+                }
+                for mid in c_ids
+            ]
+            continue
+
+        if p == "openrouter":
+            if not or_key:
+                continue
+            out[p] = [e["id"] for e in or_all_entries]
+            catalog[p] = or_all_entries
+            continue
+
+        # Provider requires OpenRouter key first; cross-check against both OpenRouter and direct getModels when key exists
+        if not or_key:
+            continue
+
+        direct_models = None
+        if keys.get(env):
+            hit = cache.get(p) or {}
+            if refresh or not hit.get("models") or time.time() - hit.get("at", 0) > 86400:
+                try:
+                    hit = {"models": fetch_models(p, keys[env]), "at": time.time()}
+                    cache[p], changed = hit, True
+                except (OSError, ValueError, KeyError):
+                    hit = {**hit, "at": time.time()}
+                    cache[p], changed = hit, True
+            direct_models = set(hit.get("models") or [])
+
+        prefix = PROVIDER_TO_OPENROUTER_PREFIX.get(p, f"{p}/")
+        matched = [
+            dict(e) for e in or_all_entries
+            if str(e.get("id", "")).startswith(prefix)
+            and _matches_provider_model_id(p, e["id"], direct_models)
+        ]
+        if not matched and direct_models:
+            # Fallback if OpenRouter slug naming differs while direct getModels succeeded
+            matched = [
+                {
+                    "id": mid,
+                    "name": mid,
+                    "efforts": ["low", "medium", "high"],
+                    "lowestEffort": "low",
+                    "weightedCost": None,
+                }
+                for mid in sorted(direct_models)
+            ]
+
+        out[p] = [e["id"] for e in matched]
+        catalog[p] = matched
+
     if changed:
         os.makedirs(os.path.dirname(MODELS_FILE), exist_ok=True)
         with open(MODELS_FILE, "w") as f:
             json.dump(cache, f)
+
+    model_lists._last_catalog = catalog
     return out
+
+
+def current_model_catalog():
+    if not hasattr(model_lists, "_last_catalog"):
+        model_lists()
+    return getattr(model_lists, "_last_catalog", {})
+
+
+def catalog_entry(provider, model):
+    cat = current_model_catalog().get(provider) or []
+    for item in cat:
+        if item.get("id") == model:
+            return item
+    return None
+
+
+def efforts_for_model(provider, model):
+    if provider_bypasses_openrouter(provider):
+        return ["low", "medium", "high"]
+    entry = catalog_entry(provider, model)
+    if entry is not None:
+        return list(entry.get("efforts") or [])
+    return []
+
+
+def resolve_effort_choice(provider, model, requested_effort):
+    efforts = efforts_for_model(provider, model)
+    if provider_bypasses_openrouter(provider):
+        if requested_effort in efforts:
+            return requested_effort
+        return "low"
+    if not efforts:
+        return None
+    if requested_effort in efforts:
+        return requested_effort
+    return efforts[0]
 
 
 def token(provider=None):
     """The saved token/key of a provider (default: the one in use)."""
-    return secrets_file().get(PROVIDERS[provider or settings()["provider"]][0])
+    p = provider or settings()["provider"]
+    if p == "openrouter":
+        return secrets_file().get(OPENROUTER_KEY_ENV)
+    tok = secrets_file().get(PROVIDERS[p][0])
+    # If a provider requires OpenRouter and has no direct key, OpenRouter key can still be used via OpenRouter routing
+    if not tok and not provider_bypasses_openrouter(p):
+        return secrets_file().get(OPENROUTER_KEY_ENV)
+    return tok
 
 
 def save_token(provider, tok):
@@ -289,10 +549,31 @@ def post_json(url, body, headers, timeout):
 
 def run_api(provider, model, effort, prompt, key, system, timeout):
     """One call to an API provider -> (text, usage in Anthropic field names)."""
+    if provider == "openrouter":
+        body = {
+            "model": model,
+            "messages": [
+                {"role": "system", "content": system},
+                {"role": "user", "content": prompt},
+            ],
+            "max_tokens": 16000,
+        }
+        if effort:
+            body["reasoning"] = {"effort": effort}
+        res = post_json("https://openrouter.ai/api/v1/chat/completions", body, {"Authorization": "Bearer " + key}, timeout)
+        msg = ((res.get("choices") or [{}])[0].get("message") or {})
+        u = res.get("usage") or {}
+        cached = ((u.get("prompt_tokens_details") or {}).get("cached_tokens")) or 0
+        return str(msg.get("content") or ""), {
+            "input_tokens": max(0, (u.get("prompt_tokens") or 0) - cached),
+            "cache_read_input_tokens": cached,
+            "output_tokens": u.get("completion_tokens") or 0,
+        }
     if provider == "anthropic":
         body = {"model": model, "max_tokens": 16000, "messages": [{"role": "user", "content": prompt}],
-                "system": [{"type": "text", "text": system, "cache_control": {"type": "ephemeral"}}],
-                "output_config": {"effort": effort}}
+                "system": [{"type": "text", "text": system, "cache_control": {"type": "ephemeral"}}]}
+        if effort:
+            body["output_config"] = {"effort": effort}
         headers = {"x-api-key": key, "anthropic-version": "2023-06-01"}
         if "haiku" not in model:  # on a safety decline, the API re-runs the request on a fallback model
             body["fallbacks"] = "default"
@@ -302,16 +583,17 @@ def run_api(provider, model, effort, prompt, key, system, timeout):
             raise ValueError("Anthropic declined the request")
         return "".join(b.get("text", "") for b in res.get("content", []) if b.get("type") == "text"), res.get("usage") or {}
     if provider == "openai":
-        res = post_json("https://api.openai.com/v1/responses",
-                        {"model": model, "instructions": system, "input": prompt, "reasoning": {"effort": effort}, "max_output_tokens": 25000},
-                        {"authorization": "Bearer " + key}, timeout)
+        body = {"model": model, "instructions": system, "input": prompt, "max_output_tokens": 25000}
+        if effort:
+            body["reasoning"] = {"effort": effort}
+        res = post_json("https://api.openai.com/v1/responses", body, {"authorization": "Bearer " + key}, timeout)
         text = "".join(c.get("text", "") for o in res.get("output", []) if o.get("type") == "message"
                        for c in o.get("content", []) if c.get("type") == "output_text")
         u = res.get("usage") or {}
         cached = (u.get("input_tokens_details") or {}).get("cached_tokens") or 0
         return text, {"input_tokens": (u.get("input_tokens") or 0) - cached, "cache_read_input_tokens": cached, "output_tokens": u.get("output_tokens")}
     # gemini: medium = the model's own default thinking level
-    gen = {"thinkingConfig": {"thinkingLevel": effort}} if effort != "medium" else {}
+    gen = {"thinkingConfig": {"thinkingLevel": effort}} if (effort and effort != "medium") else {}
     res = post_json(f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent",
                     {"systemInstruction": {"parts": [{"text": system}]}, "contents": [{"role": "user", "parts": [{"text": prompt}]}], "generationConfig": gen},
                     {"x-goog-api-key": key}, timeout)
@@ -328,7 +610,7 @@ def run_claude(prompt, tok, system="You are a helpful assistant.", timeout=240, 
     use = use or settings()
     if use["provider"] != "claude-code":
         try:
-            text, usage = run_api(use["provider"], use["model"], use["effort"], prompt, tok, system, timeout)
+            text, usage = run_api(use["provider"], use["model"], use.get("effort"), prompt, tok, system, timeout)
         except urllib.error.HTTPError as e:
             return "", f"{use['provider']} HTTP {e.code}: " + e.read().decode(errors="replace")[:300]
         except (OSError, ValueError) as e:
@@ -337,8 +619,9 @@ def run_claude(prompt, tok, system="You are a helpful assistant.", timeout=240, 
         player["game"]["model"] = use["model"]
         return text, ""
     env = dict(os.environ, CLAUDE_CODE_OAUTH_TOKEN=tok)
+    eff = use.get("effort") or "low"
     # A bare system prompt, no tools, MCP servers or skills: about 7k tokens a call instead of 25k.
-    cmd = [CLAUDE, "-p", "--tools", "", "--system-prompt", system, "--strict-mcp-config", "--disable-slash-commands", "--output-format", "json"] + ["--model", use["model"], "--effort", use["effort"]]
+    cmd = [CLAUDE, "-p", "--tools", "", "--system-prompt", system, "--strict-mcp-config", "--disable-slash-commands", "--output-format", "json"] + ["--model", use["model"], "--effort", eff]
     out = subprocess.run(cmd, input=prompt, capture_output=True, text=True, timeout=timeout, env=env, cwd=os.path.expanduser("~"))
     try:
         res = json.loads(out.stdout)
@@ -462,12 +745,21 @@ def review(data):
 
 
 def fallbacks():
-    """The provider in use, then (owner only) every other provider with a saved key, on its default model."""
+    """The provider in use, then (owner only) every other enabled provider with a key/token."""
     cur = settings()
     if access.current().get("role") == "guest":
         return [cur]
     keys = secrets_file()
-    return [cur] + [{"provider": p, "model": m, "effort": "medium"} for p, (env, m) in PROVIDERS.items() if p != cur["provider"] and keys.get(env)]
+    out = [cur]
+    for p, (env, m) in PROVIDERS.items():
+        if p == cur["provider"] or not is_provider_enabled(p, keys):
+            continue
+        cat = current_model_catalog().get(p) or []
+        best = cheapest_with_effort(cat)
+        chosen_model = best["id"] if best else m
+        chosen_effort = best["effort"] if best else ("low" if provider_bypasses_openrouter(p) else None)
+        out.append({"provider": p, "model": chosen_model, "effort": chosen_effort})
+    return out
 
 
 def ask(kind, payload, state):
@@ -475,11 +767,9 @@ def ask(kind, payload, state):
     uses = [u for u in fallbacks() if token(u["provider"])]
     if not uses:
         return {"error": "no token or API key saved for " + settings()["provider"]}
-    # Cloudflare's tunnel drops a request after 100 s (HTTP 524, the page then sees "no reply"): waiting for the
-    # lock (an earlier call still running) plus every provider must fit in ASK_BUDGET, so the player gets a real error.
     deadline = time.monotonic() + ASK_BUDGET
     with lock:
-        try:  # the other pod may have played the last decision (blue-green deploy): continue from its plan
+        try:
             with open(AI_STATE) as f:
                 player.update(json.load(f))
         except (OSError, ValueError):
@@ -519,7 +809,7 @@ def ask(kind, payload, state):
         player["note"] = str(ans.get("note") or player["note"])[:300]
         player["plan"] = str(ans.get("plan") or player["plan"])[:800]
         player["error"] = ""
-        if errors:  # answered, but by a fallback provider: tell the player
+        if errors:
             ans["fallback"] = f"{uses[0]['provider']} failed, {use['provider']} {use['model']} answered"
         player["last"] = f"{kind}: {json.dumps(ans, ensure_ascii=False)}"[:1200]
         print(time.strftime("%H:%M:%S"), player["last"], flush=True)
@@ -532,17 +822,17 @@ def ask(kind, payload, state):
 
 
 def remix_version():
-    """Our own build label: date + short hash of the deployed ga-hangar commit (shown as "Fork <upstream> Remix <this>")."""
     try:
         return subprocess.run(["git", "log", "-1", "--format=%cd-%h", "--date=format:%y%m%d"], capture_output=True, text=True,
                               cwd=os.path.dirname(os.path.abspath(__file__)), timeout=5).stdout.strip()
     except (OSError, subprocess.TimeoutExpired):
         return ""
-REMIX = remix_version()  # the Pi restarts the server on every deploy
+
+
+REMIX = remix_version()
 
 
 def page(body, lead="Members only · เฉพาะเพื่อนที่ได้รับเชิญ"):
-    """Sign-in pages strangers can reach: a neutral "Hangar" card, no game name or art (friends-only, nothing for scanners to recognise)."""
     return """<!doctype html><html lang="th"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="robots" content="noindex,nofollow"><meta name="theme-color" content="#050b14"><title>Hangar</title>
 <style>
@@ -568,9 +858,6 @@ button:active{transform:translateY(1px)}
 
 
 def google_button(code):
-    """Google Identity Services: One Tap (FedCM sheet on Android, signs in with one tap, no second chooser) plus the button as fallback.
-    The credential goes to /auth/google (with the invite code, if any); the server's token check takes a moment, so the
-    card shows "signing in" at once and ignores further taps (users tapped twice when nothing seemed to happen)."""
     return f"""<script src="https://accounts.google.com/gsi/client" async></script>
 <div id="g_id_onload" data-client_id="{html.escape(access.google_client_id())}" data-callback="gaGoogle" data-auto_prompt="true"
  data-use_fedcm_for_prompt="true" data-itp_support="true" data-cancel_on_tap_outside="false" data-context="signin"></div>
@@ -583,22 +870,22 @@ fetch('/auth/google',{{method:'POST',headers:{{'content-type':'application/json'
 
 
 class Handler(SimpleHTTPRequestHandler):
-    server_version, sys_version = "httpd", ""  # don't advertise Python to scanners
+    server_version, sys_version = "httpd", ""
 
     def log_message(self, *args):
         pass
 
     def end_headers(self):
         self.send_header("x-robots-tag", "noindex, nofollow")
-        self.send_header("referrer-policy", "strict-origin")  # invite codes stay out of Referer; Google sign-in needs the origin
+        self.send_header("referrer-policy", "strict-origin")
         if self.cookie_out:
             secure = "; Secure" if self.headers.get("x-forwarded-proto") == "https" else ""
-            age = 0 if self.cookie_out == "-" else access.COOKIE_AGE  # "-" = logged out: the browser drops the cookie
+            age = 0 if self.cookie_out == "-" else access.COOKIE_AGE
             self.send_header("set-cookie", f"{access.COOKIE}={self.cookie_out}; Path=/; Max-Age={age}; HttpOnly; SameSite=Lax{secure}")
         super().end_headers()
 
     def bare(self, code, body=b"Not Found", ctype="text/plain", extra=()):
-        self.close_connection = True  # an unread request body must not leak into the next request
+        self.close_connection = True
         self.send_response(code)
         for k, v in extra:
             self.send_header(k, v)
@@ -609,13 +896,10 @@ class Handler(SimpleHTTPRequestHandler):
         self.wfile.write(body)
 
     def parse_request(self):
-        """Access gate, before any method runs: without a session every path is a bare 404."""
-        self.cookie_out = ""  # the handler lives across keep-alive requests
+        self.cookie_out = ""
         if not super().parse_request():
             return False
         path = urlparse(self.path).path
-        # Deploy only: on the Pi itself. The tunnel also connects from localhost but always adds cf-connecting-ip,
-        # so strangers keep getting the bare 404.
         if path == "/healthz" and self.client_address[0] == "127.0.0.1" and not self.headers.get("cf-connecting-ip"):
             self.bare(200, json.dumps({"idle": round(time.time() - last_api[0]), "remix": REMIX, "api": API_VERSION}).encode(), "application/json")
             return False
@@ -623,7 +907,7 @@ class Handler(SimpleHTTPRequestHandler):
         access.set_current(user)
         if user and path.startswith("/api/"):
             v = self.headers.get("x-ga-api")
-            if v and v != str(API_VERSION):  # a page from a retired version: it shows "new version" and reloads
+            if v and v != str(API_VERSION):
                 self.bare(426, json.dumps({"error": f"game updated: page API {v}, server API {API_VERSION}; reload", "api": API_VERSION}).encode(), "application/json")
                 return False
             last_api[0] = time.time()
@@ -638,13 +922,13 @@ class Handler(SimpleHTTPRequestHandler):
             return False
         if not user:
             if self.command == "GET" and access.google_client_id():
-                self.bare(303, b"", extra=[("location", "/login")])  # strangers land on Google sign-in (user's choice)
+                self.bare(303, b"", extra=[("location", "/login")])
             else:
                 self.bare(404)
             return False
         owner = user["role"] == "owner"
         if path in ("/", "/index.html"):
-            self.cookie_out = user["token"]  # slide the 400-day cookie forward
+            self.cookie_out = user["token"]
         if path == "/api/logout" and self.command == "POST":
             access.logout(user["token"])
             self.cookie_out = "-"
@@ -658,7 +942,7 @@ class Handler(SimpleHTTPRequestHandler):
             self.send_json({"error": "owner only"}, 403)
             return False
         if path == "/api/claude/review" and not owner:
-            self.send_json({"ok": True, "skipped": "guest game"})  # guests' games don't cost a review call or rewrite the playbook
+            self.send_json({"ok": True, "skipped": "guest game"})
             return False
         if path == "/api/access":
             self.send_json(access.listing())
@@ -681,7 +965,6 @@ class Handler(SimpleHTTPRequestHandler):
         return True
 
     def google_auth(self, user):
-        """POST {credential, code?}: signed in -> link Google to this player; else log in a linked or invited Google account."""
         try:
             data = self.read_json()
         except ValueError:
@@ -706,7 +989,6 @@ class Handler(SimpleHTTPRequestHandler):
         info = access.invite_info(code) if self.command == "GET" else None
         if not info:
             return self.bare(404)
-        # A device link still needs a button press: link previews (LINE etc.) must not use it up.
         field = (f'<p class="note">เพิ่มเครื่องนี้ให้ <b>{html.escape(info["name"])}</b><br>Add this device</p>' if info["name"] else
                  '<label for="n">ใส่ชื่อที่จะใช้เล่น / Your name</label><input id="n" name="name" maxlength="30" required autofocus autocomplete="nickname">')
         google = "" if info["name"] or not access.google_client_id() else '<div class="or">หรือ · or</div>' + google_button(code)
@@ -732,12 +1014,30 @@ class Handler(SimpleHTTPRequestHandler):
         if url.path == "/api/claude/pubkey":
             return self.send_json({"spki": e2ee_public()})
         if url.path == "/api/claude/status":
-            keys = {p: bool(v) for p, v in ((p, secrets_file().get(e)) for p, (e, _) in PROVIDERS.items())}
+            secrets = secrets_file()
+            keys = {p: bool(v) for p, v in ((p, secrets.get(e)) for p, (e, _) in PROVIDERS.items())}
+            enabled_providers = {p: is_provider_enabled(p, secrets) for p in PROVIDERS}
             owner = access.current().get("role") != "guest"
             d = guest_default()
             allow = [[d["provider"], d["model"]]] + [a for a in saved_settings().get("guestAllow", []) if a != [d["provider"], d["model"]]]
-            extra = {"models": model_lists(), "guestDefault": d, "guestAllow": allow, "usage": usage_summary()} if owner else {"guestAllow": allow}
-            return self.send_json({"hasToken": bool(token()), "keys": keys, "owner": owner, **settings(), **player, **extra})
+            cur = settings()
+            cur_efforts = efforts_for_model(cur["provider"], cur["model"])
+            cheapest_pick = cheapest_with_effort(current_model_catalog().get(cur["provider"]) or [])
+            extra = {
+                "models": model_lists(),
+                "modelCatalog": current_model_catalog(),
+                "efforts": cur_efforts,
+                "cheapest": cheapest_pick,
+                "hasOpenRouterKey": has_openrouter_key(secrets),
+                "enabledProviders": enabled_providers,
+                "guestDefault": d,
+                "guestAllow": allow,
+                "usage": usage_summary(),
+            } if owner else {
+                "guestAllow": allow,
+                "efforts": cur_efforts,
+            }
+            return self.send_json({"hasToken": bool(token()), "keys": keys, "owner": owner, **cur, **player, **extra})
         if url.path == "/api/history":
             return self.send_json(match_history.listing())
         if url.path == "/api/sync":
@@ -757,25 +1057,37 @@ class Handler(SimpleHTTPRequestHandler):
         if path == "/api/claude/settings" and access.current().get("role") == "guest":
             if not guest_allowed(data.get("provider"), data.get("model")):
                 return self.send_json({"error": "that model is not on the owner's guest list"}, 403)
-            GUEST_PICK[access.current().get("id")] = {"provider": data["provider"], "model": data["model"]}
-            return self.send_json({"ok": True, **settings()})
+            eff = resolve_effort_choice(data["provider"], data["model"], data.get("effort"))
+            GUEST_PICK[access.current().get("id")] = {"provider": data["provider"], "model": data["model"], "effort": eff}
+            return self.send_json({"ok": True, **settings(), "efforts": efforts_for_model(data["provider"], data["model"])})
         if path == "/api/claude/guest":
             d, allow = data.get("default") or {}, data.get("allow") or []
             pairs = [d] + [{"provider": a[0], "model": a[1]} for a in allow if isinstance(a, list) and len(a) == 2]
-            if d.get("effort") not in EFFORTS or any(x.get("provider") not in PROVIDERS or not API_MODEL.fullmatch(str(x.get("model", ""))) or TOO_WEAK.search(x["model"]) for x in pairs):
-                return self.send_json({"error": "unknown provider, model or effort"}, 400)
-            save_settings(guestDefault={"provider": d["provider"], "model": d["model"], "effort": d["effort"]}, guestAllow=[[x["provider"], x["model"]] for x in pairs[1:]])
+            if any(x.get("provider") not in PROVIDERS or not API_MODEL.fullmatch(str(x.get("model", ""))) or TOO_WEAK.search(x["model"]) for x in pairs):
+                return self.send_json({"error": "unknown provider or model"}, 400)
+            if any(not is_provider_enabled(x["provider"]) for x in pairs):
+                return self.send_json({"error": "OpenRouter API key required before enabling this provider"}, 400)
+            eff = resolve_effort_choice(d["provider"], d["model"], d.get("effort"))
+            save_settings(
+                guestDefault={"provider": d["provider"], "model": d["model"], "effort": eff},
+                guestAllow=[[x["provider"], x["model"]] for x in pairs[1:]],
+            )
             return self.send_json({"ok": True})
         if path == "/api/claude/settings":
             provider = data.get("provider", "claude-code")
             model = str(data.get("model", ""))
+            if provider not in PROVIDERS:
+                return self.send_json({"error": "unknown provider"}, 400)
+            if not is_provider_enabled(provider):
+                return self.send_json({"error": "OpenRouter API key is required before enabling this provider"}, 400)
             ok_model = model in MODELS if provider == "claude-code" else bool(API_MODEL.fullmatch(model))
             if TOO_WEAK.search(model):
                 return self.send_json({"error": "model too weak for this game: pick a Flash or larger model"}, 400)
-            if provider not in PROVIDERS or not ok_model or data.get("effort") not in EFFORTS:
-                return self.send_json({"error": "unknown provider, model or effort"}, 400)
-            save_settings(provider=provider, model=model, effort=data["effort"])  # keeps the guest settings in the same file
-            return self.send_json({"ok": True, **settings()})
+            if not ok_model:
+                return self.send_json({"error": "unknown model"}, 400)
+            eff = resolve_effort_choice(provider, model, data.get("effort"))
+            save_settings(provider=provider, model=model, effort=eff)
+            return self.send_json({"ok": True, **settings(), "efforts": efforts_for_model(provider, model)})
         if path == "/api/claude/token" and data.get("remove"):
             if data.get("provider") not in PROVIDERS:
                 return self.send_json({"error": "unknown provider"}, 400)
@@ -788,13 +1100,18 @@ class Handler(SimpleHTTPRequestHandler):
                     tok = e2ee_decrypt(str(data["sealed"])).strip()
                 except ValueError:
                     return self.send_json({"error": "Could not decrypt the key: reload the page and try again."}, 400)
-            elif self.headers.get("cf-connecting-ip"):  # came through the Cloudflare tunnel: plaintext would be readable there
+            elif self.headers.get("cf-connecting-ip"):
                 return self.send_json({"error": "Keys must be encrypted in the browser over the public URL: reload the page."}, 400)
-            else:  # LAN over http: no WebCrypto there, and nothing in between
+            else:
                 tok = str(data.get("token", "")).strip()
             if provider not in PROVIDERS or not re.fullmatch(r"[A-Za-z0-9_.\-]{20,400}", tok):
                 return self.send_json({"error": "That does not look like a token or API key."}, 400)
-            try:  # listing the models proves an API key; then one tiny call on the cheapest model
+
+            existing_keys = secrets_file()
+            if not provider_bypasses_openrouter(provider) and provider != "openrouter" and not existing_keys.get(OPENROUTER_KEY_ENV):
+                return self.send_json({"error": "Save an OpenRouter API key first before configuring this provider."}, 400)
+
+            try:
                 models = fetch_models(provider, tok)
             except urllib.error.HTTPError as e:
                 return self.send_json({"error": f"{provider} rejected this key: HTTP {e.code}"}, 400)
@@ -802,7 +1119,28 @@ class Handler(SimpleHTTPRequestHandler):
                 return self.send_json({"error": f"Could not list {provider} models: {e}"}, 500)
             if not models:
                 return self.send_json({"error": f"{provider} lists no usable models for this key."}, 400)
-            use = {"provider": provider, "model": cheapest(models), "effort": "low"}
+
+            # Cross-check against OpenRouter catalog when provider is not in bypass list
+            if not provider_bypasses_openrouter(provider) and provider != "openrouter":
+                or_key = existing_keys.get(OPENROUTER_KEY_ENV)
+                prefix = PROVIDER_TO_OPENROUTER_PREFIX.get(provider, f"{provider}/")
+                try:
+                    or_entries = fetch_openrouter_catalog(or_key)
+                except (OSError, ValueError, KeyError) as e:
+                    return self.send_json({"error": f"Could not cross-check OpenRouter models: {e}"}, 500)
+                direct_set = set(models)
+                cross_checked = [
+                    e for e in or_entries
+                    if str(e.get("id", "")).startswith(prefix) and _matches_provider_model_id(provider, e["id"], direct_set)
+                ]
+                pick = cheapest_with_effort(cross_checked) if cross_checked else None
+                test_model = pick["id"] if pick else cheapest(models)
+                test_effort = pick["effort"] if pick else None
+            else:
+                test_model = cheapest(models)
+                test_effort = "low" if provider_bypasses_openrouter(provider) else None
+
+            use = {"provider": provider, "model": test_model, "effort": test_effort}
             try:
                 out, err = run_claude("Reply with just: ok", tok, timeout=90, use=use)
             except (OSError, subprocess.TimeoutExpired) as e:
@@ -811,7 +1149,7 @@ class Handler(SimpleHTTPRequestHandler):
                 return self.send_json({"error": f"{provider} rejected this key: " + (out + err).strip()[-200:]}, 400)
             save_token(provider, tok)
             model_lists(refresh=True)
-            return self.send_json({"ok": True, "tested": use["model"]})
+            return self.send_json({"ok": True, "tested": use["model"], "effort": use["effort"]})
         if path == "/api/claude/review":
             threading.Thread(target=review, args=(data,), daemon=True).start()
             return self.send_json({"ok": True})
@@ -839,7 +1177,7 @@ class Handler(SimpleHTTPRequestHandler):
                 return self.send_json({"error": "unknown kind"}, 400)
             try:
                 return self.send_json(ask(data["kind"], data.get("payload"), data.get("state")))
-            except Exception as e:  # a bug here must reach the page as an error, not a dropped connection (Cloudflare 502)
+            except Exception as e:
                 traceback.print_exc()
                 return self.send_json({"error": f"server bug: {type(e).__name__}: {e}"[:300]}, 500)
         self.send_json({"error": "not found"}, 404)
@@ -848,5 +1186,5 @@ class Handler(SimpleHTTPRequestHandler):
 if __name__ == "__main__":
     port = int(sys.argv[1]) if len(sys.argv) > 1 else 8090
     match_history.init()
-    e2ee_public()  # RSA-4096 keygen can take a while on a Pi: do it before serving
+    e2ee_public()
     ThreadingHTTPServer(("0.0.0.0", port), Handler).serve_forever()
