@@ -135,7 +135,7 @@
   }
 
   function attackOutcomeStats(state, unit, target, weapon, engine) {
-    const accuracy = engine.attackAccuracy(state,unit,target);
+    const accuracy = engine.attackAccuracy(state,unit,target,weapon);
     const critFloor = Number.isFinite(unit.critFloorOverride)?unit.critFloorOverride:(unit.critBoost || (unit?.originalId||unit?.id) === "wing-zero-ew" || ((unit?.originalId||unit?.id) === "guncannon" && sumUpgrades(unit) >= 2)) ? 7 : 9;
     let hitFaces = 0;
     let criticalFaces = 0;
@@ -368,6 +368,7 @@
   }
 
   function twinBusterPattern(unit, rotation, engine, weapon=null) {
+    if(["paCannon","paMissile"].includes(weapon?.aoe))return engine.paPattern(unit,rotation,weapon).filter(h=>engine.inBounds(h.q,h.r));
     const source={x:unit.q,z:unit.r-(unit.q-(unit.q&1))/2};source.y=-source.x-source.z;
     const full=[
       {x:0,y:1,z:-1},{x:0,y:2,z:-2},{x:0,y:3,z:-3},
@@ -407,6 +408,7 @@
       for (const target of engine.legalWeaponTargets(state, unit, weapon)) {
         const isGarrison = !target.weapons;
         const evaluation=attackScore(state, unit, target, weapon, engine, isGarrison);
+        if(weapon.effect==="paAdjacentTargets"){const secondary=engine.paAdjacentTargets(state,unit,target).filter(t=>t!==target);evaluation.score+=secondary.reduce((n,t)=>n+attackScore(state,unit,t,weapon,engine,!t.weapons).score+weapon.timeline*6,0);}
         choices.push({ weapon, target, isGarrison, score: evaluation.score, killChance:evaluation.killChance, expectedDamage:evaluation.expectedIncoming, usefulDamage:evaluation.usefulDamage });
       }
     }
@@ -592,6 +594,9 @@
     const ownGarrisons = state.garrisons.filter(garrison => garrison.team === unit.team && engine.distance(unit, garrison) <= 3 && engine.hasLineOfSight(state, unit, garrison));
     const remote=engine.ownRws(state,unit),rwsAllies=engine.deployedRws(state,unit.team),enemyUnits=engine.livingEnemies(state,unit);
     const scores = {
+      "pa-all-in": attacks.some(a=>a.weapon.id==="pa-cannon-240")?85:-Infinity,
+      "pa-bulwark-siege": enemyUnits.length?62:-Infinity,
+      "pa-breaker-sweep": enemyUnits.some(t=>sumUpgrades(t)>0&&engine.distance(unit,t)<=2&&engine.hasLineOfSight(state,unit,t))?67:-Infinity,
       "psycho-frame-overload": sumUpgrades(unit)>0&&engine.allEnemies(state,unit).some(t=>engine.distance(unit,t)<=2&&engine.hasLineOfSight(state,unit,t))?32+sumUpgrades(unit)*14:-Infinity,
       "critical-rescue": card.id==="critical-rescue"?(()=>{const gs=state.garrisons.filter(g=>g.team===unit.team);const path=engine.bestMovementPath(state,unit,5,{},null,gs);return path&&engine.pathAdjacentTargets(path,gs).length?65+25*engine.pathAdjacentTargets(path,gs).length:-Infinity;})():-Infinity,
       "swift-appropriation": state.units.some(t=>t!==unit&&t.zone==="board"&&t.team!==unit.team&&engine.distance(unit,t)<=3&&engine.hasLineOfSight(state,unit,t)&&(t.energy||sumUpgrades(t)))?75:-Infinity,
@@ -771,6 +776,7 @@
 
   function shouldUseResponse(card, context = {}) {
     if (!card) return false;
+    if(["pa-protective-shot","pa-formative-strength","pa-systematic-elimination","pa-interference","pa-sayla-encouragement","pa-counter-attack"].includes(card.id))return true;
     if (card.id === "federation-shield") {
       if(context.blockValue!==undefined)return context.blockValue>=18;
       const damage = Math.max(0, context.damage || 0);

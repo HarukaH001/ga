@@ -4,11 +4,12 @@
 const D=root.GA_DATA||(typeof require==='function'?require('./data'):null);
 const KEY='ga-custom-teams-v1', DRAFT_PREFIX='ga-custom-draft-v1:', SLOT_PREFIX='ga-custom-slot-v1:', SLOT_COUNT=5, DEFAULT_ICON='assets/icons/custom-team.svg';
 const tags={
+"pa-gundam":["Elite Mobile Suit","Amuro Ray","Earth Federation"],"pa-guncannon":["In Position","Kai Shiden","Earth Federation"],"pa-guntank":["Battlefield Bombarder","Hayato Kobayashi","Earth Federation"],
 'gundam':['The Battle Begins','Amuro Ray','Earth Federation'],'guncannon':['Rookie Artillery','Kai Shiden','Earth Federation'],'guntank':['Tanks Deploy','Hayato Kobayashi','Earth Federation'],'chars-zaku':['The Red Rival','Char Aznable','Zeon'],'zaku-line':['Line Breaker','Zeon'],'zaku-enforcer':['Enforcer','Zeon'],
 'wing-zero-ew':['Wing of Destruction','Heero Yuy','G Team'],'gundam-vidar':['Cold Justice','Vidar','Gjallarhorn'],'barbatos-lupus-rex':['Final Stand','Mikazuki Augus','Tekkadan'],'hero-gundam':['Legendary Hero','Amuro Ray','Earth Federation'],'red-comet-zaku':['Fast Encounter','Char Aznable','Zeon'],'gundam-epyon':['Crimson Cataclysm','Zechs Merquise','White Fang','OZ'],
 'aerial':['Protective Heroine','Suletta Mercury','Asticassia'],'pharact':['Silent Hunter','Elan Ceres','Asticassia'],'darilbalde':['Frontline Duelist','Guel Jeturk','Asticassia'],'unicorn-gundam':["Laplace’s Guardian",'Banagher Links','Civilian','Earth Federation','Londo Bell'],'delta-plus':['Rapid Response','Riddhe Marcenas','Earth Federation','Londo Bell'],'torohachi':['Petite Mobile Suit','Civilian','Earth Federation','Mass Produced']};
 const sig={'entrenched-position':'guntank','forward-artillery':'guncannon','last-shot-counts':'gundam','rescued-extraction':'zaku-line','iron-grip':'zaku-enforcer','crimson-execution':'red-comet-zaku','sacrificial-overload':'wing-zero-ew'};
-const trait={};
+const trait={"pa-formative-strength":"Earth Federation","pa-sayla-encouragement":"Earth Federation"};
 for(const id of ['built-to-last','return-fire','rookies-momentum','lock-down','shield-recovery','federation-shield'])trait[id]='Earth Federation';
 for(const id of ['logistics-relay','exploited-chaos','shattered-formation','drive-them-back','sudden-pressure','breaking-line'])trait[id]='Zeon';
 for(const id of ['dismantle','drone-assault','interference-pattern','bit-shield'])trait[id]='Asticassia';

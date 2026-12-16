@@ -431,7 +431,7 @@
       const roster=custom?custom.units.map(id=>DATA.units.find(u=>u.id===id)):DATA.units.filter(unit=>unit.team===matchFactions[side]);
       return roster.map((unit,index)=>({...customMatch?JSON.parse(JSON.stringify(unit)):unit,originalTeam:unit.team,team:side,
         ...(custom&&roster.filter(u=>u.id===unit.id).length>1?{copyNumber:roster.slice(0,index+1).filter(u=>u.id===unit.id).length}:{}),
-        ...(customMatch?{id:`${unit.id}-${side}-${index+1}`,originalId:unit.id}:matchFactions.fed===matchFactions.zeon&&["witch","unicorn"].includes(unit.team)?{id:`${unit.id}-${side}`,originalId:unit.id}:{})}));
+        ...(customMatch?{id:`${unit.id}-${side}-${index+1}`,originalId:unit.id}:matchFactions.fed===matchFactions.zeon&&["witch","unicorn","paintpack"].includes(unit.team)?{id:`${unit.id}-${side}`,originalId:unit.id}:{})}));
     })
       .map((unit, index) => ({
       ...unit,
@@ -591,6 +591,16 @@
     return state.units.filter(other => other.zone === "board" && other.team !== unit.team);
   }
 
+  function paPattern(unit,rotation,weapon){
+    const source={x:unit.q,z:unit.r-(unit.q-(unit.q&1))/2};
+    const cannon=[ [0,1,-1],[0,2,-2],[-1,2,-1],[1,1,-2] ];
+    const center=[1,1,-2], offsets=[[0,-1,1],[-1,0,1],[0,0,0],[1,-1,0],[1,0,-1],[0,1,-1],[-1,1,0]];
+    const shape=weapon.aoe==="paCannon"?cannon:offsets.map(o=>o.map((n,i)=>n+center[i]));
+    return shape.map(([x,y,z])=>{for(let i=0;i<rotation;i++)[x,y,z]=[-z,-x,-y];x+=source.x;z+=source.z;return {q:x,r:z+(x-(x&1))/2};});
+  }
+  function paAdjacentTargets(state,unit,target){return [target,...allEnemies(state,unit).filter(t=>t.id!==target.id&&distance(t,target)===1)];}
+  function paAlliesInRange(state,unit,range){return state.units.filter(t=>t!==unit&&t.team===unit.team&&t.zone==="board"&&distance(t,unit)<=range&&hasLineOfSight(state,unit,t));}
+  function paFiringLine(state,unit){return (unit.originalId||unit.id)==="pa-guncannon"&&!state.activation?.paMoved?.[unit.id];}
   function legalWeaponTargets(state, unit, weapon) {
     const enemyUnits = livingEnemies(state, unit);
     const enemyGarrisons = (state.garrisons || []).filter(garrison => garrison.team !== unit.team);
@@ -600,7 +610,8 @@
     // Engaging targets. The weapon type is unrestricted: ranged weapons remain
     // legal if their normal Range/LOS requirements are met. AoE attacks enforce
     // the same "must include an Engaging target" rule in the AoE selector.
-    const targetPool = engaged.length ? engaged : [...enemyUnits, ...enemyGarrisons, ...deployedRws(state).filter(r=>r.team!==unit.team)];
+    const all=[...enemyUnits,...enemyGarrisons,...deployedRws(state).filter(r=>r.team!==unit.team)];
+    const targetPool=weapon.effect==="paAdjacentTargets"?all.filter(t=>!engaged.length||paAdjacentTargets(state,unit,t).some(x=>engaged.includes(x))):engaged.length?engaged:all;
     return targetPool.filter(target => {
       if (distance(unit, target) > weapon.range) return false;
       return weapon.ignoreLos || hasLineOfSight(state, unit, target);
@@ -646,17 +657,17 @@
     const exploitWeakness=(attacker?.originalId||attacker?.id)==="gundam-epyon"&&(attacker.aoeExploitWeakness||(defender?.statuses&&Object.values(defender.statuses).some(Boolean)))?2:0;
     const heroSaber=weapon.id==="hero-beam-saber"?(attacker.heroBeamSaberBonus||0):0;
     const heroAllies=weapon.effect==="heroAlliesStrength"?state.units.filter(unit=>unit.id!==attacker.id&&unit.team===attacker.team&&unit.zone==="board"&&distance(attacker,unit)<=3&&hasLineOfSight(state,attacker,unit)).length*2:0;
-    return (attacker.upgrades?.strength||0)+(attacker.tempStrength||0)+(weapon.effect==="speedStrength"?(attacker.upgrades.speed||0):0)+fightToEnd+exploitWeakness+heroSaber+heroAllies+(weapon.effect==="rwsAdjacentStrength"?adjacentRws(state,attacker.team,defender).length:0)+
+    return Number(paFiringLine(state,attacker))+(attacker.upgrades?.strength||0)+(attacker.tempStrength||0)+(weapon.effect==="speedStrength"?(attacker.upgrades.speed||0):0)+fightToEnd+exploitWeakness+heroSaber+heroAllies+(weapon.effect==="rwsAdjacentStrength"?adjacentRws(state,attacker.team,defender).length:0)+
       Math.max(0,Number(weapon?.tacticStrengthBonus)||0)+
       ((attacker?.originalId||attacker?.id)==="zaku-enforcer"&&defenderIsDamaged?1:0);
   }
 
-  function attackAccuracy(state,attacker,defender){
+  function attackAccuracy(state,attacker,defender,weapon=null){
     const elevationMod=Math.sign(elevationAt(state,attacker.q,attacker.r)-elevationAt(state,defender.q,defender.r));
     const targeted=(attacker?.originalId||attacker?.id)==="guntank"&&Object.values(attacker.upgrades).reduce((a,b)=>a+b,0)>=2?1:0;
     // Apply the Water Accuracy modifier independently at both endpoints.
     const waterMod=-Number(terrainAt(state,attacker.q,attacker.r)==="water")-Number(terrainAt(state,defender.q,defender.r)==="water");
-    return elevationMod+waterMod+targeted+(attacker.tempAccuracy||0)+adjacentRws(state,attacker.team,defender,"corax").length;
+    return elevationMod+waterMod+targeted+Number(paFiringLine(state,attacker))+(weapon?.tacticAccuracyBonus||0)+(attacker.tempAccuracy||0)+adjacentRws(state,attacker.team,defender,"corax").length;
   }
 
   function attackCritFloor(attacker){
@@ -667,7 +678,7 @@
   function rollAttack(state, attacker, defender, weapon, rng = Math.random) {
     const strengthBonus=attackStrengthBonus(state,attacker,defender,weapon);
     const count = Math.max(1, weapon.strength + strengthBonus);
-    const accuracy=attackAccuracy(state,attacker,defender);
+    const accuracy=attackAccuracy(state,attacker,defender,weapon);
     const dice = Array.from({ length: count }, () => Math.floor(rng() * 10) + 1);
     const critFloor=attackCritFloor(attacker);
     const results = dice.map(die=>classifyAttackDie(die,accuracy,critFloor));
@@ -680,7 +691,7 @@
   }
 
   function attackResultFromDice(state,attacker,defender,weapon,dice,options={}) {
-    const accuracy=attackAccuracy(state,attacker,defender);
+    const accuracy=attackAccuracy(state,attacker,defender,weapon);
     const critFloor=attackCritFloor(attacker);
     const results=dice.map(die=>classifyAttackDie(die,accuracy,critFloor));
     return summarizeAttackResult(state,attacker,defender,weapon,{dice:[...dice],results,accuracy,critFloor,coraxAccuracy:adjacentRws(state,attacker.team,defender,"corax").length,rerollEligible:false,disarmed:false,disarmedPending:false,disarmRerolled:[],criticalEffectsDisabled:!!options.criticalEffectsDisabled});
@@ -720,7 +731,7 @@
     const targets=(defenders||[]).filter(Boolean);
     if(!targets.length)return resolveDisarmAttack(state,attacker,defenders?.[0]||attacker,weapon,result,rng);
     const critFloor=attackCritFloor(attacker);
-    const accuracies=targets.map(defender=>attackAccuracy(state,attacker,defender));
+    const accuracies=targets.map(defender=>attackAccuracy(state,attacker,defender,weapon));
     const rerolled=[];
     result.dice.forEach((die,index)=>{
       const classifications=accuracies.map(accuracy=>classifyAttackDie(die,accuracy,critFloor));
@@ -732,7 +743,7 @@
       result.dice[index]=Math.floor(rng()*10)+1;
     });
     const reference=targets[0];
-    result.accuracy=attackAccuracy(state,attacker,reference);
+    result.accuracy=attackAccuracy(state,attacker,reference,weapon);
     result.critFloor=critFloor;
     result.results=result.dice.map(die=>classifyAttackDie(die,result.accuracy,critFloor));
     attacker.statuses.disarm=false;
@@ -898,7 +909,7 @@
     for (const objective of state.objectives) if (objective.owner&&(!supplyScenario(state)||objective.carrierId)) state.vp[objective.owner] += objectiveVp(objective);
   }
 
-  const api = { unitLandingHex, rollInitialInitiative, supplyScenario, objectiveVp, carriedObjective, syncObjective, dropObjective, canCaptureObjective, captureObjective, objectiveCandidates, pickupObjective, attackStrengthBonus, hasHover, upgradeCriticalDamage, gruntEligible, responsesBlocked, movementBudget, pathSteps, pathAdjacentTargets, shortestMovementPath, bestMovementPath, attackAccuracy, rwsAt, deployedRws, ownRws, emptyHex, rwsDestinations, placeRws, returnRws, defeatRws, allEnemies, adjacentRws, blockingBitReduction, challengePairs, swapChallenge, setCriticalDie, key, fromKey, timelineSlot, inBounds, matchSidePalette, neighbors, distance, line, lineVariants, elevationAt, terrainAt, unitAt, garrisonAt, baseAt, lineOfSightDetails, hasLineOfSight, hasTwinBusterLine, engagedEnemies, engagedGarrisons, engagedTargets, reachable, pushDirectionOptions, pullDirectionOptions, forcedPushStep, shuffle, tacticCardIds, tacticDeckSize, buildTacticDeck, setupGame, dealTacticHand, dealTacticHands, retireTacticCard, advanceUnitTimeline, advanceTimelineGroup, reserveDefeatOrder, timelineOrder, transferUpgrade, winnerByVp, chooseNextUnit, livingEnemies, legalWeaponTargets, rollAttack, attackResultFromDice, rerollAttackPool, resolveDisarmAttack, resolveSharedDisarmAttack, rerollAttackDie, addAttackDice, reactivateShields, applyDamage, pickupAt, recordGarrisonRescue, contestObjectives, defeatUnit, beginDeploy, redeploy, scoreObjectives };
+  const api = { paPattern, paAdjacentTargets, paAlliesInRange, paFiringLine, unitLandingHex, rollInitialInitiative, supplyScenario, objectiveVp, carriedObjective, syncObjective, dropObjective, canCaptureObjective, captureObjective, objectiveCandidates, pickupObjective, attackStrengthBonus, hasHover, upgradeCriticalDamage, gruntEligible, responsesBlocked, movementBudget, pathSteps, pathAdjacentTargets, shortestMovementPath, bestMovementPath, attackAccuracy, rwsAt, deployedRws, ownRws, emptyHex, rwsDestinations, placeRws, returnRws, defeatRws, allEnemies, adjacentRws, blockingBitReduction, challengePairs, swapChallenge, setCriticalDie, key, fromKey, timelineSlot, inBounds, matchSidePalette, neighbors, distance, line, lineVariants, elevationAt, terrainAt, unitAt, garrisonAt, baseAt, lineOfSightDetails, hasLineOfSight, hasTwinBusterLine, engagedEnemies, engagedGarrisons, engagedTargets, reachable, pushDirectionOptions, pullDirectionOptions, forcedPushStep, shuffle, tacticCardIds, tacticDeckSize, buildTacticDeck, setupGame, dealTacticHand, dealTacticHands, retireTacticCard, advanceUnitTimeline, advanceTimelineGroup, reserveDefeatOrder, timelineOrder, transferUpgrade, winnerByVp, chooseNextUnit, livingEnemies, legalWeaponTargets, rollAttack, attackResultFromDice, rerollAttackPool, resolveDisarmAttack, resolveSharedDisarmAttack, rerollAttackDie, addAttackDice, reactivateShields, applyDamage, pickupAt, recordGarrisonRescue, contestObjectives, defeatUnit, beginDeploy, redeploy, scoreObjectives };
   root.GA_ENGINE = api;
   if (typeof module !== "undefined" && module.exports) module.exports = api;
 })(typeof window !== "undefined" ? window : globalThis);
