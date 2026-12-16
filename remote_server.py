@@ -7,11 +7,16 @@ Static files plus:
   GET  /api/claude/status   {hasToken, model, effort, last, error, game}
   POST /api/claude/settings {model, effort}: saved in ~/.config/ga-player.json
   POST /api/claude/token    {token}: checks it with `claude -p`, then saves it
+  POST /api/claude/newgame  resets Claude's per-game notes (a rematch skips the squad call)
+  GET  /api/history[/<id>]  match history (SQLite, see match_history.py)
+  POST /api/history         {record}: a finished game -> {id}
+  POST /api/telemetry       {events}: UX telemetry batch
 The game engine plays the rules; Claude only answers decisions. The token is never sent back out.
 Usage: python3 remote_server.py [port]   (binds 0.0.0.0, meant for a LAN)
 Env: CLAUDE_MODEL (e.g. sonnet), CLAUDE_EFFORT (low/medium/high), CLAUDE_BIN.
 """
 import json, os, re, subprocess, sys, threading, time
+import match_history
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlparse
 
@@ -36,7 +41,6 @@ player = {"last": "", "error": "", "game": {}, "note": "", "plan": ""}
 USAGE_LOG = os.path.expanduser("~/.config/ga-claude-usage.log")
 DECISION_LOG = os.path.expanduser("~/.config/ga-claude-decisions.log")
 PLAYBOOK = os.path.expanduser("~/.config/ga-claude-playbook.md")
-GAMES_DIR = os.path.expanduser("~/.config/ga-games")
 
 RULES = """You play Gundam Assemble (hex-grid miniatures skirmish) live against a human. The game engine runs the rules; you only make the decisions it asks for.
 Rules: most VP after 2 Phases wins (tie: last player to act). Each Phase has a 10-space Timeline; units activate in Timeline order and actions move the unit's token forward by their TL cost. An activation: optional free Advance, then one Primary Action (Attack, Dash, Energize, Rescue). Max one Tactics card per activation; each Command ability once.
@@ -157,12 +161,10 @@ def recent_games(n=6):
 
 
 def review(data):
-    """Archive the finished game, then rewrite the playbook from it (runs in a thread)."""
+    """Rewrite the playbook from it (runs in a thread)."""
     tok = token()
-    os.makedirs(GAMES_DIR, exist_ok=True)
+    # The full record is stored by match_history (POST /api/history), not here.
     game = {"result": data.get("result"), "log": data.get("log"), "decisions": player.get("decisions", [])}
-    with open(os.path.join(GAMES_DIR, time.strftime("%Y%m%d-%H%M%S") + ".json"), "w") as f:
-        json.dump(game, f, ensure_ascii=False)
     if not tok:
         return
     try:
@@ -244,6 +246,11 @@ class Handler(SimpleHTTPRequestHandler):
         url = urlparse(self.path)
         if url.path == "/api/claude/status":
             return self.send_json({"hasToken": bool(token()), **settings(), **player})
+        if url.path == "/api/history":
+            return self.send_json(match_history.listing())
+        if url.path.startswith("/api/history/"):
+            game = match_history.get(url.path.rsplit("/", 1)[1])
+            return self.send_json(game or {"error": "not found"}, 200 if game else 404)
         return super().do_GET()
 
     def do_POST(self):
@@ -277,6 +284,20 @@ class Handler(SimpleHTTPRequestHandler):
         if path == "/api/claude/review":
             threading.Thread(target=review, args=(data,), daemon=True).start()
             return self.send_json({"ok": True})
+        if path == "/api/history":
+            rec = data.get("record")
+            if not isinstance(rec, dict):
+                return self.send_json({"error": "no record"}, 400)
+            extra = {"model": f"{settings()['model']} {settings()['effort']}", "decisions": player.get("decisions", []), "usage": player.get("game")} if rec.get("mode") in ("claude", "cc") else {}
+            return self.send_json({"id": match_history.save(rec, extra)})
+        if path == "/api/telemetry":
+            return self.send_json({"stored": match_history.add_events(data.get("events"))})
+        if path == "/api/claude/newgame":
+            with lock:
+                new_game()
+                player["note"] = ""
+                player["decisions"] = []
+            return self.send_json({"ok": True})
         if path == "/api/claude/ask":
             if data.get("kind") not in PROMPTS or data.get("kind") == "review":
                 return self.send_json({"error": "unknown kind"}, 400)
@@ -286,4 +307,5 @@ class Handler(SimpleHTTPRequestHandler):
 
 if __name__ == "__main__":
     port = int(sys.argv[1]) if len(sys.argv) > 1 else 8090
+    match_history.init()
     ThreadingHTTPServer(("0.0.0.0", port), Handler).serve_forever()
