@@ -17,3 +17,18 @@ for kind in r.PROMPTS:
     assert ans.get("note") == "ok", (kind, ans)
 r.recent_games()
 print("selftest ok:", ", ".join(k for k in r.PROMPTS if k != "review"))
+
+# /healthz answers the deploy on the Pi, but a request through the tunnel (cf-connecting-ip) gets the stealth 404.
+import threading, urllib.request, urllib.error
+from http.server import ThreadingHTTPServer
+srv = ThreadingHTTPServer(("127.0.0.1", 0), r.Handler)
+threading.Thread(target=srv.serve_forever, daemon=True).start()
+url = f"http://127.0.0.1:{srv.server_port}/healthz"
+assert "idle" in r.json.loads(urllib.request.urlopen(url, timeout=5).read())
+try:
+    urllib.request.urlopen(urllib.request.Request(url, headers={"cf-connecting-ip": "1.2.3.4"}), timeout=5)
+    raise AssertionError("healthz must be 404 through the tunnel")
+except urllib.error.HTTPError as e:
+    assert e.code == 404, e.code
+srv.shutdown()
+print("healthz ok")

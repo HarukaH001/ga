@@ -14,20 +14,33 @@ jobs:
     # Every merge to main: deploy on the Pi, then share it on the public fork (the contribution to the original owner).
     if: github.repository == 'HarukaH001/ga-hangar' && github.event_name != 'schedule'
     runs-on: [self-hosted, pi]
+    timeout-minutes: 150
     steps:
-      - name: Pull and restart ga-game
-        # Fail-safe: the new code must pass the self-test before it replaces the running server, and the
-        # server must answer HTTP after the restart; otherwise the Pi goes back to the last good commit.
+      - name: Test, wait until nobody is playing, then restart ga-game
+        # Rollout: (1) the new commit passes the self-test in a scratch copy, (2) the deploy waits until no signed-in
+        # player has used the server for 10 minutes (every click sends telemetry within 15 s; at most 2 hours, or at
+        # once when the merge commit message has [now]), (3) restart and health check, else back to the last good commit.
+        # The AI's plan and notes are saved on disk, so even a forced restart keeps a game's AI memory.
         run: |
           cd ~/ga
-          good=$(git rev-parse HEAD)
-          git pull --ff-only origin main
+          git fetch origin main
+          new=$(git rev-parse origin/main) good=$(git rev-parse HEAD)
+          [ "$new" != "$good" ] || { echo "already on $new"; exit 0; }
+          t=$(mktemp -d); mkdir "$t/src"; git archive "$new" | tar -x -C "$t/src"
+          (cd "$t/src" && HOME=$t python3 -I .github/selftest.py) || { rm -rf "$t"; echo "::error::self-test failed, $new not deployed"; exit 1; }
+          rm -rf "$t"
+          idle() { curl -s -m 3 http://127.0.0.1:8090/healthz | python3 -c "import json,sys; print(json.load(sys.stdin)['idle'])" 2>/dev/null || echo 99999; }
+          if git log -1 --format=%B "$new" | grep -q '\[now\]'; then echo "[now]: no wait"; else
+            for i in $(seq 240); do s=$(idle); [ "$s" -ge 600 ] && break; echo "someone played ${s}s ago, waiting"; sleep 30; done
+          fi
           export XDG_RUNTIME_DIR=/run/user/$(id -u)
-          rollback() { echo "::error::$1, rolling back to $good"; git reset --hard "$good"; systemctl --user restart ga-game; exit 1; }
-          t=$(mktemp -d); HOME=$t python3 -I .github/selftest.py || { rm -rf "$t"; rollback "self-test failed"; }; rm -rf "$t"
+          git merge --ff-only "$new"
           systemctl --user restart ga-game
-          for i in $(seq 30); do curl -s -o /dev/null -m 2 http://127.0.0.1:8090/ && break; sleep 1; done
-          curl -s -o /dev/null -m 2 http://127.0.0.1:8090/ || rollback "server not answering after restart"
+          for i in $(seq 30); do [ "$(idle)" != 99999 ] && break; sleep 1; done
+          if [ "$(idle)" = 99999 ]; then
+            echo "::error::server not answering after restart, rolling back to $good"
+            git reset --hard "$good"; systemctl --user restart ga-game; exit 1
+          fi
           git log --oneline -1
       - name: Push main to the public fork
         run: cd ~/ga && git push fork main:hangar

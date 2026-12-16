@@ -93,6 +93,14 @@ TOKEN_FILE = os.path.expanduser(os.environ.get("GA_TOKEN_FILE", "~/.config/ga-pl
 
 lock = threading.Lock()  # one Claude call at a time
 player = {"last": "", "error": "", "game": {}, "note": "", "plan": ""}
+# The AI's plan, notes and usage survive a deploy restart, so a game in progress keeps its AI memory.
+AI_STATE = os.path.expanduser("~/.config/ga-ai-state.json")
+try:
+    with open(AI_STATE) as f:
+        player.update(json.load(f))
+except (OSError, ValueError):
+    pass
+last_api = [0.0]  # time of the last signed-in /api/ request: the deploy waits until nobody has played for a while
 USAGE_LOG = os.path.expanduser("~/.config/ga-claude-usage.log")
 DECISION_LOG = os.path.expanduser("~/.config/ga-claude-decisions.log")
 ASK_BUDGET = 90  # seconds for one decision, all providers together (Cloudflare cuts at 100)
@@ -508,6 +516,8 @@ def ask(kind, payload, state):
         player.setdefault("decisions", []).append(player["last"])
         with open(DECISION_LOG, "a") as f:
             f.write(time.strftime("%Y-%m-%d %H:%M:%S ") + player["last"] + "\n")
+        with open(AI_STATE, "w") as f:
+            json.dump(player, f, ensure_ascii=False)
         return ans
 
 
@@ -594,8 +604,15 @@ class Handler(SimpleHTTPRequestHandler):
         if not super().parse_request():
             return False
         path = urlparse(self.path).path
+        # Deploy only: on the Pi itself. The tunnel also connects from localhost but always adds cf-connecting-ip,
+        # so strangers keep getting the bare 404.
+        if path == "/healthz" and self.client_address[0] == "127.0.0.1" and not self.headers.get("cf-connecting-ip"):
+            self.bare(200, json.dumps({"idle": round(time.time() - last_api[0]), "remix": REMIX}).encode(), "application/json")
+            return False
         user = access.lookup(self.headers.get("cookie"))
         access.set_current(user)
+        if user and path.startswith("/api/"):
+            last_api[0] = time.time()
         if path.startswith("/i/"):
             self.invite_page(path[3:])
             return False
