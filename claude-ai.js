@@ -219,7 +219,8 @@
     statusPill.textContent = setup ? "AI is building its squad…" : "AI is thinking…";
     const state = setup ? undefined : gameState();
     if (kind === "move" || kind === "action") seen = (B().state().history || []).length;
-    const res = await post("/api/claude/ask", { kind, payload, state });
+    const teamStyle = styleText();
+    const res = await post("/api/claude/ask", { kind, payload: teamStyle ? { ...payload, teamStyle } : payload, state });
     lastAskError = res ? res.error || "" : "no reply from the game server";
     if (lastAskError) console.warn("AI:", lastAskError);
     // Quota or key trouble must not go unnoticed: the server already tried every provider with a key.
@@ -317,42 +318,24 @@
     d.showModal();
   }
 
-  async function initTitleButtons() {
-    const s = await status();
-    if (!s) return;
-    // Fixed slots in the title menu (index.html), laid out beside or under the art so nothing overlaps.
-    $(".title-menu-play").innerHTML = `<button type="button" class="primary-btn" id="title-vs-claude">VS AI</button><button type="button" class="primary-btn" id="title-cc">CHALLENGER CUP</button>`;
-    $(".title-menu-settings").innerHTML = `<button type="button" class="action-btn" id="title-claude-token">AI key</button>
-      <select id="title-claude-provider" aria-label="AI provider">${Object.entries(PROVIDERS).map(([v, p]) => `<option value="${v}">${p.label}</option>`).join("")}</select>
-      <select id="title-claude-model" aria-label="AI model"></select>
-      <select id="title-claude-effort" aria-label="AI effort"><option value="low">Low</option><option value="medium">Medium</option><option value="high">High</option></select>`;
-    const start = () => { squadError = ""; B().setCcClock(false); B().setClaudeMatch(true); $("#title-one-player")?.click(); };
-    $("#title-cc").addEventListener("click", async () => {
-      const now = await status();
-      if (now?.hasToken) challengerCup(); else tokenDialog(challengerCup, now?.provider);
-    });
-    $("#title-vs-claude").addEventListener("click", async () => {
-      const now = await status();
-      if (now?.hasToken) start(); else tokenDialog(start, now?.provider);
-    });
-    const provider = $("#title-claude-provider"), model = $("#title-claude-model"), effort = $("#title-claude-effort"), keyBtn = $("#title-claude-token");
-    const fill = (prov, value) => {
-      const list = PROVIDERS[prov].models;
-      // A model saved earlier that is not in the list still shows, so it is not silently swapped.
-      const opts = value && !list.some(([v]) => v === value) ? [[value, value], ...list] : list;
-      model.innerHTML = opts.map(([v, l]) => `<option value="${v}">${l}</option>`).join("");
-      model.value = value || list[0][0];
-      keyBtn.textContent = PROVIDERS[prov].key;
-    };
-    provider.value = PROVIDERS[s.provider] ? s.provider : "claude-code";
-    fill(provider.value, s.model); effort.value = s.effort;
-    keyBtn.addEventListener("click", async () => tokenDialog(null, provider.value, (await status())?.keys?.[provider.value]));
-    const save = () => post("/api/claude/settings", { provider: provider.value, model: model.value, effort: effort.value });
-    provider.addEventListener("change", () => { fill(provider.value); save(); });
-    model.addEventListener("change", save); effort.addEventListener("change", save);
-    // A person choosing 1 Player / 2 Player themselves ends Claude's seat.
-    ["#title-one-player", "#title-two-player"].forEach(sel => $(sel)?.addEventListener("click", e => { if (e.isTrusted) { B().setClaudeMatch(false); B().setCcClock(false); } }));
+  // PLAY (home-menu.js) picks the AI's team style; every decision carries it so squad and play follow it.
+  const STYLE_KEY = "ga-ai-style-v1";
+  const STYLES = { aggro: "Aggro: attack early, trade hits, push into the enemy side.", mid: "Midrange: flexible, fight for the centre and objectives, punish mistakes.",
+    balance: "Balanced: even attack and defence, take good trades only.", defensive: "Defensive: hold objectives, use cover, make the opponent come to you." };
+  function styleText() {
+    let v = {};
+    try { v = JSON.parse(localStorage.getItem(STYLE_KEY) || "{}"); } catch { /* none */ }
+    return v.style === "custom" ? String(v.custom || "").slice(0, 400) : STYLES[v.style] || "";
   }
+  function withKey(fn) {
+    return status().then(now => {
+      if (now?.hasToken) fn();
+      else if (now?.owner) tokenDialog(fn, now?.provider);
+      else ccNotice("<h2>AI is not set up yet</h2><p>The owner has to add an AI key first.</p><form method='dialog'><button class='primary-btn'>OK</button></form>");
+    });
+  }
+  const startVsAi = () => withKey(() => { squadError = ""; B().setCcClock(false); B().setClaudeMatch(true); $("#title-one-player")?.click(); });
+  Object.assign(globalThis.GA_CLAUDE, { PROVIDERS, status, post, tokenDialog, startVsAi, startCc: () => withKey(challengerCup), STYLE_KEY, STYLES });
 
   const statusPill = document.createElement("div");
   statusPill.className = "remote-seat-status";
@@ -397,6 +380,5 @@
     .claude-token-dialog menu{display:flex;gap:8px;justify-content:flex-end;padding:0}`;
   document.head.appendChild(style);
   document.body.appendChild(ccDialog);
-  initTitleButtons();
   setInterval(squadTick, 600);
 })();

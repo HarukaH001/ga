@@ -40,7 +40,7 @@ guest = join(code, "Friend")
 assert req("POST", "/i/" + code, "name=Again", ctype="application/x-www-form-urlencoded")[0] == 404  # one use
 
 me = json.loads(req("GET", "/api/me", cookie=guest)[3])
-assert me["role"] == "guest" and me["locked"] == {"model": "haiku", "effort": "medium"}
+assert me["role"] == "guest" and me["locked"] == {"provider": "claude-code", "model": "haiku", "effort": "medium"}
 st = json.loads(req("GET", "/api/claude/status", cookie=guest)[3])
 assert (st["model"], st["effort"]) == ("haiku", "medium"), st
 for p in ("/api/claude/settings", "/api/claude/token", "/api/access/invite"):

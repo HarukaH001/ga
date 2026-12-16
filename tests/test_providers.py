@@ -20,6 +20,9 @@ def fake_post(url, body, headers, timeout):
                 "usage": {"input_tokens": 10, "input_tokens_details": {"cached_tokens": 4}, "output_tokens": 2}}
     return {"candidates": [{"content": {"parts": [{"text": "hm", "thought": True}, {"text": "ok"}]}}], "usageMetadata": {"promptTokenCount": 7, "candidatesTokenCount": 1}}
 rs.post_json = fake_post
+LISTS = {"anthropic": ["claude-haiku-5-5", "claude-sonnet-5-5"], "openai": ["gpt-6-mini", "gpt-6.2-sol"], "gemini": ["gemini-3.5-flash-lite", "gemini-3.8-flash"]}
+rs.fetch_models = lambda p, k: LISTS.get(p, ["haiku", "sonnet", "opus"])  # no network: the models endpoints are stubbed
+rs.MODELS_FILE = os.path.join(tmp, "models.json")
 
 srv = ThreadingHTTPServer(("127.0.0.1", 0), rs.Handler)
 threading.Thread(target=srv.serve_forever, daemon=True).start()
@@ -41,7 +44,7 @@ api = lambda m, p, b=None, ck=owner: (lambda r: (r[0], json.loads(r[2])))(req(m,
 keys = {"anthropic": "sk-ant-api03-" + "a" * 30, "openai": "sk-" + "b" * 30, "gemini": "AIza" + "c" * 30}
 for p, k in keys.items():
     st, res = api("POST", "/api/claude/token", {"provider": p, "token": k})
-    assert st == 200 and res["ok"], (p, res)
+    assert st == 200 and res["ok"] and res["tested"] == LISTS[p][0], (p, res)  # key tested on the cheapest model
 assert stat.S_IMODE(os.stat(os.environ["GA_TOKEN_FILE"]).st_mode) == 0o600
 env = open(os.environ["GA_TOKEN_FILE"]).read()
 assert all(f"{rs.PROVIDERS[p][0]}={k}" in env for p, k in keys.items()), env
@@ -60,7 +63,20 @@ assert api("POST", "/api/claude/settings", {"provider": "openai", "model": "gpt-
 st, s = api("GET", "/api/claude/status")
 assert s["provider"] == "openai" and s["model"] == "gpt-6.2-sol" and s["hasToken"]
 st, g = api("GET", "/api/claude/status", ck=guest)
-assert g["provider"] == "claude-code" and g["model"] == "haiku" and "keys" in g
+assert g["provider"] == "claude-code" and g["model"] == "haiku" and "keys" in g and "models" not in g
+assert s["models"]["openai"] == LISTS["openai"] and "claude-code" not in s["models"]
+
+# Guest AI: the owner sets a default + allow list; a guest may pick only from it, effort stays the default's.
+assert api("POST", "/api/claude/guest", {"default": {"provider": "openai", "model": "gpt-6.2-sol", "effort": "medium"}, "allow": [["gemini", "gemini-3.8-flash"]]}, guest)[0] == 403
+assert api("POST", "/api/claude/guest", {"default": {"provider": "openai", "model": "gpt-6.2-sol", "effort": "medium"}, "allow": [["gemini", "gemini-3.5-flash-lite"]]})[0] == 400
+assert api("POST", "/api/claude/guest", {"default": {"provider": "openai", "model": "gpt-6.2-sol", "effort": "medium"}, "allow": [["gemini", "gemini-3.8-flash"]]})[0] == 200
+st, g = api("GET", "/api/claude/status", ck=guest)
+assert (g["provider"], g["model"], g["effort"]) == ("openai", "gpt-6.2-sol", "medium") and g["guestAllow"] == [["openai", "gpt-6.2-sol"], ["gemini", "gemini-3.8-flash"]]
+assert api("POST", "/api/claude/settings", {"provider": "gemini", "model": "gemini-3.8-flash"}, guest)[0] == 200
+assert api("POST", "/api/claude/settings", {"provider": "anthropic", "model": "claude-sonnet-5-5"}, guest)[0] == 403
+st, g = api("GET", "/api/claude/status", ck=guest)
+assert (g["provider"], g["model"], g["effort"]) == ("gemini", "gemini-3.8-flash", "medium"), g
+assert api("GET", "/api/claude/status")[1]["provider"] == "openai"  # the owner's own pick is untouched
 
 # A decision with OpenAI: reasoning effort sent, JSON answer parsed, usage counted.
 calls.clear()
