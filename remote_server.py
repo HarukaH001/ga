@@ -515,7 +515,13 @@ def run_claude(prompt, tok, system="You are a helpful assistant.", timeout=240, 
     use = use or settings()
     if use["provider"] != "claude-code":
         try:
-            text, usage = run_api(use["provider"], use["model"], use.get("effort"), prompt, tok, system, timeout)
+            try:
+                text, usage = run_api(use["provider"], use["model"], use.get("effort"), prompt, tok, system, timeout)
+            except urllib.error.HTTPError as e:
+                if e.code != 400 or not use.get("effort"):
+                    raise
+                # A guessed effort (no OpenRouter catalog) that this model rejects: ask again at its own default.
+                text, usage = run_api(use["provider"], use["model"], None, prompt, tok, system, timeout)
         except urllib.error.HTTPError as e:
             return "", f"{use['provider']} HTTP {e.code}: " + e.read().decode(errors="replace")[:300]
         except (OSError, ValueError) as e:
