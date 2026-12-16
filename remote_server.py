@@ -307,20 +307,25 @@ def native_catalog(provider, ids, or_entries):
     return out
 
 
+# Specialised models that can't play this game (speech, images, video, embeddings, search, code-only, open small models).
+SPECIAL = re.compile(r"(^|[-.])(tts|audio|native|realtime|transcribe|image|imagen|veo|lyria|embed\w*|search|instruct|robotics|"
+                     r"computer|live|aqa|learnlm|gemma|codex|deep|research|moderation|dall|whisper|sora)([-.]|$)", re.I)
+
+
 def latest_only(ids):
-    """Newest version of each model family; families a whole major version or more behind the provider's newest are dropped,
+    """Newest chat model of each family (specialised SPECIAL models dropped); families a whole major version or more behind the provider's newest are dropped,
     and so are dated snapshots, previews and -latest aliases. claude-3-5-haiku-20241022 -> family claude-haiku, version (3, 5)."""
     fams = {}
     for i in ids:
         parts = re.split(r"[-.]", i)
-        if re.search(r"preview|exp|latest|\d{8}|\d{4}-\d{2}-\d{2}", i):
+        if re.search(r"preview|exp|latest|\d{8}|\d{4}-\d{2}-\d{2}", i) or SPECIAL.search(i):
             continue
         ver = tuple(int(p) for p in parts if p.isdigit() and len(p) <= 2)
         fam = "-".join(p for p in parts if not p.isdigit())
         if fam not in fams or ver > fams[fam][0]:
             fams[fam] = (ver, i)
     if not fams:
-        return sorted(ids)
+        return sorted(i for i in ids if not SPECIAL.search(i))
     top = max(v for v, _ in fams.values())
     num = lambda v: (v[0] if v else 0) + (v[1] / 10 if len(v) > 1 else 0)
     return sorted(i for v, i in fams.values() if num(v) > num(top) - 1)

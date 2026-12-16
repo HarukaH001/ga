@@ -131,6 +131,7 @@ print("providers ok")
 # Model lists keep only the newest of each family, within one major version of the provider's newest.
 assert rs.latest_only(["claude-3-5-haiku-20241022", "claude-haiku-4-5", "claude-haiku-5-5", "claude-sonnet-4-5", "claude-sonnet-5-5", "claude-opus-4-8", "claude-opus-5-5"]) == ["claude-haiku-5-5", "claude-opus-5-5", "claude-sonnet-5-5"]
 assert rs.latest_only(["gpt-4o", "gpt-5-mini", "gpt-5.2-sol", "gpt-6.2-sol", "gpt-6-luna", "gpt-6.3-astra-preview"]) == ["gpt-6-luna", "gpt-6.2-sol"]
+assert rs.latest_only(["gemini-3.8-flash", "gemini-3.8-flash-image", "gemini-3.8-flash-tts", "gemini-3.8-flash-native-audio", "gemini-embedding-001", "gemma-3-27b-it", "gpt-6.2-codex"]) == ["gemini-3.8-flash"]  # no specialised models
 print("model lists ok")
 # Remove a key: gone from the env file and from status; guests can't.
 assert api("POST", "/api/claude/token", {"provider": "openai", "remove": True}, guest)[0] == 403
