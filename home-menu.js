@@ -115,6 +115,9 @@
     if (!st?.owner) return;
     const P = AI().PROVIDERS;
     box.querySelector(".agent-keys").innerHTML = Object.entries(P).map(([p, x]) => `<div class="agent-key-row"><span>${esc(x.label)} · ${st.keys?.[p] ? `✓ key · ${(st.models?.[p] || []).length} models` : "no key"}</span><button type="button" class="action-btn" data-key="${esc(p)}">${st.keys?.[p] ? "Replace" : "Set key"}</button>${st.keys?.[p] ? `<button type="button" class="action-btn" data-unkey="${esc(p)}">Remove</button>` : ""}</div>`).join("");
+    const fmt = b => b ? `${b.tokens >= 1e6 ? (b.tokens / 1e6).toFixed(2) + "M" : Math.round(b.tokens / 1e3) + "k"}${b.cost ? ` · $${b.cost.toFixed(2)}` : ""}` : "—";
+    const used = Object.entries(st.usage || {});
+    box.querySelector(".agent-usage").innerHTML = used.length ? `<table class="usage-table"><tr><th></th><th>วันนี้</th><th>เดือนนี้</th><th>ทั้งหมด</th></tr>${used.map(([p, u]) => `<tr><th>${esc(P[p]?.label || p)}</th><td>${fmt(u.today)}</td><td>${fmt(u.month)}</td><td>${fmt(u.all)}</td></tr>`).join("")}</table>` : `<p class="home-hint">ยังไม่มีการใช้งาน</p>`;
     const all = Object.entries(st.models || {}).flatMap(([p, ms]) => ms.filter(m => !WEAK.test(m)).map(m => [p, m]));
     const d = st.guestDefault || {}, allowed = new Set((st.guestAllow || []).map(a => a.join("|")));
     const opts = [[d.provider, d.model], ...all.filter(([p, m]) => p !== d.provider || m !== d.model)], gp = guestProv || d.provider;

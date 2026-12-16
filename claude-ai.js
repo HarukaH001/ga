@@ -408,7 +408,7 @@
     const g = playing() ? (await status())?.game : null;
     usageBadge.hidden = !g?.calls;
     document.body.classList.toggle("ga-usage-bar", !usageBadge.hidden); // reserves the strip so it never covers game buttons
-    if (g?.calls) usageBadge.textContent = `${g.model || "AI"}: ${g.calls} calls · ${(g.total / 1e6).toFixed(2)}M tokens (in ${((g.input + g.cacheWrite) / 1e6).toFixed(2)}M, cached ${(g.cacheRead / 1e6).toFixed(2)}M, out ${(g.output / 1e3).toFixed(1)}k)`;
+    if (g?.calls) usageBadge.textContent = `${g.model || "AI"}: ${g.calls} calls · ${(g.total / 1e6).toFixed(2)}M tokens (in ${((g.input + g.cacheWrite) / 1e6).toFixed(2)}M, cached ${(g.cacheRead / 1e6).toFixed(2)}M, out ${(g.output / 1e3).toFixed(1)}k)${g.cost ? ` · ≈ $${g.cost.toFixed(2)}` : ""}`;
   }, 5000);
   const style = document.createElement("style");
   style.textContent = `

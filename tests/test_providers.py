@@ -23,6 +23,7 @@ rs.post_json = fake_post
 LISTS = {"anthropic": ["claude-haiku-5-5", "claude-sonnet-5-5"], "openai": ["gpt-6-mini", "gpt-6.2-sol"], "gemini": ["gemini-3.5-flash-lite", "gemini-3.8-flash"]}
 rs.fetch_models = lambda p, k: LISTS.get(p, ["haiku", "sonnet", "opus"])  # no network: the models endpoints are stubbed
 rs.MODELS_FILE = os.path.join(tmp, "models.json")
+rs.USAGE_LEDGER = os.path.join(tmp, "usage.jsonl")
 
 srv = ThreadingHTTPServer(("127.0.0.1", 0), rs.Handler)
 threading.Thread(target=srv.serve_forever, daemon=True).start()
@@ -86,6 +87,11 @@ st, ans = api("POST", "/api/claude/ask", {"kind": "move", "payload": {"options":
 assert ans == {"choice": 2, "note": "n"}, ans
 assert calls[0][1]["reasoning"] == {"effort": "high"} and calls[0][1]["model"] == "gpt-6.2-sol"
 assert rs.player["game"]["cacheRead"] == 60 and rs.player["game"]["input"] == 40
+led = [json.loads(l) for l in open(rs.USAGE_LEDGER)]
+assert led[-1]["provider"] == "openai" and led[-1]["output"] == 9 and led[-1]["cost"] is None  # gpt-6.2-sol has no price: no guess
+assert rs.estimate_cost("claude-sonnet-5-5", {"input": 1e6, "cacheWrite": 0, "cacheRead": 1e6, "output": 1e6}) == 2 + .2 + 10
+u = api("GET", "/api/claude/status")[1]["usage"]
+assert u["openai"]["today"]["calls"] >= 1 and u["openai"]["all"]["tokens"] >= 109, u
 
 # Gemini: medium sends no thinking level; thought parts are dropped.
 api("POST", "/api/claude/settings", {"provider": "gemini", "model": "gemini-3.8-flash", "effort": "medium"})
