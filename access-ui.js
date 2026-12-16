@@ -94,8 +94,8 @@
     if (!me?.role) return; // not served by remote_server.py
     document.body.classList.add(me.role === "owner" ? "ga-owner" : "ga-guest");
     let tries = 0;
-    const t = setInterval(() => { // claude-ai.js adds the title buttons after its own status call
-      const box = $(".claude-title-buttons");
+    const t = setInterval(() => { // claude-ai.js fills the title menu after its own status call
+      const box = $("#title-vs-claude") && $(".title-menu-account");
       if (box || ++tries > 40) clearInterval(t);
       if (!box) return;
       const add = (text, fn, id) => {

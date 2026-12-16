@@ -2876,7 +2876,7 @@
     const dock=$("#command-dock"), menu=$("#command-menu");
     if(!dock||!menu||!unit||!menuOpen||!menu.innerHTML)return;
     const vv=window.visualViewport;
-    const view={left:vv?.offsetLeft||0,top:vv?.offsetTop||0,width:vv?.width||document.documentElement.clientWidth,height:vv?.height||document.documentElement.clientHeight};
+    const view={left:vv?.offsetLeft||0,top:vv?.offsetTop||0,width:vv?.width||document.documentElement.clientWidth,height:(vv?.height||document.documentElement.clientHeight)-(document.querySelector(".remote-seat-usage:not([hidden])")?.offsetHeight||0)};
     const body=dock.parentElement;
     if(!body)return;
     let board=body.getBoundingClientRect();
