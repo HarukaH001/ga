@@ -94,7 +94,10 @@
         <label class="home-check"><input type="checkbox" data-enforce ${pref.enforce ? "checked" : ""}> บังคับนาฬิกา 0:00 (OPRG 6.9)</label>`;
     }
     // "After": teams/pools are locked before anyone (AI included) knows the scenario; "before": everyone knows it while picking.
-    html += `<h3>ด่าน · Scenario</h3>${row("เลือกด่านเมื่อไร", tiles("mapTiming", [["before", "ก่อนจัดทีม", "ทุกฝ่ายรู้ด่านตอนเลือกทีม"], ["after", "หลังจัดทีม", "ล็อกทีม / pool ก่อน แล้วค่อยเลือกด่าน"]], pref.mapTiming))}
+    if (pref.mode !== "cc" && pref.mapTiming === "pool") pref.mapTiming = "before"; // no pool outside Challenger Cup: same as map first
+    html += `<h3>ด่าน · Scenario</h3>${row("เปิดด่านเมื่อไร", tiles("mapTiming", [["before", "MAP FIRST", "รู้ด่านก่อนทุกอย่าง"],
+      ...(pref.mode === "cc" ? [["pool", "POOL → MAP", "ล็อก pool แล้วเปิดด่าน ค่อยจัดทีมจาก pool"]] : []),
+      ["after", "BLIND PICK", "ล็อกทีมก่อน แล้วค่อยเปิดด่าน"]], pref.mapTiming))}
       ${pref.mapTiming === "before" ? row("ด่าน", tiles("map", [...scenarios(), ["random", "🎲 สุ่ม", "RANDOM"]], pref.map)) : ""}`;
     html += `<p class="home-msg" aria-live="polite"></p><div class="home-actions"><button type="button" class="action-btn" data-team>TEAM · จัดทีม</button><button type="button" class="primary-btn" data-go>เลือกทีม ›</button></div>`;
     let n = 0;
@@ -129,10 +132,10 @@
 
   async function go() {
     const msg = play.querySelector(".home-msg"), maps = scenarios().map(([v]) => v);
-    const map = pref.mapTiming !== "before" ? "" : pref.map === "random" || !maps.includes(pref.map) ? maps[Math.floor(Math.random() * maps.length)] : pref.map;
+    const map = pref.mapTiming === "pool" ? "@pool" : pref.mapTiming !== "before" ? "" : pref.map === "random" || !maps.includes(pref.map) ? maps[Math.floor(Math.random() * maps.length)] : pref.map;
     if (pref.mode === "cc" && (pref.p1 === null || pref.p2 === null)) { msg.textContent = "สร้างทีม 4/12 ใน TEAM ก่อน"; return; }
     const cc = { map, slot: Number(pref.p1), p1: Number(pref.p1), p2: Number(pref.p2), enforce: pref.enforce, keepAi: pref.aiPool === "keep" };
-    pendingMap = pref.mode === "cc" || !map ? null : map;
+    pendingMap = pref.mode === "cc" || !map || map === "@pool" ? null : map;
     const banner = $("#planned-map"), name = scenarios().find(([v]) => v === map)?.[1] || "";
     if (banner) { banner.hidden = !pendingMap; banner.innerHTML = `ด่าน: <b>${name}</b>${pref.map === "random" ? " (🎲 สุ่มได้)" : ""}`; }
     if (pref.opponent !== "ai") {
