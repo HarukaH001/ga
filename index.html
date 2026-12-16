@@ -7,7 +7,7 @@
   <meta name="robots" content="noindex, nofollow">
   <link rel="icon" href="favicon.ico" type="image/x-icon">
   <title>Gundam Assemble — Online</title>
-  <link rel="stylesheet" href="styles.css?v=beta15-7-43">
+  <link rel="stylesheet" href="styles.css?v=beta15-7-44">
 </head>
 <body class="title-active">
   <section id="title-screen" class="title-screen show" aria-label="Gundam Assemble Online title screen">
@@ -31,6 +31,7 @@
         <div class="faction-select-panel" tabindex="-1">
           <span id="faction-select-eyebrow" class="eyebrow">SELECT TEAM</span>
           <h2 id="faction-select-title">เลือกฝ่ายของคุณ</h2>
+          <p id="planned-map" class="planned-map" hidden></p>
           <p id="faction-select-description">AI จะควบคุมฝ่ายตรงข้าม ใช้กติกาเดียวกับผู้เล่น และไม่เห็นข้อมูลลับของคุณ</p>
           <div id="ai-mode-select" class="ai-mode-select" aria-label="Mode" hidden>
             <span class="ai-mode-label">MODE</span>
@@ -123,7 +124,7 @@
               <i aria-hidden="true">SELECT</i>
             </button>
           </div>
-          <button id="scenario-select-random" class="faction-select-back scenario-select-back" type="button">🎲 สุ่มด่าน</button>
+          <button id="scenario-select-random" class="primary-btn scenario-select-random" type="button">🎲 สุ่มด่าน · RANDOM</button>
           <button id="scenario-select-back" class="faction-select-back scenario-select-back" type="button">‹ กลับไปเลือกทีม</button>
         </div>
       </section>
