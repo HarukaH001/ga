@@ -32,3 +32,17 @@ except urllib.error.HTTPError as e:
     assert e.code == 404, e.code
 srv.shutdown()
 print("healthz ok")
+
+# A page with another API version gets 426 (it then reloads); the current version passes the version check.
+r.access.lookup = lambda cookie: {"id": "selftest", "name": "selftest", "role": "owner", "google": False, "token": "t"}
+srv = ThreadingHTTPServer(("127.0.0.1", 0), r.Handler)
+threading.Thread(target=srv.serve_forever, daemon=True).start()
+url = f"http://127.0.0.1:{srv.server_port}/api/claude/status"
+for v, want in ((str(r.API_VERSION + 1), 426), (str(r.API_VERSION), 200)):
+    try:
+        code = urllib.request.urlopen(urllib.request.Request(url, headers={"x-ga-api": v}), timeout=5).status
+    except urllib.error.HTTPError as e:
+        code = e.code
+    assert code == want, (v, code)
+srv.shutdown()
+print("api version", r.API_VERSION, "ok")

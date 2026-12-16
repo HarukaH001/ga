@@ -100,6 +100,11 @@ try:
         player.update(json.load(f))
 except (OSError, ValueError):
     pass
+def api_version():
+    """The API version, from api-version.js (one number shared by the page and the server)."""
+    with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "api-version.js")) as f:
+        return int(re.search(r"GA_API_VERSION = (\d+)", f.read()).group(1))
+API_VERSION = api_version()
 last_api = [0.0]  # time of the last signed-in /api/ request: the deploy waits until nobody has played for a while
 USAGE_LOG = os.path.expanduser("~/.config/ga-claude-usage.log")
 DECISION_LOG = os.path.expanduser("~/.config/ga-claude-decisions.log")
@@ -474,6 +479,11 @@ def ask(kind, payload, state):
     # lock (an earlier call still running) plus every provider must fit in ASK_BUDGET, so the player gets a real error.
     deadline = time.monotonic() + ASK_BUDGET
     with lock:
+        try:  # the other pod may have played the last decision (blue-green deploy): continue from its plan
+            with open(AI_STATE) as f:
+                player.update(json.load(f))
+        except (OSError, ValueError):
+            pass
         if (kind == "squad" and not (payload or {}).get("lastSquadError")) or (kind == "pool" and not (payload or {}).get("lastError")):
             new_game()
             player["note"] = player["plan"] = ""
@@ -607,11 +617,15 @@ class Handler(SimpleHTTPRequestHandler):
         # Deploy only: on the Pi itself. The tunnel also connects from localhost but always adds cf-connecting-ip,
         # so strangers keep getting the bare 404.
         if path == "/healthz" and self.client_address[0] == "127.0.0.1" and not self.headers.get("cf-connecting-ip"):
-            self.bare(200, json.dumps({"idle": round(time.time() - last_api[0]), "remix": REMIX}).encode(), "application/json")
+            self.bare(200, json.dumps({"idle": round(time.time() - last_api[0]), "remix": REMIX, "api": API_VERSION}).encode(), "application/json")
             return False
         user = access.lookup(self.headers.get("cookie"))
         access.set_current(user)
         if user and path.startswith("/api/"):
+            v = self.headers.get("x-ga-api")
+            if v and v != str(API_VERSION):  # a page from a retired version: it shows "new version" and reloads
+                self.bare(426, json.dumps({"error": f"game updated: page API {v}, server API {API_VERSION}; reload", "api": API_VERSION}).encode(), "application/json")
+                return False
             last_api[0] = time.time()
         if path.startswith("/i/"):
             self.invite_page(path[3:])
