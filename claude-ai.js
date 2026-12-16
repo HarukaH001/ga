@@ -233,12 +233,25 @@
   // --- VS CLAUDE title button and token setup (only when served by remote_server.py) ---
   async function status() { try { const r = await fetch("/api/claude/status", { cache: "no-store" }); return r.ok ? r.json() : null; } catch { return null; } }
 
-  function tokenDialog(onSaved) {
+  // AI providers the owner can pick; secrets stay in the server's 600 env file and never come back.
+  const PROVIDERS = {
+    "claude-code": { label: "Claude Code", key: "Claude token", models: [["sonnet", "Sonnet"], ["opus", "Opus"], ["haiku", "Haiku"]],
+      help: "On any computer with Claude Code, run <code>claude setup-token</code> and paste the token here.", placeholder: "sk-ant-oat01-..." },
+    anthropic: { label: "Anthropic API", key: "Anthropic API key", models: [["claude-sonnet-5-5", "Claude Sonnet 5.5"], ["claude-opus-5-5", "Claude Opus 5.5"], ["claude-haiku-5-5", "Claude Haiku 5.5"]],
+      help: "Create a key at platform.claude.com (API keys). Billed per token to that account.", placeholder: "sk-ant-api03-..." },
+    openai: { label: "OpenAI", key: "OpenAI API key", models: [["gpt-6.2-sol", "GPT-6.2 Sol"], ["gpt-6.3-astra", "GPT-6.3 Astra"], ["gpt-6.1-terra", "GPT-6.1 Terra"], ["gpt-6-luna", "GPT-6 Luna"]],
+      help: "Create a key at platform.openai.com (API keys).", placeholder: "sk-..." },
+    gemini: { label: "Gemini", key: "Gemini API key", models: [["gemini-3.8-flash", "Gemini 3.8 Flash"], ["gemini-4-carbon", "Gemini 4 Carbon"], ["gemini-4-neon", "Gemini 4 Neon"], ["gemini-4-hydrogen", "Gemini 4 Hydrogen"], ["gemini-3.5-flash-lite", "Gemini 3.5 Flash-Lite"]],
+      help: "Create a key at aistudio.google.com (Get API key).", placeholder: "AIza..." },
+  };
+
+  function tokenDialog(onSaved, provider = "claude-code", saved = false) {
+    const p = PROVIDERS[provider] || PROVIDERS["claude-code"];
     const d = document.createElement("dialog");
     d.className = "claude-token-dialog";
-    d.innerHTML = `<form method="dialog"><h2>Claude token</h2>
-      <p>On any computer with Claude Code, run <code>claude setup-token</code> and paste the token here. It is saved on the game server only.</p>
-      <input name="token" type="password" autocomplete="off" placeholder="sk-ant-oat01-..." required>
+    d.innerHTML = `<form method="dialog"><h2>${p.key}</h2>
+      <p>${p.help} It is saved on the game server only and never shown again.${saved ? " A key is already saved: a new one replaces it." : ""}</p>
+      <input name="token" type="password" autocomplete="off" placeholder="${p.placeholder}" required>
       <p class="claude-token-msg" aria-live="polite"></p>
       <menu><button value="cancel" formnovalidate>Cancel</button><button value="save" class="primary-btn">Save</button></menu></form>`;
     document.body.appendChild(d);
@@ -247,8 +260,20 @@
       e.preventDefault();
       const msg = d.querySelector(".claude-token-msg");
       msg.textContent = "Checking...";
-      const res = await post("/api/claude/token", { token: d.querySelector("input").value.trim() });
-      if (res?.ok) { d.close(); onSaved?.(); } else msg.textContent = res?.error || "Could not save the token.";
+      const token = d.querySelector("input").value.trim();
+      // E2EE: seal the key with the Pi's public key, so the Cloudflare tunnel only carries ciphertext.
+      // No WebCrypto on plain http (LAN), where the key goes straight to the Pi anyway.
+      let body = { provider, token };
+      if (crypto.subtle) {
+        try {
+          const { spki } = await (await fetch("/api/claude/pubkey", { cache: "no-store" })).json();
+          const pub = await crypto.subtle.importKey("spki", Uint8Array.from(atob(spki), c => c.charCodeAt(0)), { name: "RSA-OAEP", hash: "SHA-256" }, false, ["encrypt"]);
+          const sealed = new Uint8Array(await crypto.subtle.encrypt({ name: "RSA-OAEP" }, pub, new TextEncoder().encode(token)));
+          body = { provider, sealed: btoa(String.fromCharCode(...sealed)) };
+        } catch { msg.textContent = "Could not encrypt the key."; return; }
+      }
+      const res = await post("/api/claude/token", body);
+      if (res?.ok) { d.close(); onSaved?.(); } else msg.textContent = res?.error || "Could not save the key.";
     });
     d.addEventListener("close", () => d.remove());
     d.showModal();
@@ -261,22 +286,33 @@
     const box = document.createElement("div");
     box.className = "claude-title-buttons";
     box.innerHTML = `<button type="button" class="primary-btn" id="title-vs-claude">VS CLAUDE</button><button type="button" class="primary-btn" id="title-cc">CHALLENGER CUP</button><button type="button" class="action-btn" id="title-claude-token">Claude token</button>
-      <select id="title-claude-model" aria-label="Claude model"><option value="sonnet">Sonnet</option><option value="opus">Opus</option><option value="haiku">Haiku</option></select>
+      <select id="title-claude-provider" aria-label="AI provider">${Object.entries(PROVIDERS).map(([v, p]) => `<option value="${v}">${p.label}</option>`).join("")}</select>
+      <select id="title-claude-model" aria-label="AI model"></select>
       <select id="title-claude-effort" aria-label="Claude effort"><option value="low">Low</option><option value="medium">Medium</option><option value="high">High</option></select>`;
     screen?.appendChild(box);
     const start = () => { squadError = ""; B().setCcClock(false); B().setClaudeMatch(true); $("#title-one-player")?.click(); };
     $("#title-cc").addEventListener("click", async () => {
       const now = await status();
-      if (now?.hasToken) challengerCup(); else tokenDialog(challengerCup);
+      if (now?.hasToken) challengerCup(); else tokenDialog(challengerCup, now?.provider);
     });
     $("#title-vs-claude").addEventListener("click", async () => {
       const now = await status();
-      if (now?.hasToken) start(); else tokenDialog(start);
+      if (now?.hasToken) start(); else tokenDialog(start, now?.provider);
     });
-    $("#title-claude-token").addEventListener("click", () => tokenDialog());
-    const model = $("#title-claude-model"), effort = $("#title-claude-effort");
-    model.value = s.model; effort.value = s.effort;
-    const save = () => post("/api/claude/settings", { model: model.value, effort: effort.value });
+    const provider = $("#title-claude-provider"), model = $("#title-claude-model"), effort = $("#title-claude-effort"), keyBtn = $("#title-claude-token");
+    const fill = (prov, value) => {
+      const list = PROVIDERS[prov].models;
+      // A model saved earlier that is not in the list still shows, so it is not silently swapped.
+      const opts = value && !list.some(([v]) => v === value) ? [[value, value], ...list] : list;
+      model.innerHTML = opts.map(([v, l]) => `<option value="${v}">${l}</option>`).join("");
+      model.value = value || list[0][0];
+      keyBtn.textContent = PROVIDERS[prov].key;
+    };
+    provider.value = PROVIDERS[s.provider] ? s.provider : "claude-code";
+    fill(provider.value, s.model); effort.value = s.effort;
+    keyBtn.addEventListener("click", async () => tokenDialog(null, provider.value, (await status())?.keys?.[provider.value]));
+    const save = () => post("/api/claude/settings", { provider: provider.value, model: model.value, effort: effort.value });
+    provider.addEventListener("change", () => { fill(provider.value); save(); });
     model.addEventListener("change", save); effort.addEventListener("change", save);
     // A person choosing 1 Player / 2 Player themselves ends Claude's seat.
     ["#title-one-player", "#title-two-player"].forEach(sel => $(sel)?.addEventListener("click", e => { if (e.isTrusted) { B().setClaudeMatch(false); B().setCcClock(false); } }));

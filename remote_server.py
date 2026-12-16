@@ -4,14 +4,17 @@
 Static files plus:
   POST /api/claude/ask      {kind: squad|move|action|response, payload, state}
                             -> Claude's JSON answer, or {error}
-  GET  /api/claude/status   {hasToken, model, effort, last, error, game}
-  POST /api/claude/settings {model, effort}: saved in ~/.config/ga-player.json
-  POST /api/claude/token    {token}: checks it with `claude -p`, then saves it
+  GET  /api/claude/status   {hasToken, keys: {provider: bool}, provider, model, effort, last, error, game}
+  POST /api/claude/settings {provider, model, effort}: saved in ~/.config/ga-player.json
+  GET  /api/claude/pubkey   {spki}: the Pi's RSA public key; the browser seals tokens/keys with it (E2EE through Cloudflare)
+  POST /api/claude/token    {sealed | token, provider}: checks it with one call, then saves it (600 env file).
+                            Plain `token` only off the tunnel (LAN http); via Cloudflare it must be `sealed`.
+Providers: claude-code (`claude -p` with CLAUDE_CODE_OAUTH_TOKEN), anthropic, openai, gemini (API keys, plain HTTPS).
   POST /api/claude/newgame  resets Claude's per-game notes (a rematch skips the squad call)
   GET  /api/history[/<id>]  match history (SQLite, see match_history.py)
   POST /api/history         {record}: a finished game -> {id}
   POST /api/telemetry       {events}: UX telemetry batch
-The game engine plays the rules; Claude only answers decisions. The token is never sent back out.
+The game engine plays the rules; the AI only answers decisions. Tokens/keys are never sent back out.
 Friends only (access.py): every path is a bare 404 without a session cookie, made from a one-use
 invite link /i/<code> (owner: "Invite friend" on the title screen; first owner link: python3 access.py owner).
   GET  /login, POST /auth/google {credential, code?}: Google sign-in (GA_GOOGLE_CLIENT_ID), see access.py
@@ -19,8 +22,9 @@ invite link /i/<code> (owner: "Invite friend" on the title screen; first owner l
   owner only: GET /api/access, POST /api/access/invite, POST /api/access/revoke {id}
 Usage: python3 remote_server.py [port]   (binds 0.0.0.0, meant for a LAN)
 Env: CLAUDE_MODEL (e.g. sonnet), CLAUDE_EFFORT (low/medium/high), CLAUDE_BIN.
+Secrets: ~/.config/ga-player.env (GA_TOKEN_FILE), mode 600, lines CLAUDE_CODE_OAUTH_TOKEN= / ANTHROPIC_API_KEY= / OPENAI_API_KEY= / GEMINI_API_KEY=.
 """
-import json, os, re, subprocess, sys, threading, time
+import base64, json, os, re, subprocess, sys, threading, time, urllib.request, urllib.error
 import match_history
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlparse
@@ -28,20 +32,26 @@ from urllib.parse import urlparse
 CLAUDE = os.environ.get("CLAUDE_BIN") or os.path.expanduser("~/.local/bin/claude")
 SETTINGS_FILE = os.path.expanduser("~/.config/ga-player.json")
 MODELS, EFFORTS = ("sonnet", "opus", "haiku"), ("low", "medium", "high")
+# provider -> (env var holding its secret, default model). API models are free text (checked by API_MODEL).
+PROVIDERS = {"claude-code": ("CLAUDE_CODE_OAUTH_TOKEN", "sonnet"), "anthropic": ("ANTHROPIC_API_KEY", "claude-sonnet-5-5"),
+             "openai": ("OPENAI_API_KEY", "gpt-6.2-sol"), "gemini": ("GEMINI_API_KEY", "gemini-3.8-flash")}
+API_MODEL = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:-]{0,79}")
 import access, html
 from urllib.parse import parse_qs
 
 
 def settings():
-    """Model/effort chosen in the app, else CLAUDE_MODEL / CLAUDE_EFFORT, else sonnet medium. Guests: access.GUEST."""
+    """Provider/model/effort chosen in the app, else CLAUDE_MODEL / CLAUDE_EFFORT, else Claude Code sonnet medium. Guests: access.GUEST on Claude Code."""
     if access.current().get("role") == "guest":
-        return dict(access.GUEST)
+        return {"provider": "claude-code", **access.GUEST}
     try:
         with open(SETTINGS_FILE) as f:
             saved = json.load(f)
     except (OSError, ValueError):
         saved = {}
-    return {"model": saved.get("model") or os.environ.get("CLAUDE_MODEL") or "sonnet",
+    provider = saved.get("provider") if saved.get("provider") in PROVIDERS else "claude-code"
+    model = saved.get("model") or (os.environ.get("CLAUDE_MODEL") if provider == "claude-code" else None) or PROVIDERS[provider][1]
+    return {"provider": provider, "model": model,
             "effort": saved.get("effort") or os.environ.get("CLAUDE_EFFORT") or "medium"}
 TOKEN_FILE = os.path.expanduser(os.environ.get("GA_TOKEN_FILE", "~/.config/ga-player.env"))
 
@@ -95,19 +105,112 @@ If a lastSquadError is shown, fix that problem.""",
 }
 
 
-def token():
+def secrets_file():
     try:
         with open(TOKEN_FILE) as f:
-            m = re.search(r"CLAUDE_CODE_OAUTH_TOKEN=(\S+)", f.read())
-            return m and m.group(1)
+            return dict(m.groups() for m in re.finditer(r"^([A-Z_]+)=(\S+)$", f.read(), re.M))
     except OSError:
-        return None
+        return {}
 
 
-def run_claude(prompt, tok, system="You are a helpful assistant.", timeout=240):
+def token(provider=None):
+    """The saved token/key of a provider (default: the one in use)."""
+    return secrets_file().get(PROVIDERS[provider or settings()["provider"]][0])
+
+
+def save_token(provider, tok):
+    vals = {**secrets_file(), PROVIDERS[provider][0]: tok}
+    os.makedirs(os.path.dirname(TOKEN_FILE), exist_ok=True)
+    fd = os.open(TOKEN_FILE, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    os.fchmod(fd, 0o600)  # an older file may have looser perms
+    with os.fdopen(fd, "w") as f:
+        f.write("".join(f"{k}={v}\n" for k, v in vals.items()))
+
+
+E2EE_KEY = os.path.expanduser(os.environ.get("GA_E2EE_KEY", "~/.config/ga-e2ee-key.pem"))
+
+
+def e2ee_public():
+    """Base64 SPKI of the Pi's RSA-4096 key (made on first use, private half 600 on the Pi only).
+    The browser encrypts tokens/keys with it (RSA-OAEP SHA-256), so the Cloudflare tunnel only sees ciphertext."""
+    if not os.path.exists(E2EE_KEY):
+        os.makedirs(os.path.dirname(E2EE_KEY), exist_ok=True)
+        old = os.umask(0o077)
+        try:
+            subprocess.run(["openssl", "genpkey", "-algorithm", "RSA", "-pkeyopt", "rsa_keygen_bits:4096", "-out", E2EE_KEY], check=True, capture_output=True)
+        finally:
+            os.umask(old)
+    der = subprocess.run(["openssl", "pkey", "-in", E2EE_KEY, "-pubout", "-outform", "DER"], check=True, capture_output=True).stdout
+    return base64.b64encode(der).decode()
+
+
+def e2ee_decrypt(b64):
+    out = subprocess.run(["openssl", "pkeyutl", "-decrypt", "-inkey", E2EE_KEY, "-pkeyopt", "rsa_padding_mode:oaep",
+                          "-pkeyopt", "rsa_oaep_md:sha256", "-pkeyopt", "rsa_mgf1_md:sha256"],
+                         input=base64.b64decode(b64, validate=True), capture_output=True)
+    if out.returncode:
+        raise ValueError("could not decrypt")
+    return out.stdout.decode()
+
+
+def post_json(url, body, headers, timeout):
+    req = urllib.request.Request(url, json.dumps(body).encode(), {"content-type": "application/json", **headers})
+    with urllib.request.urlopen(req, timeout=timeout) as r:
+        return json.load(r)
+
+
+def run_api(provider, model, effort, prompt, key, system, timeout):
+    """One call to an API provider -> (text, usage in Anthropic field names)."""
+    if provider == "anthropic":
+        body = {"model": model, "max_tokens": 16000, "messages": [{"role": "user", "content": prompt}],
+                "system": [{"type": "text", "text": system, "cache_control": {"type": "ephemeral"}}],
+                "output_config": {"effort": effort}}
+        headers = {"x-api-key": key, "anthropic-version": "2023-06-01"}
+        if "haiku" not in model:  # on a safety decline, the API re-runs the request on a fallback model
+            body["fallbacks"] = "default"
+            headers["anthropic-beta"] = "server-side-fallback-2026-07-01"
+        res = post_json("https://api.anthropic.com/v1/messages", body, headers, timeout)
+        if res.get("stop_reason") == "refusal":
+            raise ValueError("Anthropic declined the request")
+        return "".join(b.get("text", "") for b in res.get("content", []) if b.get("type") == "text"), res.get("usage") or {}
+    if provider == "openai":
+        res = post_json("https://api.openai.com/v1/responses",
+                        {"model": model, "instructions": system, "input": prompt, "reasoning": {"effort": effort}, "max_output_tokens": 25000},
+                        {"authorization": "Bearer " + key}, timeout)
+        text = "".join(c.get("text", "") for o in res.get("output", []) if o.get("type") == "message"
+                       for c in o.get("content", []) if c.get("type") == "output_text")
+        u = res.get("usage") or {}
+        cached = (u.get("input_tokens_details") or {}).get("cached_tokens") or 0
+        return text, {"input_tokens": (u.get("input_tokens") or 0) - cached, "cache_read_input_tokens": cached, "output_tokens": u.get("output_tokens")}
+    # gemini: medium = the model's own default thinking level
+    gen = {"thinkingConfig": {"thinkingLevel": effort}} if effort != "medium" else {}
+    res = post_json(f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent",
+                    {"systemInstruction": {"parts": [{"text": system}]}, "contents": [{"role": "user", "parts": [{"text": prompt}]}], "generationConfig": gen},
+                    {"x-goog-api-key": key}, timeout)
+    parts = ((res.get("candidates") or [{}])[0].get("content") or {}).get("parts") or []
+    u = res.get("usageMetadata") or {}
+    cached = u.get("cachedContentTokenCount") or 0
+    return "".join(p.get("text", "") for p in parts if not p.get("thought")), {
+        "input_tokens": (u.get("promptTokenCount") or 0) - cached, "cache_read_input_tokens": cached,
+        "output_tokens": (u.get("candidatesTokenCount") or 0) + (u.get("thoughtsTokenCount") or 0)}
+
+
+def run_claude(prompt, tok, system="You are a helpful assistant.", timeout=240, use=None):
+    """One model call with the provider in use (or `use`: {provider, model, effort}) -> (text, error text)."""
+    use = use or settings()
+    if use["provider"] != "claude-code":
+        try:
+            text, usage = run_api(use["provider"], use["model"], use["effort"], prompt, tok, system, timeout)
+        except urllib.error.HTTPError as e:
+            return "", f"{use['provider']} HTTP {e.code}: " + e.read().decode(errors="replace")[:300]
+        except (OSError, ValueError) as e:
+            return "", f"{use['provider']}: {e}"
+        count_usage(usage)
+        player["game"]["model"] = use["model"]
+        return text, ""
     env = dict(os.environ, CLAUDE_CODE_OAUTH_TOKEN=tok)
     # A bare system prompt, no tools, MCP servers or skills: about 7k tokens a call instead of 25k.
-    cmd = [CLAUDE, "-p", "--tools", "", "--system-prompt", system, "--strict-mcp-config", "--disable-slash-commands", "--output-format", "json"] + ["--model", settings()["model"], "--effort", settings()["effort"]]
+    cmd = [CLAUDE, "-p", "--tools", "", "--system-prompt", system, "--strict-mcp-config", "--disable-slash-commands", "--output-format", "json"] + ["--model", use["model"], "--effort", use["effort"]]
     out = subprocess.run(cmd, input=prompt, capture_output=True, text=True, timeout=timeout, env=env, cwd=os.path.expanduser("~"))
     try:
         res = json.loads(out.stdout)
@@ -199,7 +302,7 @@ def ask(kind, payload, state):
     """One decision: returns the parsed JSON answer, or {"error": ...}."""
     tok = token()
     if not tok:
-        return {"error": "no Claude token saved"}
+        return {"error": "no token or API key saved for " + settings()["provider"]}
     with lock:
         if (kind == "squad" and not (payload or {}).get("lastSquadError")) or (kind == "pool" and not (payload or {}).get("lastError")):
             new_game()
@@ -376,8 +479,11 @@ class Handler(SimpleHTTPRequestHandler):
 
     def do_GET(self):
         url = urlparse(self.path)
+        if url.path == "/api/claude/pubkey":
+            return self.send_json({"spki": e2ee_public()})
         if url.path == "/api/claude/status":
-            return self.send_json({"hasToken": bool(token()), **settings(), **player})
+            keys = {p: bool(v) for p, v in ((p, secrets_file().get(e)) for p, (e, _) in PROVIDERS.items())}
+            return self.send_json({"hasToken": bool(token()), "keys": keys, **settings(), **player})
         if url.path == "/api/history":
             return self.send_json(match_history.listing())
         if url.path.startswith("/api/history/"):
@@ -392,26 +498,37 @@ class Handler(SimpleHTTPRequestHandler):
         except ValueError as e:
             return self.send_json({"error": str(e)}, 400)
         if path == "/api/claude/settings":
-            if data.get("model") not in MODELS or data.get("effort") not in EFFORTS:
-                return self.send_json({"error": "unknown model or effort"}, 400)
+            provider = data.get("provider", "claude-code")
+            model = str(data.get("model", ""))
+            ok_model = model in MODELS if provider == "claude-code" else bool(API_MODEL.fullmatch(model))
+            if provider not in PROVIDERS or not ok_model or data.get("effort") not in EFFORTS:
+                return self.send_json({"error": "unknown provider, model or effort"}, 400)
             os.makedirs(os.path.dirname(SETTINGS_FILE), exist_ok=True)
             with open(SETTINGS_FILE, "w") as f:
-                json.dump({"model": data["model"], "effort": data["effort"]}, f)
+                json.dump({"provider": provider, "model": model, "effort": data["effort"]}, f)
             return self.send_json({"ok": True, **settings()})
         if path == "/api/claude/token":
-            tok = str(data.get("token", "")).strip()
-            if not re.fullmatch(r"[A-Za-z0-9_\-]{20,400}", tok):
-                return self.send_json({"error": "That does not look like a Claude token."}, 400)
+            provider = data.get("provider", "claude-code")
+            if data.get("sealed"):
+                try:
+                    tok = e2ee_decrypt(str(data["sealed"])).strip()
+                except ValueError:
+                    return self.send_json({"error": "Could not decrypt the key: reload the page and try again."}, 400)
+            elif self.headers.get("cf-connecting-ip"):  # came through the Cloudflare tunnel: plaintext would be readable there
+                return self.send_json({"error": "Keys must be encrypted in the browser over the public URL: reload the page."}, 400)
+            else:  # LAN over http: no WebCrypto there, and nothing in between
+                tok = str(data.get("token", "")).strip()
+            if provider not in PROVIDERS or not re.fullmatch(r"[A-Za-z0-9_.\-]{20,400}", tok):
+                return self.send_json({"error": "That does not look like a token or API key."}, 400)
+            cur = settings()
+            use = cur if cur["provider"] == provider else {"provider": provider, "model": PROVIDERS[provider][1], "effort": "low"}
             try:
-                out, err = run_claude("Reply with just: ok", tok, timeout=90)
+                out, err = run_claude("Reply with just: ok", tok, timeout=90, use=use)
             except (OSError, subprocess.TimeoutExpired) as e:
-                return self.send_json({"error": f"Could not run Claude Code: {e}"}, 500)
+                return self.send_json({"error": f"Could not run {provider}: {e}"}, 500)
             if "ok" not in out.lower():
-                return self.send_json({"error": "Claude rejected this token: " + (out + err).strip()[-200:]}, 400)
-            os.makedirs(os.path.dirname(TOKEN_FILE), exist_ok=True)
-            fd = os.open(TOKEN_FILE, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-            with os.fdopen(fd, "w") as f:
-                f.write(f"CLAUDE_CODE_OAUTH_TOKEN={tok}\n")
+                return self.send_json({"error": f"{provider} rejected this key: " + (out + err).strip()[-200:]}, 400)
+            save_token(provider, tok)
             return self.send_json({"ok": True})
         if path == "/api/claude/review":
             threading.Thread(target=review, args=(data,), daemon=True).start()
@@ -440,4 +557,5 @@ class Handler(SimpleHTTPRequestHandler):
 if __name__ == "__main__":
     port = int(sys.argv[1]) if len(sys.argv) > 1 else 8090
     match_history.init()
+    e2ee_public()  # RSA-4096 keygen can take a while on a Pi: do it before serving
     ThreadingHTTPServer(("0.0.0.0", port), Handler).serve_forever()

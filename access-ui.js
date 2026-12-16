@@ -113,7 +113,7 @@
 
   const style = document.createElement("style");
   style.textContent = `
-    body.ga-guest #title-claude-model,body.ga-guest #title-claude-effort,body.ga-guest #title-claude-token{display:none}
+    body.ga-guest #title-claude-provider,body.ga-guest #title-claude-model,body.ga-guest #title-claude-effort,body.ga-guest #title-claude-token{display:none}
     .ga-invite-row{display:flex;gap:6px}.ga-invite-row input{flex:1;margin:0}
     .ga-users{list-style:none;padding:0;margin:4px 0;max-height:30dvh;overflow:auto}.ga-users li{padding:3px 0}.ga-users small{color:#8fa9bf}
     .ga-invite-dialog h3{margin:10px 0 2px;font-size:.9rem;color:#d9b76a}`;
