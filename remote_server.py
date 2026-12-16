@@ -12,7 +12,7 @@ Static files plus:
   POST /api/claude/token    {sealed | token, provider}: checks it, then saves it (600 env file); {provider, remove: true} deletes it.
   POST /api/logout          forgets this device's session and clears its cookie.
                             Plain `token` only off the tunnel (LAN http); via Cloudflare it must be `sealed`.
-Providers: claude-code (`claude -p` with CLAUDE_CODE_OAUTH_TOKEN), anthropic, openai, gemini (API keys, plain HTTPS) + openrouter (OPENROUTER_API_KEY).
+Providers: claude-code (`claude -p` with CLAUDE_CODE_OAUTH_TOKEN), anthropic, openai, gemini (API keys, plain HTTPS) + openrouter (OPENROUTER_API_KEY gate).
   POST /api/claude/newgame  resets Claude's per-game notes (a rematch skips the squad call)
   GET  /api/history[/<id>]  match history (SQLite, see match_history.py)
   POST /api/history         {record}: a finished game -> {id}
@@ -98,17 +98,17 @@ def is_provider_enabled(provider, keys=None):
 def _first_provider_with_token(keys=None):
     k = keys if keys is not None else secrets_file()
     for p, (env, _) in PROVIDERS.items():
+        if p == "openrouter":
+            continue
         if k.get(env):
             return p
-    if has_openrouter_key(k):
-        return "openrouter"
     return None
 
 
 def guest_default():
     """The owner's default AI for guests (Setting > Agent setup), else access.GUEST on Claude Code."""
     d = saved_settings().get("guestDefault")
-    if isinstance(d, dict) and d.get("provider") in PROVIDERS:
+    if isinstance(d, dict) and d.get("provider") in PROVIDERS and d.get("provider") != "openrouter":
         eff = d.get("effort")
         if provider_bypasses_openrouter(d["provider"]) and not eff:
             eff = "low"
@@ -135,7 +135,7 @@ def settings():
         eff = resolve_effort_choice(use["provider"], use["model"], chosen_effort)
         return {"provider": use["provider"], "model": use["model"], "effort": eff}
     saved = saved_settings()
-    provider = saved.get("provider") if saved.get("provider") in PROVIDERS else "claude-code"
+    provider = saved.get("provider") if (saved.get("provider") in PROVIDERS and saved.get("provider") != "openrouter") else "claude-code"
     if not keys.get(PROVIDERS[provider][0]) and not (not provider_bypasses_openrouter(provider) and has_openrouter_key(keys)):
         fallback_p = _first_provider_with_token(keys)
         if fallback_p:
@@ -389,6 +389,9 @@ def model_lists(refresh=False):
     or_all_entries = or_hit.get("catalog") or []
 
     for p, (env, _) in PROVIDERS.items():
+        if p == "openrouter":
+            continue
+
         if p == "claude-code":
             hit = cache.get(p) or {}
             if refresh or not hit.get("models"):
@@ -406,13 +409,6 @@ def model_lists(refresh=False):
                 }
                 for mid in c_ids
             ]
-            continue
-
-        if p == "openrouter":
-            if not or_key:
-                continue
-            out[p] = [e["id"] for e in or_all_entries]
-            catalog[p] = or_all_entries
             continue
 
         if not or_key and not keys.get(env):
@@ -757,7 +753,7 @@ def fallbacks():
     keys = secrets_file()
     out = [cur]
     for p, (env, m) in PROVIDERS.items():
-        if p == cur["provider"] or not is_provider_enabled(p, keys):
+        if p == cur["provider"] or p == "openrouter" or not is_provider_enabled(p, keys):
             continue
         cat = current_model_catalog().get(p) or []
         best = cheapest_with_effort(cat)
@@ -1021,7 +1017,7 @@ class Handler(SimpleHTTPRequestHandler):
         if url.path == "/api/claude/status":
             secrets = secrets_file()
             keys = {p: bool(v) for p, v in ((p, secrets.get(e)) for p, (e, _) in PROVIDERS.items())}
-            enabled_providers = {p: is_provider_enabled(p, secrets) for p in PROVIDERS}
+            enabled_providers = {p: is_provider_enabled(p, secrets) for p in PROVIDERS if p != "openrouter"}
             owner = access.current().get("role") != "guest"
             d = guest_default()
             allow = [[d["provider"], d["model"]]] + [a for a in saved_settings().get("guestAllow", []) if a != [d["provider"], d["model"]]]
@@ -1060,7 +1056,7 @@ class Handler(SimpleHTTPRequestHandler):
         except ValueError as e:
             return self.send_json({"error": str(e)}, 400)
         if path == "/api/claude/settings" and access.current().get("role") == "guest":
-            if not guest_allowed(data.get("provider"), data.get("model")):
+            if data.get("provider") == "openrouter" or not guest_allowed(data.get("provider"), data.get("model")):
                 return self.send_json({"error": "that model is not on the owner's guest list"}, 403)
             eff = resolve_effort_choice(data["provider"], data["model"], data.get("effort"))
             GUEST_PICK[access.current().get("id")] = {"provider": data["provider"], "model": data["model"], "effort": eff}
@@ -1068,7 +1064,7 @@ class Handler(SimpleHTTPRequestHandler):
         if path == "/api/claude/guest":
             d, allow = data.get("default") or {}, data.get("allow") or []
             pairs = [d] + [{"provider": a[0], "model": a[1]} for a in allow if isinstance(a, list) and len(a) == 2]
-            if any(x.get("provider") not in PROVIDERS or not API_MODEL.fullmatch(str(x.get("model", ""))) or TOO_WEAK.search(x["model"]) for x in pairs):
+            if any(x.get("provider") not in PROVIDERS or x.get("provider") == "openrouter" or not API_MODEL.fullmatch(str(x.get("model", ""))) or TOO_WEAK.search(x["model"]) for x in pairs):
                 return self.send_json({"error": "unknown provider or model"}, 400)
             if any(not is_provider_enabled(x["provider"]) for x in pairs):
                 return self.send_json({"error": "OpenRouter API key required before enabling this provider"}, 400)
@@ -1081,7 +1077,7 @@ class Handler(SimpleHTTPRequestHandler):
         if path == "/api/claude/settings":
             provider = data.get("provider", "claude-code")
             model = str(data.get("model", ""))
-            if provider not in PROVIDERS:
+            if provider not in PROVIDERS or provider == "openrouter":
                 return self.send_json({"error": "unknown provider"}, 400)
             if not is_provider_enabled(provider):
                 return self.send_json({"error": "OpenRouter API key is required before enabling this provider"}, 400)
@@ -1126,9 +1122,7 @@ class Handler(SimpleHTTPRequestHandler):
                 return self.send_json({"error": f"{provider} lists no usable models for this key."}, 400)
 
             if provider == "openrouter":
-                save_token(provider, tok)
-                model_lists(refresh=True)
-                return self.send_json({"ok": True, "tested": "/models"})
+                return save_token(provider, tok) or model_lists(refresh=True) or self.send_json({"ok": True, "tested": "/models"})
 
             if not provider_bypasses_openrouter(provider):
                 or_key = existing_keys.get(OPENROUTER_KEY_ENV)
