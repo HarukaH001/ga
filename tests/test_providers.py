@@ -3,6 +3,7 @@ import http.client, json, os, stat, sys, tempfile, threading
 tmp = tempfile.mkdtemp()
 os.environ["GA_ACCESS_FILE"] = os.path.join(tmp, "access.json")
 os.environ["GA_TOKEN_FILE"] = os.path.join(tmp, "player.env")
+os.environ["GA_E2EE_KEY"] = os.path.join(tmp, "e2ee.pem")
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 os.chdir(os.path.join(os.path.dirname(__file__), ".."))
 import access, remote_server as rs
@@ -23,9 +24,9 @@ rs.post_json = fake_post
 srv = ThreadingHTTPServer(("127.0.0.1", 0), rs.Handler)
 threading.Thread(target=srv.serve_forever, daemon=True).start()
 
-def req(method, path, body=None, cookie=None, ctype="application/json"):
+def req(method, path, body=None, cookie=None, ctype="application/json", extra={}):
     c = http.client.HTTPConnection("127.0.0.1", srv.server_port)
-    c.request(method, path, body, {"cookie": cookie, "content-type": ctype} if cookie else {"content-type": ctype})
+    c.request(method, path, body, {**({"cookie": cookie} if cookie else {}), "content-type": ctype, **extra})
     r = c.getresponse()
     return r.status, r.getheader("set-cookie") or "", r.read()
 
@@ -75,4 +76,18 @@ rs.post_json = fake_post
 calls.clear()
 out, err = rs.run_claude("hi", "k", use={"provider": "gemini", "model": "gemini-3.8-flash", "effort": "medium"})
 assert out == "ok" and calls[0][1]["generationConfig"] == {} and "gemini-3.8-flash:generateContent" in calls[0][0]
+# E2EE: a key sealed with the Pi's public key (RSA-OAEP SHA-256) is accepted; plaintext through Cloudflare is refused.
+import base64, subprocess
+st, pk = api("GET", "/api/claude/pubkey")
+assert stat.S_IMODE(os.stat(os.environ["GA_E2EE_KEY"]).st_mode) == 0o600
+pub = os.path.join(tmp, "pub.der")
+open(pub, "wb").write(base64.b64decode(pk["spki"]))
+sealed = subprocess.run(["openssl", "pkeyutl", "-encrypt", "-pubin", "-keyform", "DER", "-inkey", pub, "-pkeyopt", "rsa_padding_mode:oaep",
+                         "-pkeyopt", "rsa_oaep_md:sha256", "-pkeyopt", "rsa_mgf1_md:sha256"], input=b"AIza" + b"z" * 30, capture_output=True, check=True).stdout
+st, res = api("POST", "/api/claude/token", {"provider": "gemini", "sealed": base64.b64encode(sealed).decode()})
+assert st == 200 and "GEMINI_API_KEY=AIza" + "z" * 30 in open(os.environ["GA_TOKEN_FILE"]).read(), res
+cf = lambda b: (lambda r: (r[0], json.loads(r[2])))(req("POST", "/api/claude/token", json.dumps(b), owner, extra={"cf-connecting-ip": "1.2.3.4"}))
+assert cf({"provider": "gemini", "token": "AIza" + "y" * 30})[0] == 400
+assert cf({"provider": "gemini", "sealed": base64.b64encode(b"x" * 512).decode()})[0] == 400
+assert "y" * 30 not in open(os.environ["GA_TOKEN_FILE"]).read()
 print("providers ok")
