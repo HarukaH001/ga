@@ -65,6 +65,7 @@ assert req("GET", "/", cookie=guest)[0] == 404 and req("GET", "/", cookie=guest2
 os.environ["GA_GOOGLE_CLIENT_ID"] = "cid"
 access.google_claims = lambda cred: {"sub": cred, "email": cred + "@gmail.com", "given_name": "G" + cred}
 assert req("GET", "/login")[0] == 200
+assert req("GET", "/")[0] == 303 and req("POST", "/api/claude/ask", "{}")[0] == 404  # strangers: GET -> /login
 g = json.loads(req("POST", "/api/access/invite", "{}", cookie=owner)[3])["url"].rsplit("/", 1)[1]
 assert b"gsi/client" in req("GET", "/i/" + g)[3]
 st, ck, _, _ = req("POST", "/auth/google", json.dumps({"credential": "u1", "code": g}))
