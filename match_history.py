@@ -5,13 +5,14 @@ games:  one row per finished game; `record` is the full JSON (both squads, cards
         games to tune its play, and the HISTORY screen can show a battle report
         and start a rematch.
 events: UX telemetry (button presses, think time, screens), batched by the page.
+kv:     per-account copies of the browser's saved teams (sync.js), so they follow the player to any device.
 Plain SQL with TEXT/INTEGER columns only, so the schema runs as-is on Cloudflare D1.
 Older JSON files in ~/.config/ga-games/ (VS CLAUDE review archive) are imported once.
 
 CLI for reading on the Pi:
   python3 match_history.py list | show <id> | events [<game id>]
 """
-import json, os, sqlite3, sys, threading, time
+import json, os, re, sqlite3, sys, threading, time
 
 GAMES_DIR = os.path.expanduser("~/.config/ga-games")
 DB_FILE = os.path.join(GAMES_DIR, "ga.sqlite3")
@@ -25,6 +26,8 @@ CREATE TABLE IF NOT EXISTS events (
   id INTEGER PRIMARY KEY AUTOINCREMENT, session TEXT, game_id TEXT, at INTEGER NOT NULL,
   kind TEXT NOT NULL, label TEXT, ms INTEGER, data TEXT);
 CREATE INDEX IF NOT EXISTS events_session ON events(session, at);
+CREATE TABLE IF NOT EXISTS kv (
+  pid TEXT NOT NULL, key TEXT NOT NULL, value TEXT, rev INTEGER NOT NULL, PRIMARY KEY(pid, key));
 """
 _lock = threading.Lock()
 
@@ -99,6 +102,31 @@ def add_events(events, limit=500):
     return len(rows)
 
 
+# Only these browser keys follow the account: the 5 team slots, their drafts, 3/9 picks, the Challenger Cup pool.
+KV_KEY = re.compile(r"ga-custom-(slot|draft)-v1:[0-4]|ga-custom-pick-v1:(cc-)?[0-4]|ga-cc-pool-v1")
+
+
+def kv_get(pid, since=0):
+    """{rev, items: {key: value or None (deleted)}} changed after `since` for this account."""
+    with db() as con:
+        rows = con.execute("SELECT key,value,rev FROM kv WHERE pid=? AND rev>?", (pid, int(since))).fetchall()
+        rev = con.execute("SELECT COALESCE(MAX(rev),0) FROM kv WHERE pid=?", (pid,)).fetchone()[0]
+    return {"rev": rev, "items": {r["key"]: r["value"] for r in rows}}
+
+
+def kv_put(pid, items):
+    """items: {key: str or None}. Bad keys/values raise ValueError before anything is written. Returns the new rev."""
+    if not pid or not isinstance(items, dict) or not 0 < len(items) <= 25:
+        raise ValueError("bad items")
+    for k, v in items.items():
+        if not KV_KEY.fullmatch(k) or not (v is None or (isinstance(v, str) and len(v) <= 600_000)):
+            raise ValueError(f"bad item {k[:40]}")
+    with _lock, db() as con:
+        rev = con.execute("SELECT COALESCE(MAX(rev),0) FROM kv WHERE pid=?", (pid,)).fetchone()[0] + 1
+        con.executemany("INSERT OR REPLACE INTO kv VALUES(?,?,?,?)", [(pid, k, v, rev) for k, v in items.items()])
+    return rev
+
+
 if __name__ == "__main__":
     if sys.argv[1:2] == ["test"]:  # self-check in a temp dir
         import tempfile
@@ -113,6 +141,15 @@ if __name__ == "__main__":
         assert [g["id"] for g in ls] == [a, "20261215-101010"] and ls[1]["vp"]["zeon"] == 7
         with db() as con:
             assert con.execute("SELECT game_id FROM events").fetchone()[0] == a
+        assert kv_put("p1", {"ga-custom-slot-v1:0": '{"name":"A"}', "ga-cc-pool-v1": "{}"}) == 1
+        assert kv_put("p1", {"ga-custom-slot-v1:0": None}) == 2 and kv_put("p2", {"ga-custom-pick-v1:cc-3": "x"}) == 1
+        assert kv_get("p1") == {"rev": 2, "items": {"ga-custom-slot-v1:0": None, "ga-cc-pool-v1": "{}"}}
+        assert kv_get("p1", 1) == {"rev": 2, "items": {"ga-custom-slot-v1:0": None}} and kv_get("p3")["rev"] == 0
+        for bad in ({"ga-language": "th"}, {"ga-custom-slot-v1:5": "x"}, {"ga-custom-slot-v1:0": 3}, {}):
+            try:
+                kv_put("p1", bad); assert False, bad
+            except ValueError:
+                pass
         print("match_history ok")
     elif sys.argv[1:2] == ["list"]:
         for g in listing():

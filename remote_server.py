@@ -14,6 +14,7 @@ Providers: claude-code (`claude -p` with CLAUDE_CODE_OAUTH_TOKEN), anthropic, op
   GET  /api/history[/<id>]  match history (SQLite, see match_history.py)
   POST /api/history         {record}: a finished game -> {id}
   POST /api/telemetry       {events}: UX telemetry batch
+  GET  /api/sync?since=<rev> -> {rev, items}   POST /api/sync {items: {key: value|null}} -> {rev}: saved teams per account (sync.js)
 The game engine plays the rules; the AI only answers decisions. Tokens/keys are never sent back out.
 Friends only (access.py): without a session cookie a GET goes to /login (Google sign-in on), anything else is a bare 404; made from a one-use
 invite link /i/<code> (owner: "Invite friend" on the title screen; first owner link: python3 access.py owner).
@@ -512,6 +513,9 @@ class Handler(SimpleHTTPRequestHandler):
             return self.send_json({"hasToken": bool(token()), "keys": keys, **settings(), **player})
         if url.path == "/api/history":
             return self.send_json(match_history.listing())
+        if url.path == "/api/sync":
+            since = (parse_qs(url.query).get("since") or ["0"])[0]
+            return self.send_json(match_history.kv_get(access.current().get("id"), int(since) if since.isdigit() else 0))
         if url.path.startswith("/api/history/"):
             game = match_history.get(url.path.rsplit("/", 1)[1])
             return self.send_json(game or {"error": "not found"}, 200 if game else 404)
@@ -567,6 +571,11 @@ class Handler(SimpleHTTPRequestHandler):
                 return self.send_json({"error": "no record"}, 400)
             extra = {"model": f"{settings()['model']} {settings()['effort']}", "decisions": player.get("decisions", []), "usage": player.get("game")} if rec.get("mode") in ("claude", "cc") else {}
             return self.send_json({"id": match_history.save(rec, extra)})
+        if path == "/api/sync":
+            try:
+                return self.send_json({"rev": match_history.kv_put(access.current().get("id"), data.get("items"))})
+            except ValueError as e:
+                return self.send_json({"error": str(e)}, 400)
         if path == "/api/telemetry":
             return self.send_json({"stored": match_history.add_events(data.get("events"))})
         if path == "/api/claude/newgame":
