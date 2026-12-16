@@ -4,14 +4,20 @@
 Store: ~/.config/ga-access.json (GA_ACCESS_FILE), mode 600. Only sha256 hashes of tokens are kept.
 Roles: owner (everything) and guest (plays; VS CLAUDE locked to GUEST model/effort).
 First owner login, on the Pi:  python3 access.py owner   -> prints a one-time link path /i/<code>
+More devices for the same person: a 10-minute device link (/i/<code>, no name asked), made from a
+logged-in device ("Add device") or by the owner for any player. One person = one pid, many sessions.
+Google sign-in (when GA_GOOGLE_CLIENT_ID is set): accept an invite with Google, or link Google once,
+then /login signs that person in on any device. Only invited/linked Google accounts get in.
 """
-import hashlib, json, os, secrets, sys, threading, time
+import hashlib, json, os, secrets, sys, threading, time, urllib.request
+from urllib.parse import urlencode
 from http.cookies import SimpleCookie
 
 STORE = os.path.expanduser(os.environ.get("GA_ACCESS_FILE", "~/.config/ga-access.json"))
 COOKIE = "ga_session"
 COOKIE_AGE = 400 * 86400  # browsers cap Max-Age at 400 days; the cookie is re-sent on each page load
 INVITE_AGE = 7 * 86400
+DEVICE_AGE = 600
 GUEST = {"model": "haiku", "effort": "medium"}
 _lock = threading.Lock()
 _who = threading.local()  # the user of the request this thread is serving
@@ -37,35 +43,115 @@ def _save(d):
     os.replace(tmp, STORE)
 
 
-def invite(role="guest"):
-    """A new single-use code (8 chars, ~48 bits: enough for a 7-day, one-use link)."""
+def _pid(sha, rec):
+    return rec.get("pid") or sha[:12]  # sessions made before device links have no pid
+
+
+def _person(d, pid):
+    return next((v for k, v in d["users"].items() if _pid(k, v) == pid), None)
+
+
+def invite(role="guest", pid=None):
+    """A new single-use code (8 chars, ~48 bits: enough for a one-use link that expires).
+    With pid it is a device link for that person (10 minutes), else a new-player invite (7 days)."""
     code = secrets.token_urlsafe(6)
     with _lock:
         d = _load()
         now = time.time()
         d["invites"] = {k: v for k, v in d["invites"].items() if v["expires"] > now}
-        d["invites"][_h(code)] = {"role": role, "expires": now + INVITE_AGE}
+        if pid:
+            p = _person(d, pid)
+            if not p:
+                return None
+            d["invites"][_h(code)] = {"role": p["role"], "pid": pid, "expires": now + DEVICE_AGE}
+        else:
+            d["invites"][_h(code)] = {"role": role, "expires": now + INVITE_AGE}
         _save(d)
     return code
 
 
-def invite_ok(code):
-    inv = _load()["invites"].get(_h(code))
-    return bool(inv and inv["expires"] > time.time())
+def invite_info(code):
+    """None if the code is unknown or expired, else {"name": <person's name or None for a new player>}."""
+    d = _load()
+    inv = d["invites"].get(_h(code))
+    if not inv or inv["expires"] <= time.time():
+        return None
+    p = inv.get("pid") and _person(d, inv["pid"])
+    if inv.get("pid") and not p:
+        return None
+    return {"name": p["name"] if p else None}
 
 
 def accept(code, name):
-    """Use up the invite and return a session token, or None."""
+    """Use up the invite and return a session token, or None. A device link ignores name."""
     name = " ".join(str(name).split())[:30]
-    if not name:
-        return None
     with _lock:
         d = _load()
-        inv = d["invites"].pop(_h(code), None)
+        inv = d["invites"].get(_h(code))
         if not inv or inv["expires"] <= time.time():
             return None
         sess = secrets.token_urlsafe(32)
-        d["users"][_h(sess)] = {"name": name, "role": inv["role"], "created": time.strftime("%Y-%m-%d %H:%M")}
+        if inv.get("pid"):
+            p = _person(d, inv["pid"])
+            if not p:
+                return None
+            rec = {"name": p["name"], "role": p["role"], "pid": inv["pid"], **{k: p[k] for k in ("google", "email") if k in p}}
+        elif name:
+            rec = {"name": name, "role": inv["role"], "pid": _h(sess)[:12]}
+        else:
+            return None
+        del d["invites"][_h(code)]
+        d["users"][_h(sess)] = {**rec, "created": time.strftime("%Y-%m-%d %H:%M")}
+        _save(d)
+    return sess
+
+
+def google_client_id():
+    return os.environ.get("GA_GOOGLE_CLIENT_ID", "")
+
+
+def google_claims(credential):
+    """Verify a Google ID token with Google's tokeninfo endpoint (it checks signature and expiry): claims or None."""
+    cid = google_client_id()
+    if not cid or not credential:
+        return None
+    try:
+        with urllib.request.urlopen("https://oauth2.googleapis.com/tokeninfo?" + urlencode({"id_token": credential}), timeout=10) as r:
+            c = json.load(r)
+    except (OSError, ValueError):
+        return None
+    ok = (c.get("aud") == cid and c.get("iss") in ("accounts.google.com", "https://accounts.google.com")
+          and str(c.get("email_verified")).lower() == "true" and int(c.get("exp") or 0) > time.time() and c.get("sub"))
+    return c if ok else None
+
+
+def google_login(claims, code=None, pid=None):
+    """With pid: link this Google account to that player ("linked"). Else a new session token for the
+    player linked to it, or for a new player from invite code; None if this Google account isn't allowed."""
+    sub, email = claims["sub"], claims.get("email")
+    with _lock:
+        d = _load()
+        owner_pid = next((_pid(k, v) for k, v in d["users"].items() if v.get("google") == sub), None)
+        if pid:
+            if owner_pid and owner_pid != pid:
+                return None  # already someone else's
+            for k, v in d["users"].items():
+                if _pid(k, v) == pid:
+                    v.update(google=sub, email=email)
+            _save(d)
+            return "linked"
+        sess = secrets.token_urlsafe(32)
+        if owner_pid:
+            p = _person(d, owner_pid)
+            rec = {"name": p["name"], "role": p["role"], "pid": owner_pid}
+        else:
+            inv = code and d["invites"].get(_h(code))
+            if not inv or inv["expires"] <= time.time() or inv.get("pid"):
+                return None
+            del d["invites"][_h(code)]
+            name = " ".join(str(claims.get("given_name") or claims.get("name") or (email or "player").split("@")[0]).split())[:30]
+            rec = {"name": name, "role": inv["role"], "pid": _h(sess)[:12]}
+        d["users"][_h(sess)] = {**rec, "google": sub, "email": email, "created": time.strftime("%Y-%m-%d %H:%M")}
         _save(d)
     return sess
 
@@ -81,21 +167,25 @@ def lookup(cookie_header):
         return None
     sha = _h(tok.value)
     u = _load()["users"].get(sha)
-    return u and {"id": sha[:12], "name": u["name"], "role": u["role"], "token": tok.value}
+    return u and {"id": _pid(sha, u), "name": u["name"], "role": u["role"], "google": bool(u.get("google")), "token": tok.value}
 
 
 def listing():
     d = _load()
     now = time.time()
-    return {"users": [{"id": k[:12], **v} for k, v in d["users"].items()],
+    people = {}
+    for k, v in d["users"].items():
+        p = people.setdefault(_pid(k, v), {"id": _pid(k, v), "name": v["name"], "role": v["role"], "email": v.get("email"), "created": v["created"], "devices": 0})
+        p["devices"] += 1
+    return {"users": list(people.values()),
             "pendingInvites": sum(v["expires"] > now for v in d["invites"].values())}
 
 
 def revoke(uid):
-    """Remove a guest by id; owners can't be removed from the app."""
+    """Remove a guest (all their devices) by id; owners can't be removed from the app."""
     with _lock:
         d = _load()
-        keys = [k for k, v in d["users"].items() if uid and k.startswith(uid) and v["role"] == "guest"]
+        keys = [k for k, v in d["users"].items() if uid and _pid(k, v) == uid and v["role"] == "guest"]
         for k in keys:
             del d["users"][k]
         _save(d)

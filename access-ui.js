@@ -1,4 +1,5 @@
 // Friends-only access (see access.py): owner gets "Invite friend" (short one-use link to copy),
+// everyone gets "Add device" (10-minute link that logs another device in as the same player),
 // guests get VS CLAUDE locked to Haiku medium (model/effort/token controls hidden).
 (() => {
   const $ = s => document.querySelector(s);
@@ -16,7 +17,7 @@
     const input = d.querySelector("input"), copy = d.querySelector("[data-copy]");
     const users = async () => {
       const r = await api("/api/access");
-      d.querySelector(".ga-users").innerHTML = (r?.users || []).map(u => `<li>${esc(u.name)} <small>${esc(u.role)} · ${esc(u.created)}</small>${u.role === "guest" ? ` <button type="button" class="action-btn" data-rm="${esc(u.id)}">Remove</button>` : ""}</li>`).join("") + (r?.pendingInvites ? `<li><small>${r.pendingInvites} link(s) not used yet</small></li>` : "");
+      d.querySelector(".ga-users").innerHTML = (r?.users || []).map(u => `<li>${esc(u.name)} <small>${esc(u.role)}${u.email ? " · " + esc(u.email) : ""} · ${u.devices} device(s) · ${esc(u.created)}</small> <button type="button" class="action-btn" data-dev="${esc(u.id)}">Device link</button>${u.role === "guest" ? ` <button type="button" class="action-btn" data-rm="${esc(u.id)}">Remove</button>` : ""}</li>`).join("") + (r?.pendingInvites ? `<li><small>${r.pendingInvites} link(s) not used yet</small></li>` : "");
     };
     d.querySelector("[data-new]").addEventListener("click", async () => {
       const r = await api("/api/access/invite", {});
@@ -31,6 +32,7 @@
       copy.textContent = "Copied";
     });
     d.querySelector(".ga-users").addEventListener("click", async e => {
+      if (e.target.dataset?.dev) return linkDialog("Device link", e.target.dataset.dev);
       const id = e.target.dataset?.rm;
       if (id && confirm("Remove this player? Their browser is logged out.")) { await api("/api/access/revoke", { id }); users(); }
     });
@@ -40,19 +42,72 @@
     users();
   }
 
+  // A one-use link that signs another device in as this player (or, for the owner, as player id).
+  async function linkDialog(title, id) {
+    const r = await api("/api/access/device", id ? { id } : {});
+    const url = r?.url ? (r.url.startsWith("http") ? r.url : location.origin + r.url) : (r?.error || "error");
+    const d = document.createElement("dialog");
+    d.className = "claude-token-dialog ga-invite-dialog";
+    d.innerHTML = `<form method="dialog"><h2>${esc(title)}</h2>
+      <p>เปิดลิงก์นี้ในเครื่องใหม่ภายใน 10 นาที (ใช้ได้ครั้งเดียว) แล้วกดเข้าเล่น เครื่องนั้นจะเข้าเป็นผู้เล่นคนเดิม</p>
+      <div class="ga-invite-row"><input readonly value="${esc(url)}"><button type="button" class="action-btn" data-copy>Copy</button></div>
+      <menu><button value="close">Close</button></menu></form>`;
+    const input = d.querySelector("input");
+    d.querySelector("[data-copy]").addEventListener("click", async e => {
+      input.select();
+      try { await navigator.clipboard.writeText(input.value); } catch { document.execCommand("copy"); }
+      e.target.textContent = "Copied";
+    });
+    d.addEventListener("close", () => d.remove());
+    document.body.appendChild(d);
+    d.showModal();
+  }
+
+  // Link this player to a Google account once; then /login signs them in on any device.
+  function googleDialog(clientId) {
+    const d = document.createElement("dialog");
+    d.className = "claude-token-dialog ga-invite-dialog";
+    d.innerHTML = `<form method="dialog"><h2>Link Google</h2>
+      <p>ผูกบัญชี Google ไว้ครั้งเดียว ต่อไปเข้าเครื่องไหนก็ได้ที่ <b>${esc(location.origin)}/login</b></p>
+      <div class="ga-gbtn"></div><p class="ga-gmsg" aria-live="polite"></p><menu><button value="close">Close</button></menu></form>`;
+    d.addEventListener("close", () => d.remove());
+    document.body.appendChild(d);
+    d.showModal();
+    const msg = d.querySelector(".ga-gmsg");
+    const render = () => {
+      google.accounts.id.initialize({ client_id: clientId, callback: async r => {
+        const res = await api("/auth/google", { credential: r.credential });
+        msg.textContent = res?.ok ? "ผูกแล้ว / Linked" : (res?.error || "error");
+        if (res?.ok) $("#ga-link-google")?.remove();
+      } });
+      google.accounts.id.renderButton(d.querySelector(".ga-gbtn"), { type: "standard", text: "continue_with" });
+    };
+    if (window.google?.accounts?.id) return render();
+    const sc = document.createElement("script");
+    sc.src = "https://accounts.google.com/gsi/client";
+    sc.onload = render;
+    sc.onerror = () => { msg.textContent = "Could not load Google sign-in."; };
+    document.head.appendChild(sc);
+  }
+
   api("/api/me").then(me => {
     if (!me?.role) return; // not served by remote_server.py
     document.body.classList.add(me.role === "owner" ? "ga-owner" : "ga-guest");
-    if (me.role !== "owner") return;
     let tries = 0;
     const t = setInterval(() => { // claude-ai.js adds the title buttons after its own status call
       const box = $(".claude-title-buttons");
       if (box || ++tries > 40) clearInterval(t);
       if (!box) return;
-      const b = document.createElement("button");
-      b.type = "button"; b.className = "action-btn"; b.textContent = "Invite friend";
-      b.addEventListener("click", inviteDialog);
-      box.appendChild(b);
+      const add = (text, fn, id) => {
+        const b = document.createElement("button");
+        b.type = "button"; b.className = "action-btn"; b.textContent = text;
+        if (id) b.id = id;
+        b.addEventListener("click", fn);
+        box.appendChild(b);
+      };
+      if (me.role === "owner") add("Invite friend", inviteDialog);
+      add("Add device", () => linkDialog("Add device"));
+      if (me.googleClientId && !me.google) add("Link Google", () => googleDialog(me.googleClientId), "ga-link-google");
     }, 250);
   });
 

@@ -47,7 +47,35 @@ for p in ("/api/claude/settings", "/api/claude/token", "/api/access/invite"):
     assert req("POST", p, '{"model":"opus","effort":"high"}', cookie=guest)[0] == 403, p
 assert json.loads(req("POST", "/api/claude/review", "{}", cookie=guest)[3])["skipped"]
 
+# Device links: same player on another device, no name asked; guests may only link themselves.
+dev = json.loads(req("POST", "/api/access/device", "{}", cookie=guest)[3])["url"].rsplit("/", 1)[1]
+assert b"Friend" in req("GET", "/i/" + dev)[3]
+guest2 = join(dev, "")
+assert json.loads(req("GET", "/api/me", cookie=guest2)[3])["name"] == "Friend"
+own_id = json.loads(req("GET", "/api/access", cookie=owner)[3])["users"]
+assert sorted(u["devices"] for u in own_id) == [1, 2]
+oid = [u["id"] for u in own_id if u["role"] == "owner"][0]
+odev = json.loads(req("POST", "/api/access/device", json.dumps({"id": oid}), cookie=guest)[3])["url"].rsplit("/", 1)[1]
+assert json.loads(req("GET", "/api/me", cookie=join(odev, ""))[3])["role"] == "guest"  # id ignored for guests
+
 gid = [u["id"] for u in json.loads(req("GET", "/api/access", cookie=owner)[3])["users"] if u["role"] == "guest"][0]
-assert json.loads(req("POST", "/api/access/revoke", json.dumps({"id": gid}), cookie=owner)[3])["removed"] == 1
-assert req("GET", "/", cookie=guest)[0] == 404
+assert json.loads(req("POST", "/api/access/revoke", json.dumps({"id": gid}), cookie=owner)[3])["removed"] == 3  # guest + 2 linked devices
+assert req("GET", "/", cookie=guest)[0] == 404 and req("GET", "/", cookie=guest2)[0] == 404  # all devices
+# Google: invite accepted with Google, then /auth/google alone signs in on a new device; strangers' Google is refused.
+os.environ["GA_GOOGLE_CLIENT_ID"] = "cid"
+access.google_claims = lambda cred: {"sub": cred, "email": cred + "@gmail.com", "given_name": "G" + cred}
+assert req("GET", "/login")[0] == 200
+g = json.loads(req("POST", "/api/access/invite", "{}", cookie=owner)[3])["url"].rsplit("/", 1)[1]
+assert b"gsi/client" in req("GET", "/i/" + g)[3]
+st, ck, _, _ = req("POST", "/auth/google", json.dumps({"credential": "u1", "code": g}))
+assert st == 200 and ck.startswith("ga_session=")
+st, ck2, _, _ = req("POST", "/auth/google", json.dumps({"credential": "u1"}))
+me = json.loads(req("GET", "/api/me", cookie=ck2.split(";")[0])[3])
+assert st == 200 and me["name"] == "Gu1" and me["role"] == "guest" and me["google"]
+assert req("POST", "/auth/google", json.dumps({"credential": "stranger"}))[0] == 403
+assert req("POST", "/auth/google", json.dumps({"credential": "stranger", "code": g}))[0] == 403  # invite used up
+# An existing player links Google, then signs in with it elsewhere; a Google account can't be linked twice.
+assert json.loads(req("POST", "/auth/google", json.dumps({"credential": "own"}), cookie=owner)[3])["ok"]
+assert json.loads(req("GET", "/api/me", cookie=req("POST", "/auth/google", json.dumps({"credential": "own"}))[1].split(";")[0])[3])["role"] == "owner"
+assert req("POST", "/auth/google", json.dumps({"credential": "u1"}), cookie=owner)[0] == 403
 print("access ok")
