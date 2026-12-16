@@ -25,7 +25,7 @@ jobs:
           systemctl --user is-active ga-game
           git log --oneline -1
       - name: Push main to the public fork
-        run: cd ~/ga && git push fork main:claude/rules-fixes-pa01
+        run: cd ~/ga && git push fork main:hangar
   upstream:
     # Every 6 hours: copy the original repo's main into the "upstream" branch here, to merge by hand when wanted.
     if: github.repository == 'HarukaH001/ga-hangar' && github.event_name != 'push'
