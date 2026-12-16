@@ -57,6 +57,7 @@ API_MODEL = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:/-]{0,119}")
 TOO_WEAK = re.compile(r"lite|nano", re.I)
 import access, html
 from urllib.parse import parse_qs
+from http.cookies import SimpleCookie
 
 
 def saved_settings():
@@ -772,9 +773,26 @@ button:active{transform:translateY(1px)}
 </style><main class="card"><div class="mark" aria-hidden="true"></div><h1>HANGAR</h1><p class="lead">""" + html.escape(lead) + "</p>" + body + "</main></html>"
 
 
+def google_redirect_uri():
+    """Full-page Google sign-in (no popup) on the public https URL: iOS Safari lost the popup's answer, so sign-in took two taps.
+    This exact URI must be listed under Authorized redirect URIs of the Google OAuth client."""
+    base = os.environ.get("GA_PUBLIC_URL", "").rstrip("/")
+    return base + "/auth/google" if base.startswith("https://") else ""
+
+
 def google_button(code):
+    """Google Identity Services. Public URL: redirect mode, Google POSTs the credential straight to /auth/google, which sets the
+    cookie and 303s to the game (one tap, no popup, no fetch). LAN http: popup mode with a callback, as before."""
+    cid, uri = html.escape(access.google_client_id()), google_redirect_uri()
+    if uri:
+        # The invite code rides in a short cookie: Google's POST back can't carry our query string (the URI must match exactly).
+        inv = f"<script>document.cookie='ga_inv={json.dumps(code)[1:-1]}; Path=/auth/google; Max-Age=900; SameSite=None; Secure'</script>" if code else ""
+        return f"""<script src="https://accounts.google.com/gsi/client" async></script>{inv}
+<div id="g_id_onload" data-client_id="{cid}" data-ux_mode="redirect" data-login_uri="{html.escape(uri)}" data-auto_prompt="true"
+ data-use_fedcm_for_prompt="true" data-cancel_on_tap_outside="false" data-context="signin"></div>
+<div class="g"><div class="g_id_signin" data-type="standard" data-theme="filled_black" data-shape="pill" data-size="large" data-text="continue_with" data-width="300"></div></div>"""
     return f"""<script src="https://accounts.google.com/gsi/client" async></script>
-<div id="g_id_onload" data-client_id="{html.escape(access.google_client_id())}" data-callback="gaGoogle" data-auto_prompt="true"
+<div id="g_id_onload" data-client_id="{cid}" data-callback="gaGoogle" data-auto_prompt="true"
  data-use_fedcm_for_prompt="true" data-itp_support="true" data-cancel_on_tap_outside="false" data-context="signin"></div>
 <div class="g"><div class="g_id_signin" data-type="standard" data-theme="filled_black" data-shape="pill" data-size="large" data-text="continue_with" data-width="300"></div></div><p id="gmsg" aria-live="polite"></p>
 <script>let gaBusy=false;function gaGoogle(r){{if(gaBusy)return;gaBusy=true;const m=document.getElementById('gmsg');m.className='busy';m.textContent='กำลังเข้าสู่ระบบ… · Signing in…';
@@ -889,12 +907,29 @@ class Handler(SimpleHTTPRequestHandler):
         return True
 
     def google_auth(self, user):
-        try:
-            data = self.read_json()
-        except ValueError:
-            return self.bare(404)
+        form = "x-www-form-urlencoded" in (self.headers.get("content-type") or "")
+        if form:  # redirect mode: Google's own POST (cross-site, so our Lax session cookie isn't sent: it never links, only logs in)
+            n = int(self.headers.get("content-length") or 0)
+            data = {k: v[0] for k, v in parse_qs(self.rfile.read(min(n, 16384)).decode("utf-8", "replace")).items()}
+            jar = SimpleCookie()
+            try:
+                jar.load(self.headers.get("cookie") or "")
+            except Exception:
+                pass
+            data["code"] = jar["ga_inv"].value if "ga_inv" in jar else ""
+            user = None
+        else:
+            try:
+                data = self.read_json()
+            except ValueError:
+                return self.bare(404)
         claims = access.google_claims(str(data.get("credential") or ""))
         res = claims and access.google_login(claims, str(data.get("code") or "") or None, user and user["id"])
+        if form:
+            if not res:
+                return self.bare(403, page('<p class="note">บัญชี Google นี้ยังไม่ได้รับเชิญ<br>This Google account isn\'t invited</p><p><a href="/login">ลองบัญชีอื่น · Try another account</a></p>').encode(), "text/html")
+            self.cookie_out = res
+            return self.bare(303, b"", extra=[("location", "/")])
         if not res:
             return self.send_json({"error": "บัญชี Google นี้ยังไม่ได้รับเชิญ / This Google account isn't invited"}, 403)
         if res != "linked":

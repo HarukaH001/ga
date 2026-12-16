@@ -91,4 +91,13 @@ assert req("POST", "/i/" + access.invite("owner"), "name=X", ctype="application/
 boss = req("POST", "/auth/google", json.dumps({"credential": "boss"}))[1].split(";")[0]  # no invite needed
 assert json.loads(req("GET", "/api/me", cookie=boss)[3])["role"] == "owner"
 assert req("POST", "/api/access/invite", "{}", cookie=owner)[0] == 403
+# Redirect mode (public https URL): Google POSTs a form; invite code comes from the ga_inv cookie; cookie set + 303 to the game.
+os.environ["GA_PUBLIC_URL"] = "https://hangar.example"
+assert 'data-ux_mode="redirect"' in req("GET", "/login")[3].decode() and "https://hangar.example/auth/google" in req("GET", "/login")[3].decode()
+g2 = access.invite("guest")
+st, ck, _, _ = req("POST", "/auth/google", "credential=r1&g_csrf_token=x", cookie="ga_inv=" + g2, ctype="application/x-www-form-urlencoded")
+assert st == 303 and ck.startswith(access.COOKIE + "="), (st, ck)
+assert json.loads(req("GET", "/api/me", cookie=ck.split(";")[0])[3])["name"] == "Gr1"
+assert req("POST", "/auth/google", "credential=nobody", ctype="application/x-www-form-urlencoded")[0] == 403
+del os.environ["GA_PUBLIC_URL"]
 print("access ok")
