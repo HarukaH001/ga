@@ -173,6 +173,25 @@ def fetch_models(provider, key):
     return sorted(set(ids))
 
 
+def latest_only(ids):
+    """Newest version of each model family; families a whole major version or more behind the provider's newest are dropped,
+    and so are dated snapshots, previews and -latest aliases. claude-3-5-haiku-20241022 -> family claude-haiku, version (3, 5)."""
+    fams = {}
+    for i in ids:
+        parts = re.split(r"[-.]", i)
+        if re.search(r"preview|exp|latest|\d{8}|\d{4}-\d{2}-\d{2}", i):
+            continue
+        ver = tuple(int(p) for p in parts if p.isdigit() and len(p) <= 2)
+        fam = "-".join(p for p in parts if not p.isdigit())
+        if fam not in fams or ver > fams[fam][0]:
+            fams[fam] = (ver, i)
+    if not fams:
+        return sorted(ids)
+    top = max(v for v, _ in fams.values())
+    num = lambda v: (v[0] if v else 0) + (v[1] / 10 if len(v) > 1 else 0)
+    return sorted(i for v, i in fams.values() if num(v) > num(top) - 1)
+
+
 def cheapest(models):
     """Lowest tier by name (nano < lite < mini < haiku < flash < small), else the first id."""
     tiers = CHEAP.pattern.split("|")
@@ -198,7 +217,7 @@ def model_lists(refresh=False):
             except (OSError, ValueError, KeyError):
                 hit = {**hit, "at": time.time()}  # keep the old list and retry tomorrow, not on every status poll
                 cache[p], changed = hit, True
-        out[p] = hit.get("models") or []
+        out[p] = latest_only(hit.get("models") or [])
     if changed:
         os.makedirs(os.path.dirname(MODELS_FILE), exist_ok=True)
         with open(MODELS_FILE, "w") as f:

@@ -120,3 +120,7 @@ rs.post_json = lambda *a: (_ for _ in ()).throw(urllib.error.HTTPError("u", 401,
 st, ans = api("POST", "/api/claude/ask", {"kind": "move", "payload": {}, "state": {}})
 assert "gemini" in ans["error"] and "openai" in ans["error"], ans
 print("providers ok")
+# Model lists keep only the newest of each family, within one major version of the provider's newest.
+assert rs.latest_only(["claude-3-5-haiku-20241022", "claude-haiku-4-5", "claude-haiku-5-5", "claude-sonnet-4-5", "claude-sonnet-5-5", "claude-opus-4-8", "claude-opus-5-5"]) == ["claude-haiku-5-5", "claude-opus-5-5", "claude-sonnet-5-5"]
+assert rs.latest_only(["gpt-4o", "gpt-5-mini", "gpt-5.2-sol", "gpt-6.2-sol", "gpt-6-luna", "gpt-6.3-astra-preview"]) == ["gpt-6-luna", "gpt-6.2-sol"]
+print("model lists ok")

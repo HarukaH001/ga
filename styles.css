@@ -3228,10 +3228,13 @@ body.peek-board #dice-roll-overlay.show { visibility:hidden !important; pointer-
 .agent-key-row { display: flex; gap: 6px; align-items: center; margin: 4px 0; font-size: .85rem; }
 .agent-key-row span { flex: 1; }
 .agent-key-row button { flex: none; min-height: 36px; padding: 0 12px; }
-.guest-default { display: grid; grid-template-columns: 2fr 1fr; gap: 6px; }
+.guest-default { display: grid; grid-template-columns: 1fr 1.4fr .9fr; gap: 6px; }
 .guest-allow { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 2px 10px; margin-top: 8px; font-size: .82rem; max-height: 30dvh; overflow-y: auto; }
 .team-builder-dialog { width: min(720px, 96vw); max-height: 92dvh; background: #0d1a26; color: #e6f2ff; border: 1px solid #3aa0d8; border-radius: 8px; padding: 10px; }
 .team-builder-dialog header { display: flex; align-items: center; gap: 8px; }
 .team-builder-dialog h2 { flex: 1; margin: 0; font-size: 1rem; }
 .team-builder-dialog [data-tb-close] { background: #13283a; color: #e6f2ff; border: 1px solid #3aa0d8; border-radius: 4px; padding: 4px 12px; font-size: 1.1rem; cursor: pointer; }
 .team-builder-dialog .custom-team-drawer > summary { display: none; }
+.volume-row { display: grid; grid-template-columns: 7.5em 1fr 3em; align-items: center; gap: 8px; font-size: .85rem; margin: 4px 0; }
+.volume-row input { width: 100%; accent-color: #3aa0d8; }
+.volume-row output { text-align: right; color: #a9c2d4; }

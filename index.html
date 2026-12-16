@@ -7,7 +7,7 @@
   <meta name="robots" content="noindex, nofollow">
   <link rel="icon" href="favicon.ico" type="image/x-icon">
   <title>Gundam Assemble — Online</title>
-  <link rel="stylesheet" href="styles.css?v=beta15-7-36">
+  <link rel="stylesheet" href="styles.css?v=beta15-7-38">
 </head>
 <body class="title-active">
   <section id="title-screen" class="title-screen show" aria-label="Gundam Assemble Online title screen">
@@ -131,6 +131,7 @@
   <dialog id="play-dialog" class="home-dialog play-dialog" data-no-localize aria-label="Play"></dialog>
   <dialog id="settings-dialog" class="home-dialog settings-dialog" data-no-localize aria-label="Setting"><header><h2>SETTING · ตั้งค่า</h2><button type="button" data-close aria-label="Close">×</button></header>
     <section><h3>Assets</h3><button id="title-download-assets" class="action-btn" type="button">DOWNLOAD THAI ASSETS</button><div id="title-notice" class="title-notice" aria-live="polite"></div></section>
+    <section><h3>Sound · ระดับเสียง</h3><label class="volume-row">Music · เพลง <input type="range" min="0" max="100" step="5" data-volume="music"><output></output></label><label class="volume-row">SFX · เอฟเฟกต์ <input type="range" min="0" max="100" step="5" data-volume="sfx"><output></output></label></section>
     <section class="agent-setup" hidden><h3>Agent setup</h3><div class="agent-keys"></div><h3>Guest AI</h3><p class="home-hint">Default = what guests get unless they pick another allowed model in PLAY. Effort is always the default's.</p><div class="guest-default"></div><div class="guest-allow"></div><p class="home-msg" aria-live="polite"></p></section>
     <section><h3>Account</h3><div class="title-menu-row title-menu-account"></div></section>
   </dialog>
@@ -213,9 +214,9 @@
   <script src="i18n.js?v=beta15-7-5"></script>
   <script src="custom-teams.js?v=beta15-7-35"></script>
   <script src="custom-team-ui.js?v=beta15-7-35"></script>
-  <script src="game.js?v=beta15-7-35"></script>
+  <script src="game.js?v=beta15-7-38"></script>
   <script src="claude-ai.js?v=beta15-7-36"></script>
-  <script src="home-menu.js?v=1"></script>
+  <script src="home-menu.js?v=3"></script>
   <script src="match-history.js?v=beta15-7-36"></script>
 </body>
 </html>
