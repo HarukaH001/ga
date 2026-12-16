@@ -323,10 +323,14 @@ def latest_only(ids):
     return sorted(i for v, i in fams.values() if num(v) > num(top) - 1)
 
 
+def cheapest_rank(m):
+    tiers = CHEAP.pattern.split("|")
+    return (min([tiers.index(t.lower()) for t in CHEAP.findall(m)] or [99]), m)
+
+
 def cheapest(models):
     """Lowest tier by name (nano < lite < mini < haiku < flash < small), else the first id."""
-    tiers = CHEAP.pattern.split("|")
-    return min(models, key=lambda m: (min([tiers.index(t.lower()) for t in CHEAP.findall(m)] or [99]), m))
+    return min(models, key=cheapest_rank)
 
 
 def cheapest_with_effort(entries):
@@ -1045,24 +1049,26 @@ class Handler(SimpleHTTPRequestHandler):
                 save_token(provider, tok)
                 model_lists(refresh=True)
                 return self.send_json({"ok": True, "tested": f"{len(models)} models"})
-            # Test on the cheapest model at its lowest effort (real levels from the OpenRouter catalog when there is one).
+            # Test on the cheapest of the NEWEST models (the full list holds old ids the provider refuses for new keys,
+            # e.g. Gemini "not available to new users"); try the next one if a model refuses, since listing already proved the key.
             cached = {}
             try:
                 with open(MODELS_FILE) as f:
                     cached = json.load(f).get("openrouter") or {}
             except (OSError, ValueError):
                 pass
-            cat = native_catalog(provider, models, [] if provider_bypasses_openrouter(provider) else cached.get("catalog") or [])
-            priced = [e for e in cat if e["weightedCost"] is not None]
-            pick = cheapest_with_effort(priced) or next(e for e in cat if e["id"] == cheapest(models))
-            # No effort in the test call: it only proves the key, and a guessed level can fail on a non-thinking model.
-            test_model, test_effort = pick["id"], ("low" if provider_bypasses_openrouter(provider) else None)
-
-            use = {"provider": provider, "model": test_model, "effort": test_effort}
-            try:
-                out, err = run_claude("Reply with just: ok", tok, timeout=90, use=use)
-            except (OSError, subprocess.TimeoutExpired) as e:
-                return self.send_json({"error": f"Could not run {provider}: {e}"}, 500)
+            cat = native_catalog(provider, latest_only(models) or models, [] if provider_bypasses_openrouter(provider) else cached.get("catalog") or [])
+            ids = [e["id"] for e in sorted(cat, key=lambda e: (e["weightedCost"] if e["weightedCost"] is not None else float("inf"), cheapest_rank(e["id"])))]
+            effort = "low" if provider_bypasses_openrouter(provider) else None  # no effort: the test only proves the key
+            out = err = ""
+            for test_model in ids[:3]:
+                use = {"provider": provider, "model": test_model, "effort": effort}
+                try:
+                    out, err = run_claude("Reply with just: ok", tok, timeout=25, use=use)
+                except (OSError, subprocess.TimeoutExpired) as e:
+                    out, err = "", str(e)
+                if "ok" in out.lower() or re.search(r"HTTP 40[13]\b", err):  # a bad key fails on every model
+                    break
             if "ok" not in out.lower():
                 return self.send_json({"error": f"{provider} rejected this key: " + (out + err).strip()[-200:]}, 400)
             save_token(provider, tok)
