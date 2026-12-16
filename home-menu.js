@@ -156,5 +156,7 @@
     pendingMap = null; await refresh(); renderPlay(); play.showModal(); });
   const showVolume = () => settings.querySelectorAll("[data-volume]").forEach(r => { r.value = Math.round((B()?.volume()[r.dataset.volume] ?? 1) * 100); r.nextElementSibling.value = `${r.value}%`; });
   settings.addEventListener("input", e => { const r = e.target.closest("[data-volume]"); if (r) { B().setVolume(r.dataset.volume, r.value / 100); r.nextElementSibling.value = `${r.value}%`; } });
+  // Random map on the game's own scenario screen (used when the scenario is chosen after the teams).
+  $("#scenario-select-random")?.addEventListener("click", () => { const o = [...document.querySelectorAll("#scenario-select [data-scenario]")]; o[Math.floor(Math.random() * o.length)]?.click(); });
   $("#title-settings")?.addEventListener("click", async () => { showVolume(); await refresh(); renderAgent(); settings.showModal(); });
 })();
