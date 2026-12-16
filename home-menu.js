@@ -24,6 +24,7 @@
   if (mapStep) new MutationObserver(() => {
     if (!pendingMap || !mapStep.classList.contains("show")) return;
     const id = pendingMap; pendingMap = null;
+    $("#planned-map").hidden = true;
     setTimeout(() => mapStep.querySelector(`[data-scenario="${id}"]`)?.click(), 0);
   }).observe(mapStep, { attributes: true, attributeFilter: ["class"] });
 
@@ -94,6 +95,8 @@
     if (pref.mode === "cc" && (pref.p1 === null || pref.p2 === null)) { msg.textContent = "สร้างทีม 4/12 ใน TEAM ก่อน"; return; }
     const cc = { map, slot: Number(pref.p1), p1: Number(pref.p1), p2: Number(pref.p2), enforce: pref.enforce, keepAi: pref.aiPool === "keep" };
     pendingMap = pref.mode === "cc" || !map ? null : map;
+    const banner = $("#planned-map"), name = scenarios().find(([v]) => v === map)?.[1] || "";
+    if (banner) { banner.hidden = !pendingMap; banner.innerHTML = `ด่าน: <b>${name}</b>${pref.map === "random" ? " (🎲 สุ่มได้)" : ""}`; }
     if (pref.opponent !== "ai") {
       play.close();
       B().setClaudeMatch(false); B().setCcClock(false);

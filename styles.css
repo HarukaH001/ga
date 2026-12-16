@@ -3247,3 +3247,7 @@ body.peek-board #dice-roll-overlay.show { visibility:hidden !important; pointer-
 .usage-table th, .usage-table td { padding: 4px 6px; border-bottom: 1px solid #1f3a52; text-align: right; white-space: nowrap; }
 .usage-table th:first-child { text-align: left; color: #c7dbec; }
 .usage-table tr:first-child th { color: #8fb3cf; font-weight: 600; }
+
+.scenario-select-random { margin-top:12px; width:100%; }
+.planned-map { margin:6px 0; padding:8px 12px; border:1px solid #65d9ff; border-radius:8px; background:rgba(25,122,162,.25); font-size:1.05em; }
+.cc-maps { display:flex; flex-wrap:wrap; gap:8px; justify-content:center; padding:0; }

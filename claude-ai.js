@@ -153,11 +153,15 @@
   // rematch: Claude keeps its 4/12 pool (one pool for every round); you pick scenario, pool slot and 3/9 again.
   // Scenario chosen after both secret picks are locked (map "" = "after" in PLAY): pick one or random.
   function chooseMap(maps) {
-    ccNotice(`<form method="dialog"><h2>เลือกด่าน · Scenario</h2><p>ทีมล็อกแล้ว เลือกด่านหรือสุ่ม</p><select name="map">${maps.map(([v, l]) => `<option value="${v}">${l}</option>`).join("")}<option value="random">🎲 Random</option></select><menu><button value="ok" class="primary-btn">OK</button></menu></form>`);
+    ccNotice(`<form method="dialog"><h2>เลือกด่าน · Scenario</h2><p>ทีมล็อกแล้ว เลือกด่านหรือสุ่ม</p><menu class="cc-maps"><button value="random" class="primary-btn">🎲 สุ่มด่าน · RANDOM</button>${maps.map(([v, l]) => `<button value="${v}">${l}</button>`).join("")}</menu></form>`);
     return new Promise(resolve => {
       ccDialog.querySelector("form").onsubmit = e => {
-        const v = new FormData(e.target).get("map");
-        resolve(v === "random" ? maps[Math.floor(Math.random() * maps.length)][0] : v);
+        const v = e.submitter?.value || "random";
+        if (v !== "random") return resolve(v);
+        const [id, name] = maps[Math.floor(Math.random() * maps.length)];
+        e.preventDefault(); // tell the players what the dice gave before starting
+        ccNotice(`<form method="dialog"><h2>🎲 สุ่มได้: ${name}</h2><menu><button class="primary-btn">START · ${name}</button></menu></form>`);
+        ccDialog.querySelector("form").onsubmit = () => resolve(id);
       };
     });
   }
