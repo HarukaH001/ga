@@ -12,6 +12,9 @@ Static files plus:
   POST /api/history         {record}: a finished game -> {id}
   POST /api/telemetry       {events}: UX telemetry batch
 The game engine plays the rules; Claude only answers decisions. The token is never sent back out.
+Friends only (access.py): every path is a bare 404 without a session cookie, made from a one-use
+invite link /i/<code> (owner: "Invite friend" on the title screen; first owner link: python3 access.py owner).
+  GET  /api/me  {name, role, locked?}   owner only: GET /api/access, POST /api/access/invite, POST /api/access/revoke {id}
 Usage: python3 remote_server.py [port]   (binds 0.0.0.0, meant for a LAN)
 Env: CLAUDE_MODEL (e.g. sonnet), CLAUDE_EFFORT (low/medium/high), CLAUDE_BIN.
 """
@@ -23,10 +26,14 @@ from urllib.parse import urlparse
 CLAUDE = os.environ.get("CLAUDE_BIN") or os.path.expanduser("~/.local/bin/claude")
 SETTINGS_FILE = os.path.expanduser("~/.config/ga-player.json")
 MODELS, EFFORTS = ("sonnet", "opus", "haiku"), ("low", "medium", "high")
+import access
+from urllib.parse import parse_qs
 
 
 def settings():
-    """Model/effort chosen in the app, else CLAUDE_MODEL / CLAUDE_EFFORT, else sonnet medium."""
+    """Model/effort chosen in the app, else CLAUDE_MODEL / CLAUDE_EFFORT, else sonnet medium. Guests: access.GUEST."""
+    if access.current().get("role") == "guest":
+        return dict(access.GUEST)
     try:
         with open(SETTINGS_FILE) as f:
             saved = json.load(f)
@@ -224,8 +231,92 @@ def ask(kind, payload, state):
 
 
 class Handler(SimpleHTTPRequestHandler):
+    server_version, sys_version = "httpd", ""  # don't advertise Python to scanners
+
     def log_message(self, *args):
         pass
+
+    def end_headers(self):
+        self.send_header("x-robots-tag", "noindex, nofollow")
+        self.send_header("referrer-policy", "no-referrer")  # keeps invite codes out of Referer
+        if self.cookie_out:
+            secure = "; Secure" if self.headers.get("x-forwarded-proto") == "https" else ""
+            self.send_header("set-cookie", f"{access.COOKIE}={self.cookie_out}; Path=/; Max-Age={access.COOKIE_AGE}; HttpOnly; SameSite=Lax{secure}")
+        super().end_headers()
+
+    def bare(self, code, body=b"Not Found", ctype="text/plain", extra=()):
+        self.close_connection = True  # an unread request body must not leak into the next request
+        self.send_response(code)
+        for k, v in extra:
+            self.send_header(k, v)
+        self.send_header("content-type", ctype + "; charset=utf-8")
+        self.send_header("cache-control", "no-store")
+        self.send_header("content-length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def parse_request(self):
+        """Access gate, before any method runs: without a session every path is a bare 404."""
+        self.cookie_out = ""  # the handler lives across keep-alive requests
+        if not super().parse_request():
+            return False
+        path = urlparse(self.path).path
+        user = access.lookup(self.headers.get("cookie"))
+        access.set_current(user)
+        if path.startswith("/i/"):
+            self.invite_page(path[3:])
+            return False
+        if not user:
+            self.bare(404)
+            return False
+        owner = user["role"] == "owner"
+        if path in ("/", "/index.html"):
+            self.cookie_out = user["token"]  # slide the 400-day cookie forward
+        if path == "/api/me":
+            me = {"name": user["name"], "role": user["role"], **({} if owner else {"locked": access.GUEST})}
+            self.send_json(me)
+            return False
+        if path in ("/api/claude/settings", "/api/claude/token", "/api/access", "/api/access/invite", "/api/access/revoke") and not owner:
+            self.send_json({"error": "owner only"}, 403)
+            return False
+        if path == "/api/claude/review" and not owner:
+            self.send_json({"ok": True, "skipped": "guest game"})  # guests' games don't cost a review call or rewrite the playbook
+            return False
+        if path == "/api/access":
+            self.send_json(access.listing())
+            return False
+        if path == "/api/access/invite" and self.command == "POST":
+            self.send_json({"url": os.environ.get("GA_PUBLIC_URL", "").rstrip("/") + "/i/" + access.invite()})
+            return False
+        if path == "/api/access/revoke" and self.command == "POST":
+            try:
+                uid = str(self.read_json().get("id", ""))
+            except ValueError as e:
+                self.send_json({"error": str(e)}, 400)
+                return False
+            self.send_json({"removed": access.revoke(uid)})
+            return False
+        return True
+
+    def invite_page(self, code):
+        if self.command == "POST":
+            n = int(self.headers.get("content-length") or 0)
+            form = parse_qs(self.rfile.read(min(n, 4096)).decode("utf-8", "replace"))
+            sess = access.accept(code, (form.get("name") or [""])[0])
+            if not sess:
+                return self.bare(404)
+            self.cookie_out = sess
+            return self.bare(303, b"", extra=[("location", "/")])
+        if self.command != "GET" or not access.invite_ok(code):
+            return self.bare(404)
+        page = """<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow"><title>Invite</title>
+<style>body{background:#06111d;color:#e6f2ff;font:16px system-ui;display:grid;place-items:center;min-height:90vh;margin:0}
+form{display:grid;gap:10px;width:min(320px,90vw)}input,button{font:inherit;padding:10px;border-radius:6px;border:1px solid #3aa0d8}
+input{background:#0d1a26;color:#e6f2ff}button{background:#3aa0d8;color:#06111d;font-weight:700}</style>
+<form method="post"><label for="n">ใส่ชื่อที่จะใช้เล่น / Your name</label>
+<input id="n" name="name" maxlength="30" required autofocus autocomplete="nickname"><button>เข้าเล่น / Play</button></form>"""
+        self.bare(200, page.encode(), "text/html")
 
     def send_json(self, obj, code=200):
         body = json.dumps(obj, ensure_ascii=False).encode()
