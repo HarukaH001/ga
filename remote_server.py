@@ -14,7 +14,8 @@ Static files plus:
 The game engine plays the rules; Claude only answers decisions. The token is never sent back out.
 Friends only (access.py): every path is a bare 404 without a session cookie, made from a one-use
 invite link /i/<code> (owner: "Invite friend" on the title screen; first owner link: python3 access.py owner).
-  GET  /api/me  {name, role, locked?}   owner only: GET /api/access, POST /api/access/invite, POST /api/access/revoke {id}
+  GET  /api/me  {name, role, locked?}   POST /api/access/device {id? (owner only)} -> 10-minute device link
+  owner only: GET /api/access, POST /api/access/invite, POST /api/access/revoke {id}
 Usage: python3 remote_server.py [port]   (binds 0.0.0.0, meant for a LAN)
 Env: CLAUDE_MODEL (e.g. sonnet), CLAUDE_EFFORT (low/medium/high), CLAUDE_BIN.
 """
@@ -26,7 +27,7 @@ from urllib.parse import urlparse
 CLAUDE = os.environ.get("CLAUDE_BIN") or os.path.expanduser("~/.local/bin/claude")
 SETTINGS_FILE = os.path.expanduser("~/.config/ga-player.json")
 MODELS, EFFORTS = ("sonnet", "opus", "haiku"), ("low", "medium", "high")
-import access
+import access, html
 from urllib.parse import parse_qs
 
 
@@ -288,13 +289,17 @@ class Handler(SimpleHTTPRequestHandler):
         if path == "/api/access/invite" and self.command == "POST":
             self.send_json({"url": os.environ.get("GA_PUBLIC_URL", "").rstrip("/") + "/i/" + access.invite()})
             return False
-        if path == "/api/access/revoke" and self.command == "POST":
+        if path in ("/api/access/revoke", "/api/access/device") and self.command == "POST":
             try:
-                uid = str(self.read_json().get("id", ""))
+                uid = str(self.read_json().get("id") or "")
             except ValueError as e:
                 self.send_json({"error": str(e)}, 400)
                 return False
-            self.send_json({"removed": access.revoke(uid)})
+            if path == "/api/access/revoke":
+                self.send_json({"removed": access.revoke(uid)})
+                return False
+            code = access.invite(pid=uid if owner and uid else user["id"])
+            self.send_json({"url": os.environ.get("GA_PUBLIC_URL", "").rstrip("/") + "/i/" + code} if code else {"error": "no such player"}, 200 if code else 404)
             return False
         return True
 
@@ -307,15 +312,18 @@ class Handler(SimpleHTTPRequestHandler):
                 return self.bare(404)
             self.cookie_out = sess
             return self.bare(303, b"", extra=[("location", "/")])
-        if self.command != "GET" or not access.invite_ok(code):
+        info = access.invite_info(code) if self.command == "GET" else None
+        if not info:
             return self.bare(404)
+        # A device link still needs a button press: link previews (LINE etc.) must not use it up.
+        field = (f'<p>เพิ่มเครื่องนี้ให้ <b>{html.escape(info["name"])}</b> / Add this device</p>' if info["name"] else
+                 '<label for="n">ใส่ชื่อที่จะใช้เล่น / Your name</label><input id="n" name="name" maxlength="30" required autofocus autocomplete="nickname">')
         page = """<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="robots" content="noindex,nofollow"><title>Invite</title>
 <style>body{background:#06111d;color:#e6f2ff;font:16px system-ui;display:grid;place-items:center;min-height:90vh;margin:0}
 form{display:grid;gap:10px;width:min(320px,90vw)}input,button{font:inherit;padding:10px;border-radius:6px;border:1px solid #3aa0d8}
 input{background:#0d1a26;color:#e6f2ff}button{background:#3aa0d8;color:#06111d;font-weight:700}</style>
-<form method="post"><label for="n">ใส่ชื่อที่จะใช้เล่น / Your name</label>
-<input id="n" name="name" maxlength="30" required autofocus autocomplete="nickname"><button>เข้าเล่น / Play</button></form>"""
+<form method="post">""" + field + """<button>เข้าเล่น / Play</button></form>"""
         self.bare(200, page.encode(), "text/html")
 
     def send_json(self, obj, code=200):

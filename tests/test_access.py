@@ -47,7 +47,18 @@ for p in ("/api/claude/settings", "/api/claude/token", "/api/access/invite"):
     assert req("POST", p, '{"model":"opus","effort":"high"}', cookie=guest)[0] == 403, p
 assert json.loads(req("POST", "/api/claude/review", "{}", cookie=guest)[3])["skipped"]
 
+# Device links: same player on another device, no name asked; guests may only link themselves.
+dev = json.loads(req("POST", "/api/access/device", "{}", cookie=guest)[3])["url"].rsplit("/", 1)[1]
+assert b"Friend" in req("GET", "/i/" + dev)[3]
+guest2 = join(dev, "")
+assert json.loads(req("GET", "/api/me", cookie=guest2)[3])["name"] == "Friend"
+own_id = json.loads(req("GET", "/api/access", cookie=owner)[3])["users"]
+assert sorted(u["devices"] for u in own_id) == [1, 2]
+oid = [u["id"] for u in own_id if u["role"] == "owner"][0]
+odev = json.loads(req("POST", "/api/access/device", json.dumps({"id": oid}), cookie=guest)[3])["url"].rsplit("/", 1)[1]
+assert json.loads(req("GET", "/api/me", cookie=join(odev, ""))[3])["role"] == "guest"  # id ignored for guests
+
 gid = [u["id"] for u in json.loads(req("GET", "/api/access", cookie=owner)[3])["users"] if u["role"] == "guest"][0]
-assert json.loads(req("POST", "/api/access/revoke", json.dumps({"id": gid}), cookie=owner)[3])["removed"] == 1
-assert req("GET", "/", cookie=guest)[0] == 404
+assert json.loads(req("POST", "/api/access/revoke", json.dumps({"id": gid}), cookie=owner)[3])["removed"] == 3  # guest + 2 linked devices
+assert req("GET", "/", cookie=guest)[0] == 404 and req("GET", "/", cookie=guest2)[0] == 404  # all devices
 print("access ok")
