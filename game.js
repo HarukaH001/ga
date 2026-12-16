@@ -5324,6 +5324,7 @@
   }
   function lockResolutionModal(modal,preferredSelector="button,[href],[tabindex]:not([tabindex='-1'])") {
     if(!modal)return;
+    setPeek(false);
     if(modal.dataset.modalLock!=="true")responseModalRestoreFocus=document.activeElement instanceof HTMLElement?document.activeElement:null;
     modal.dataset.modalLock="true";modal.setAttribute("role","dialog");modal.setAttribute("aria-modal","true");document.body.classList.add("modal-open");
     const shell=$(".game-shell");if(shell)shell.inert=true;
@@ -5336,12 +5337,65 @@
   }
   function releaseResolutionModalLock(modal) {
     if(!modal||modal.dataset.modalLock!=="true")return;
+    setPeek(false);
     delete modal.dataset.modalLock;delete modal.dataset.responseLock;document.body.classList.remove("modal-open");
     const shell=$(".game-shell");if(shell&&!document.body.classList.contains("title-active"))shell.inert=false;
     const restore=responseModalRestoreFocus;responseModalRestoreFocus=null;
     if(restore?.isConnected&&!restore.closest?.("[inert]"))restore.focus?.({preventScroll:true});
   }
   function closeModal(){const m=$("#game-modal");if(m){releaseResolutionModalLock(m);m.classList.remove("show");}}
+
+  // Peek: hide a blocking popup to look at the board, timeline and hand, then return to it
+  // untouched. While peeking, taps on the game only open a read-only viewer, never an action.
+  const peekText=on=>globalThis.GA_I18N?.language==="en"?(on?"↩ BACK TO POPUP":"👁 VIEW BOARD"):(on?"↩ กลับไปที่หน้าต่าง":"👁 ดูสนาม");
+  function peekToggle(){
+    let button=$("#peek-toggle");
+    if(!button){
+      button=document.createElement("button");button.id="peek-toggle";button.type="button";button.className="peek-toggle";button.dataset.noLocalize="";
+      button.addEventListener("click",()=>setPeek(!document.body.classList.contains("peek-board")));
+      document.body.appendChild(button);
+    }
+    return button;
+  }
+  function setPeek(on){
+    const body=document.body,button=peekToggle();
+    button.textContent=peekText(on);button.setAttribute("aria-pressed",String(on));
+    if(on===body.classList.contains("peek-board"))return;
+    const shell=$(".game-shell");
+    body.classList.toggle("peek-board",on);
+    if(on){body.classList.remove("modal-open");if(shell)shell.inert=false;}
+    else{
+      $("#peek-view")?.remove();
+      if($("#game-modal.show[data-modal-lock='true'],#dice-roll-overlay.show[data-modal-lock='true']")){body.classList.add("modal-open");if(shell)shell.inert=true;}
+    }
+  }
+  function showPeekView(html){
+    $("#peek-view")?.remove();
+    const view=document.createElement("div");view.id="peek-view";view.className="peek-view";view.setAttribute("role","dialog");
+    view.innerHTML=`<div class="modal-card unit-card-modal"><button class="modal-close" type="button" aria-label="ปิด">×</button>${html}</div>`;
+    view.addEventListener("click",event=>{if(event.target===view||event.target.closest(".modal-close"))view.remove();});
+    document.body.appendChild(view);
+  }
+  function peekInspect(target){
+    const unitId=target.closest("[data-unit-id]")?.dataset.unitId||target.closest("[data-timeline-unit-id]")?.dataset.timelineUnitId;
+    const unit=unitId&&state.units.find(candidate=>candidate.id===unitId);
+    if(unit){showPeekView(`<img class="modal-card-image unit-sheet" src="${globalThis.GA_I18N?.cardPath(unit.card)||unit.card}" alt="Unit Card ${unit.name}"><div class="unit-inspection-hud">${unitHudHtml(unit)}</div>`);return;}
+    const rwsNode=target.closest("[data-rws-id]");
+    const rws=rwsNode&&E.rwsAt(state,Number(rwsNode.dataset.q),Number(rwsNode.dataset.r));
+    if(rws){showPeekView(`<img class="modal-card-image unit-sheet" src="${globalThis.GA_I18N?.cardPath(rws.card)||rws.card}" alt="${rws.name}"><h2>${rws.name} · HP 1</h2>`);return;}
+    const cardId=target.closest("#tactic-hand [data-card]")?.dataset.card;
+    const handTeam=matchMode==="ai"?humanTeam:activeUnit()?.team;
+    const card=cardId&&handTeam&&getTactic(cardId,handTeam);
+    if(card)showPeekView(`<img class="modal-card-image" src="${globalThis.GA_I18N?.cardPath(card.card)||card.card}" alt="${card.name}"><h2>${card.name}</h2><p>${globalThis.GA_I18N?.language==="en"?(card.textEn||card.text):card.text}</p>`);
+  }
+  document.addEventListener("click",event=>{
+    if(!document.body.classList.contains("peek-board"))return;
+    const target=event.target;
+    if(target.closest?.("#peek-toggle,#peek-view"))return;
+    if(!target.closest?.(".game-shell")||target.closest("#log-toggle"))return;
+    event.preventDefault();event.stopImmediatePropagation();
+    if(!contextGesture?.moved)peekInspect(target);
+  },true);
 
   function scheduleAiCallback(callback,delay=AI_PACE.between) {
     const epoch=gameEpoch;
@@ -5923,6 +5977,10 @@
   window.visualViewport?.addEventListener("scroll",refreshContextPosition,{passive:true});
   if(window.ResizeObserver){const observer=new ResizeObserver(refreshContextPosition);observer.observe($("#command-dock"));}
   document.addEventListener("keydown",event=>{
+    if(document.body.classList.contains("peek-board")){
+      if(event.key==="Escape"){event.preventDefault();if($("#peek-view"))$("#peek-view").remove();else setPeek(false);}
+      return;
+    }
     const passOverlay=$("#pass-overlay.show");
     if(passOverlay){
       const ready=passOverlay.querySelector("#ready-btn");

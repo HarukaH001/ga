@@ -3119,3 +3119,17 @@ html[lang=en] .modal-card p,html[lang=en] .rules-list li{overflow-wrap:anywhere;
   #game-modal .tactic-confirm-modal .modal-actions button { flex:1 1 0; min-width:0; height:44px; min-height:44px; padding:4px 8px; font-size:.85rem; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
 }
 .ct-pick-dialog .ct-unit-grid{grid-template-columns:repeat(4,minmax(0,1fr));margin-bottom:12px}.cc-pools{display:grid;gap:6px;margin:10px 0}.cc-pools label{display:flex;gap:8px;align-items:center}
+
+/* Peek: look at the board, timeline and hand behind a blocking popup, then return to it. */
+.peek-toggle { display:none; position:fixed; left:max(10px, env(safe-area-inset-left)); bottom:max(10px, env(safe-area-inset-bottom)); z-index:300; min-height:42px; padding:8px 14px; border:1px solid #6fdcff; border-radius:4px; background:rgba(6,24,40,.94); color:#e8f6ff; font:700 14px/1.1 system-ui, sans-serif; letter-spacing:.03em; box-shadow:0 6px 22px rgba(0,0,0,.55); cursor:pointer; }
+.peek-toggle:hover,.peek-toggle:focus-visible { background:#0f3654; outline:2px solid #fff4b3; }
+body:is(:has(#game-modal.show),:has(#dice-roll-overlay.show)):not(.title-active) .peek-toggle { display:block; }
+body.peek-board .peek-toggle { display:block; background:#ffd34f; color:#10141c; border-color:#fff4b3; }
+body.peek-board #game-modal.show,
+body.peek-board #dice-roll-overlay.show { visibility:hidden !important; pointer-events:none !important; }
+.peek-view { position:fixed; inset:0; z-index:290; display:grid; place-items:center; padding:12px 12px 64px; background:rgba(0,5,10,.6); overflow-y:auto; }
+.peek-view .modal-card { max-height:calc(100dvh - 80px); }
+.peek-view .modal-card-image.unit-sheet { max-height:56dvh; }
+/* Keep the popup's own buttons clear of the VIEW BOARD toggle at the bottom-left. */
+#game-modal.overlay, #dice-roll-overlay.dice-roll-overlay { padding-bottom:calc(60px + env(safe-area-inset-bottom)); }
+#game-modal .modal-card { max-height:calc(100dvh - 76px - env(safe-area-inset-top) - env(safe-area-inset-bottom)); }
