@@ -10,7 +10,7 @@
   const PREF = "ga-play-v1", WEAK = /lite|nano/i; // WEAK mirrors the server's TOO_WEAK
   const play = $("#play-dialog"), settings = $("#settings-dialog");
   if (!play || !settings) return;
-  let pref = { opponent: "bot", mode: "standard", bot: "normal", agent: "", effort: "medium", map: "random", p1: null, p2: null, aiPool: "new", enforce: true };
+  let pref = { opponent: "bot", mode: "standard", bot: "normal", agent: "", effort: "medium", map: "random", mapTiming: "after", p1: null, p2: null, aiPool: "new", enforce: true };
   try { pref = { ...pref, ...JSON.parse(localStorage.getItem(PREF) || "{}") }; } catch { /* defaults */ }
   let st = null; // /api/claude/status; null on a static host (no AI there)
   const save = () => { try { localStorage.setItem(PREF, JSON.stringify(pref)); } catch { /* private mode */ } };
@@ -65,7 +65,9 @@
           : `<p class="home-hint">Pool ของ AI</p>${tiles("aiPool", [["new", "สร้างใหม่", "AI จัด pool เอง"], ["keep", "ใช้ pool เดิม", "pool ล่าสุดของ AI"]], pref.aiPool)}`)}
         <label class="home-check"><input type="checkbox" data-enforce ${pref.enforce ? "checked" : ""}> บังคับนาฬิกา 0:00 (OPRG 6.9)</label>`;
     }
-    html += `<h3>ด่าน · Scenario</h3>${tiles("map", [...scenarios(), ["random", "🎲 สุ่ม", "RANDOM"]], pref.map)}`;
+    // "After": teams/pools are locked before anyone (AI included) knows the scenario; "before": everyone knows it while picking.
+    html += `<h3>ด่าน · Scenario</h3>${row("เลือกด่านเมื่อไร", tiles("mapTiming", [["before", "ก่อนจัดทีม", "ทุกฝ่ายรู้ด่านตอนเลือกทีม"], ["after", "หลังจัดทีม", "ล็อกทีม / pool ก่อน แล้วค่อยเลือกด่าน"]], pref.mapTiming))}
+      ${pref.mapTiming === "before" ? row("ด่าน", tiles("map", [...scenarios(), ["random", "🎲 สุ่ม", "RANDOM"]], pref.map)) : ""}`;
     html += `<p class="home-msg" aria-live="polite"></p><div class="home-actions"><button type="button" class="action-btn" data-team>TEAM · จัดทีม</button><button type="button" class="primary-btn" data-go>เลือกทีม ›</button></div>`;
     let n = 0;
     play.innerHTML = html.replace(/<h3>(?:\d+\. )?/g, () => `<h3>${++n}. `); // sections numbered top to bottom
@@ -88,10 +90,10 @@
 
   async function go() {
     const msg = play.querySelector(".home-msg"), maps = scenarios().map(([v]) => v);
-    const map = pref.map === "random" || !maps.includes(pref.map) ? maps[Math.floor(Math.random() * maps.length)] : pref.map;
+    const map = pref.mapTiming !== "before" ? "" : pref.map === "random" || !maps.includes(pref.map) ? maps[Math.floor(Math.random() * maps.length)] : pref.map;
     if (pref.mode === "cc" && (pref.p1 === null || pref.p2 === null)) { msg.textContent = "สร้างทีม 4/12 ใน TEAM ก่อน"; return; }
     const cc = { map, slot: Number(pref.p1), p1: Number(pref.p1), p2: Number(pref.p2), enforce: pref.enforce, keepAi: pref.aiPool === "keep" };
-    pendingMap = pref.mode === "cc" ? null : map;
+    pendingMap = pref.mode === "cc" || !map ? null : map;
     if (pref.opponent !== "ai") {
       play.close();
       B().setClaudeMatch(false); B().setCcClock(false);
@@ -148,6 +150,8 @@
     if (e.target.matches("[data-gdef],[data-geff],[data-gallow]")) saveGuest();
   });
 
+  // The scenario's name while it is preset for the next team step (claude-ai.js tells the AI squad builder).
+  globalThis.GA_HOME = { plannedMap: () => pendingMap && scenarios().find(([v]) => v === pendingMap)?.[1] || "" };
   $("#title-play")?.addEventListener("click", async () => {
     pendingMap = null; await refresh(); renderPlay(); play.showModal(); });
   const showVolume = () => settings.querySelectorAll("[data-volume]").forEach(r => { r.value = Math.round((B()?.volume()[r.dataset.volume] ?? 1) * 100); r.nextElementSibling.value = `${r.value}%`; });
