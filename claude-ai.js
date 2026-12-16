@@ -258,9 +258,25 @@
     $(`[data-scenario="${map}"]`)?.click();
   }
 
+  // Every call is kept for the owner's debug panel (🐞): what went out, what came back, how long it took.
+  const DEBUG_KEY = "ga-ai-debug-v1";
+  const debugLog = (() => { try { return JSON.parse(localStorage.getItem(DEBUG_KEY) || "[]"); } catch { return []; } })();
+  function logCall(entry) {
+    debugLog.unshift(entry); debugLog.length = Math.min(debugLog.length, 30);
+    try { localStorage.setItem(DEBUG_KEY, JSON.stringify(debugLog)); } catch { /* full or private mode */ }
+  }
+  // Returns the parsed JSON, or {error} that says what really happened (network down, Cloudflare page, server restart).
   async function post(path, body) {
-    try { return await (await fetch(path, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) })).json(); }
-    catch { return null; }
+    const t0 = Date.now(), entry = { at: new Date().toISOString(), path, kind: body?.kind, request: JSON.stringify(body?.payload ?? body).slice(0, 4000) };
+    let res = null, status = 0, text = "";
+    try {
+      const r = await fetch(path, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+      status = r.status; text = await r.text();
+      try { res = JSON.parse(text); }
+      catch { res = { error: `HTTP ${status} from ${status === 524 ? "Cloudflare: the AI took over 100 s" : status >= 500 ? "the tunnel: game server down or restarting" : "the server"} (not JSON: ${text.replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim().slice(0, 80)})`, http: status }; }
+    } catch (e) { res = { error: `network: ${e.message || e} (offline, or the game server restarted)`, http: 0 }; }
+    if (path.startsWith("/api/claude/ask")) logCall({ ...entry, ms: Date.now() - t0, status, error: res?.error || "", fallback: res?.fallback || "", response: (text || "").slice(0, 4000) });
+    return res;
   }
 
   let lastAskError = "";
@@ -270,8 +286,11 @@
     const state = setup ? undefined : gameState();
     if (kind === "move" || kind === "action") seen = (B().state().history || []).length;
     const teamStyle = styleText();
-    const res = await post("/api/claude/ask", { kind, payload: teamStyle ? { ...payload, teamStyle } : payload, state });
-    lastAskError = res ? res.error || "" : "no reply from the game server";
+    const body = { kind, payload: teamStyle ? { ...payload, teamStyle } : payload, state };
+    let res = await post("/api/claude/ask", body);
+    // A deploy restarts the server for a few seconds: one retry covers that (not after a timeout, which already waited 100 s).
+    if (res?.http !== undefined && res.http !== 524) { await new Promise(r => setTimeout(r, 4000)); res = await post("/api/claude/ask", body); }
+    lastAskError = res?.error || "";
     if (lastAskError) console.warn("AI:", lastAskError);
     // Quota or key trouble must not go unnoticed: the server already tried every provider with a key.
     if (lastAskError) warn(`AI call failed: ${lastAskError.slice(0, 140)}. The built-in bot plays this ${setup ? "squad" : "decision"}.`);
@@ -303,6 +322,7 @@
       for (let i = 0; i < 3; i++) {
         const ans = await ask("squad", squadPayload());
         if (!$("#faction-select.show.opponent-step")) return;
+        if (!ans && lastAskError) break; // every provider already failed: asking again only makes the player wait
         const sq = fixIds(ans?.squad);
         if (sq && playSquad(sq)) return;
         if (!C().unitIssue(sq?.units) && !sq.units.some(id => C().isDemo(C().U.get(id)))) units = sq.units;
@@ -427,8 +447,28 @@
     .cc-list small{color:#8fa9bf}.cc-msg{color:#ff8a8a;min-height:1.2em}.cc-dialog menu{display:flex;gap:8px;justify-content:flex-end;padding:0;margin:8px 0 0}
     .cc-enforce{display:block;margin-top:6px;font-size:.85rem}
     .cc-dialog select{background:#0d1a26;color:#e6f2ff;border:1px solid #3aa0d8;padding:4px}
-    .claude-token-dialog menu{display:flex;gap:8px;justify-content:flex-end;padding:0}`;
+    .claude-token-dialog menu{display:flex;gap:8px;justify-content:flex-end;padding:0}
+    .ai-debug-btn{display:none;position:fixed;left:4px;bottom:calc(4px + env(safe-area-inset-bottom));z-index:10000;padding:2px 4px;background:none;border:0;font-size:14px;opacity:.3;cursor:pointer}
+    body.ga-owner .ai-debug-btn{display:block}body.ga-usage-bar .ai-debug-btn{bottom:calc(28px + env(safe-area-inset-bottom))}
+    .ai-debug details{border-top:1px solid #23435c;padding:4px 0;font-size:.8rem}.ai-debug details.bad summary{color:#ff8a8a}
+    .ai-debug pre{white-space:pre-wrap;word-break:break-all;max-height:30dvh;overflow:auto;background:#06111d;padding:6px;font-size:.72rem}`;
   document.head.appendChild(style);
   document.body.appendChild(ccDialog);
+
+  // Owner-only debug panel: a faint 🐞 in the bottom-left corner lists recent AI calls (errors first in red).
+  const debugBtn = document.createElement("button");
+  debugBtn.type = "button"; debugBtn.className = "ai-debug-btn"; debugBtn.textContent = "🐞"; debugBtn.setAttribute("aria-label", "AI call log");
+  const debugDlg = document.createElement("dialog");
+  debugDlg.className = "cc-dialog ai-debug";
+  debugBtn.onclick = () => {
+    const row = e => `<details${e.error ? " class='bad'" : ""}><summary>${ccEsc(e.at.slice(11, 19))} · ${ccEsc(e.kind || e.path)} · ${(e.ms / 1000).toFixed(1)} s · HTTP ${e.status}${e.error ? " · " + ccEsc(e.error.slice(0, 160)) : e.fallback ? " · " + ccEsc(e.fallback) : " · ok"}</summary>
+      <h3>Request</h3><pre>${ccEsc(e.request)}</pre><h3>Response</h3><pre>${ccEsc(e.response || "(none)")}</pre></details>`;
+    debugDlg.innerHTML = `<h2>AI calls (last ${debugLog.length})</h2>${debugLog.map(row).join("") || "<p>No AI calls yet.</p>"}
+      <menu><button type="button" data-clear>Clear</button><button type="button" class="primary-btn" data-close>Close</button></menu>`;
+    debugDlg.querySelector("[data-close]").onclick = () => debugDlg.close();
+    debugDlg.querySelector("[data-clear]").onclick = () => { debugLog.length = 0; localStorage.removeItem(DEBUG_KEY); debugDlg.close(); };
+    debugDlg.showModal();
+  };
+  document.body.append(debugBtn, debugDlg);
   setInterval(squadTick, 600);
 })();

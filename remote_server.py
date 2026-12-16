@@ -95,6 +95,7 @@ lock = threading.Lock()  # one Claude call at a time
 player = {"last": "", "error": "", "game": {}, "note": "", "plan": ""}
 USAGE_LOG = os.path.expanduser("~/.config/ga-claude-usage.log")
 DECISION_LOG = os.path.expanduser("~/.config/ga-claude-decisions.log")
+ASK_BUDGET = 90  # seconds for one decision, all providers together (Cloudflare cuts at 100)
 PLAYBOOK = os.path.expanduser("~/.config/ga-claude-playbook.md")
 
 RULES = """You play Gundam Assemble (hex-grid miniatures skirmish) live against a human. The game engine runs the rules; you only make the decisions it asks for.
@@ -471,6 +472,9 @@ def ask(kind, payload, state):
     uses = [u for u in fallbacks() if token(u["provider"])]
     if not uses:
         return {"error": "no token or API key saved for " + settings()["provider"]}
+    # Cloudflare's tunnel drops a request after 100 s (HTTP 524, the page then sees "no reply"): waiting for the
+    # lock (an earlier call still running) plus every provider must fit in ASK_BUDGET, so the player gets a real error.
+    deadline = time.monotonic() + ASK_BUDGET
     with lock:
         if (kind == "squad" and not (payload or {}).get("lastSquadError")) or (kind == "pool" and not (payload or {}).get("lastError")):
             new_game()
@@ -486,16 +490,23 @@ def ask(kind, payload, state):
         errors = []
         for use in uses:
             out = err = ""
+            left = deadline - time.monotonic()
+            if left < 10:
+                errors.append(f"{use['provider']} {use['model']}: skipped, out of time ({ASK_BUDGET} s budget)")
+                continue
+            t0 = time.monotonic()
             try:
-                out, err = run_claude(prompt, token(use["provider"]), system, use=use)
+                out, err = run_claude(prompt, token(use["provider"]), system, timeout=left, use=use)
                 ans = first_json(out)
                 if not isinstance(ans, dict):
                     raise ValueError("no JSON in answer")
                 break
             except Exception as e:
-                errors.append(f"{use['provider']} {use['model']}: {type(e).__name__}: {e}"[:200] + " | " + (out + err)[-200:])
+                errors.append(f"{use['provider']} {use['model']} after {time.monotonic() - t0:.0f} s: {type(e).__name__}: {e}"[:200] + " | " + (out + err)[-200:])
         else:
             player["error"] = " || ".join(errors)[:900]
+            with open(DECISION_LOG, "a") as f:
+                f.write(time.strftime("%Y-%m-%d %H:%M:%S ") + f"{kind} ERROR: " + player["error"] + "\n")
             return {"error": player["error"]}
         player["note"] = str(ans.get("note") or player["note"])[:300]
         player["plan"] = str(ans.get("plan") or player["plan"])[:800]
