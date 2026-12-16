@@ -319,7 +319,7 @@ def run_claude(prompt, tok, system="You are a helpful assistant.", timeout=240, 
             return "", f"{use['provider']} HTTP {e.code}: " + e.read().decode(errors="replace")[:300]
         except (OSError, ValueError) as e:
             return "", f"{use['provider']}: {e}"
-        count_usage(usage)
+        count_usage(usage, use)
         player["game"]["model"] = use["model"]
         return text, ""
     env = dict(os.environ, CLAUDE_CODE_OAUTH_TOKEN=tok)
@@ -330,18 +330,63 @@ def run_claude(prompt, tok, system="You are a helpful assistant.", timeout=240, 
         res = json.loads(out.stdout)
     except ValueError:
         return out.stdout, out.stderr
-    count_usage(res.get("usage") or {})
+    count_usage(res.get("usage") or {}, use, res.get("total_cost_usd"))  # Claude Code reports its own API-equivalent cost
     if res.get("modelUsage"):
         player["game"]["model"] = ", ".join(res["modelUsage"])
     return str(res.get("result") or ""), out.stderr
 
 
-def count_usage(u):
+USAGE_LEDGER = os.path.expanduser("~/.config/ga-usage.jsonl")  # one line per AI call: provider, model, tokens, estimated USD
+# Rough USD per million tokens (input, output) by model name; cache reads cost 10% of input, cache writes 125%.
+# shortcut: hand-kept list from public price pages (2026-12); unknown models show no cost. Update when prices change.
+PRICES = [(r"flash-lite", .30, 2.50), (r"flash", .75, 3.75), (r"haiku", .10, .50), (r"sonnet", 2, 10), (r"opus", 4, 20), (r"fable", 10, 50),
+          (r"luna", .10, .50), (r"astra", 10, 50)]
+
+
+def estimate_cost(model, t):
+    for pat, pin, pout in PRICES:
+        if re.search(pat, model or "", re.I):
+            return (t["input"] * pin + t["cacheWrite"] * pin * 1.25 + t["cacheRead"] * pin * .1 + t["output"] * pout) / 1e6
+    return None
+
+
+def count_usage(u, use=None, cost=None):
+    use = use or settings()
+    t = {k: int(u.get(key) or 0) for k, key in (("input", "input_tokens"), ("cacheWrite", "cache_creation_input_tokens"), ("cacheRead", "cache_read_input_tokens"), ("output", "output_tokens"))}
+    cost = cost if isinstance(cost, (int, float)) else estimate_cost(use["model"], t)
     g = player["game"]
     g["calls"] = g.get("calls", 0) + 1
-    for k, key in (("input", "input_tokens"), ("cacheWrite", "cache_creation_input_tokens"), ("cacheRead", "cache_read_input_tokens"), ("output", "output_tokens")):
-        g[k] = g.get(k, 0) + int(u.get(key) or 0)
+    for k, v in t.items():
+        g[k] = g.get(k, 0) + v
     g["total"] = g.get("input", 0) + g.get("cacheWrite", 0) + g.get("cacheRead", 0) + g.get("output", 0)
+    g["cost"] = round(g.get("cost", 0) + (cost or 0), 6)
+    try:
+        with open(USAGE_LEDGER, "a") as f:
+            f.write(json.dumps({"t": int(time.time()), "provider": use["provider"], "model": use["model"], **t, "cost": cost}) + "\n")
+    except OSError:
+        pass  # usage stats must never break a game
+
+
+def usage_summary():
+    """{provider: {today, month, all: {calls, tokens, cost}}} from the ledger (local time)."""
+    today, month, out = time.strftime("%Y-%m-%d"), time.strftime("%Y-%m"), {}
+    try:
+        lines = open(USAGE_LEDGER).read().splitlines()
+    except OSError:
+        lines = []
+    for line in lines:
+        try:
+            r = json.loads(line)
+        except ValueError:
+            continue
+        day = time.strftime("%Y-%m-%d", time.localtime(r["t"]))
+        for span, hit in (("today", day == today), ("month", day.startswith(month)), ("all", True)):
+            if hit:
+                b = out.setdefault(r["provider"], {}).setdefault(span, {"calls": 0, "tokens": 0, "cost": 0.0})
+                b["calls"] += 1
+                b["tokens"] += r["input"] + r["cacheWrite"] + r["cacheRead"] + r["output"]
+                b["cost"] = round(b["cost"] + (r.get("cost") or 0), 4)
+    return out
 
 
 def new_game():
@@ -659,7 +704,7 @@ class Handler(SimpleHTTPRequestHandler):
             owner = access.current().get("role") != "guest"
             d = guest_default()
             allow = [[d["provider"], d["model"]]] + [a for a in saved_settings().get("guestAllow", []) if a != [d["provider"], d["model"]]]
-            extra = {"models": model_lists(), "guestDefault": d, "guestAllow": allow} if owner else {"guestAllow": allow}
+            extra = {"models": model_lists(), "guestDefault": d, "guestAllow": allow, "usage": usage_summary()} if owner else {"guestAllow": allow}
             return self.send_json({"hasToken": bool(token()), "keys": keys, "owner": owner, **settings(), **player, **extra})
         if url.path == "/api/history":
             return self.send_json(match_history.listing())

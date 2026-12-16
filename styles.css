@@ -3243,3 +3243,7 @@ body.peek-board #dice-roll-overlay.show { visibility:hidden !important; pointer-
 .home-row-label { display: block; margin-bottom: 6px; font-size: .72rem; font-weight: 700; letter-spacing: .05em; color: #8fb3cf; }
 .home-row .home-hint { margin: 0; }
 .home-row .home-tiles { grid-template-columns: repeat(auto-fit, minmax(84px, 1fr)); }
+.usage-table { width: 100%; border-collapse: collapse; font-size: .8rem; }
+.usage-table th, .usage-table td { padding: 4px 6px; border-bottom: 1px solid #1f3a52; text-align: right; white-space: nowrap; }
+.usage-table th:first-child { text-align: left; color: #c7dbec; }
+.usage-table tr:first-child th { color: #8fb3cf; font-weight: 600; }
