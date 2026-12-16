@@ -1,0 +1,108 @@
+// Home menu (title screen): PLAY, TEAM, SETTING.
+// PLAY: pick from top to bottom 1. opponent (BOT / AI / PLAYER) 2. mode (Standard / Challenger Cup, AI only)
+//       3. bot difficulty, or the AI agent + effort 4. the AI's team style; then choose a team (or open the team builder).
+// SETTING: Thai assets, Agent setup (owner: keys, each tested on the provider's cheapest model; guest default + allow list), account links.
+(() => {
+  "use strict";
+  const $ = s => document.querySelector(s);
+  const esc = s => String(s ?? "").replace(/[&<>"']/g, ch => `&#${ch.charCodeAt(0)};`);
+  const AI = () => globalThis.GA_CLAUDE, B = () => globalThis.GA_BRIDGE;
+  const PREF = "ga-play-v1", WEAK = /lite|nano/i; // WEAK mirrors the server's TOO_WEAK
+  const play = $("#play-dialog"), settings = $("#settings-dialog");
+  if (!play || !settings) return;
+  let pref = { opponent: "bot", mode: "standard", bot: "normal", agent: "", effort: "medium" };
+  try { pref = { ...pref, ...JSON.parse(localStorage.getItem(PREF) || "{}") }; } catch { /* defaults */ }
+  let st = null; // /api/claude/status; null on a static host (no AI there)
+  const save = () => { try { localStorage.setItem(PREF, JSON.stringify(pref)); } catch { /* private mode */ } };
+  const loadStyle = () => { try { return JSON.parse(localStorage.getItem(AI()?.STYLE_KEY) || "{}"); } catch { return {}; } };
+  const refresh = async () => { st = AI() ? await AI().status() : null; };
+
+  const tiles = (name, items, cur) => `<div class="home-tiles" data-pick="${name}">${items.map(([v, label, sub, off]) =>
+    `<button type="button" class="home-tile" data-v="${esc(v)}" aria-pressed="${v === cur}" ${off ? "disabled" : ""}><span>${label}</span>${sub ? `<small>${sub}</small>` : ""}</button>`).join("")}</div>`;
+  const label = (p, m) => `${AI()?.PROVIDERS[p]?.label || p} · ${m}`;
+  // Models a player may pick: the owner gets every model of every provider with a key, a guest the owner's allow list.
+  const choices = () => !st ? [] : st.owner ? Object.entries(st.models || {}).flatMap(([p, ms]) => ms.filter(m => !WEAK.test(m)).map(m => [p, m])) : st.guestAllow || [];
+
+  function renderPlay() {
+    if (!st && pref.opponent === "ai") pref.opponent = "bot";
+    if (pref.opponent !== "ai") pref.mode = "standard";
+    const list = choices(), cur = `${st?.provider}|${st?.model}`;
+    if (!list.some(([p, m]) => `${p}|${m}` === pref.agent)) pref.agent = list.some(([p, m]) => `${p}|${m}` === cur) ? cur : list[0] ? list[0].join("|") : "";
+    const style = loadStyle();
+    let html = `<header><h2>PLAY · เล่น</h2><button type="button" data-close aria-label="Close">×</button></header>
+      <h3>1. เล่นกับอะไร</h3>${tiles("opponent", [["bot", "VS BOT", "บอทในเครื่อง"], ["ai", "VS AI", st ? "Claude · GPT · Gemini" : "ต้องเล่นผ่านเซิร์ฟเวอร์", !st], ["player", "VS PLAYER", "2 คน เครื่องเดียว"]], pref.opponent)}
+      <h3>2. โหมด</h3>${tiles("mode", [["standard", "STANDARD", "ทีม 3/9"], ["cc", "CHALLENGER CUP", pref.opponent === "ai" ? "pool 4/12 · นาฬิกา 30:00" : "VS AI เท่านั้น", pref.opponent !== "ai"]], pref.mode)}`;
+    if (pref.opponent === "bot") html += `<h3>3. ความยาก</h3>${tiles("bot", [["normal", "NORMAL", "STANDARD"], ["hard", "HARD", "TACTICAL"]], pref.bot)}`;
+    if (pref.opponent === "ai") {
+      html += `<h3>3. Agent · ความจริงจัง</h3>${list.length ? `<select data-agent aria-label="AI model">${list.map(([p, m]) => `<option value="${esc(p)}|${esc(m)}" ${`${p}|${m}` === pref.agent ? "selected" : ""}>${esc(label(p, m))}</option>`).join("")}</select>`
+        : `<p class="home-hint">ยังไม่มีโมเดลให้เลือก: เจ้าของต้องใส่ key ใน SETTING ก่อน</p>`}
+        ${st.owner ? tiles("effort", [["low", "LOW", "เร็ว ประหยัด"], ["medium", "MEDIUM", "สมดุล"], ["high", "HIGH", "คิดลึก"]], pref.effort) : `<p class="home-hint">ความจริงจัง: ${esc(st.effort)} (เจ้าของกำหนด)</p>`}
+        <h3>4. แนวทีมของ AI</h3>${tiles("style", [["aggro", "AGGRO", "บุกเร็ว"], ["mid", "MID", "ยืดหยุ่น"], ["balance", "BALANCE", "สมดุล"], ["defensive", "DEFENSIVE", "ตั้งรับ"], ["custom", "CUSTOM", "เขียนเอง"], ["", "ปล่อย AI เลือก", ""]], style.style || "")}
+        ${style.style === "custom" ? `<textarea data-custom rows="3" maxlength="400" placeholder="เช่น เน้นยูนิตบิน ยึด objective ไกล">${esc(style.custom || "")}</textarea>` : ""}`;
+    }
+    html += `<p class="home-msg" aria-live="polite"></p><div class="home-actions"><button type="button" class="action-btn" data-team>TEAM · จัดทีม</button><button type="button" class="primary-btn" data-go>เลือกทีม ›</button></div>`;
+    play.innerHTML = html;
+  }
+
+  play.addEventListener("click", e => {
+    if (e.target.closest("[data-close]")) return play.close();
+    if (e.target.closest("[data-team]")) { play.close(); return $("#title-team-builder")?.click(); }
+    if (e.target.closest("[data-go]")) return go();
+    const tile = e.target.closest(".home-tile"), group = tile?.closest("[data-pick]")?.dataset.pick;
+    if (!tile || tile.disabled) return;
+    if (group === "style") { const s = loadStyle(); localStorage.setItem(AI().STYLE_KEY, JSON.stringify({ ...s, style: tile.dataset.v })); }
+    else { pref[group] = tile.dataset.v; save(); }
+    renderPlay();
+  });
+  play.addEventListener("change", e => { if (e.target.matches("[data-agent]")) { pref.agent = e.target.value; save(); } });
+  play.addEventListener("input", e => { if (e.target.matches("[data-custom]")) localStorage.setItem(AI().STYLE_KEY, JSON.stringify({ style: "custom", custom: e.target.value })); });
+
+  async function go() {
+    const msg = play.querySelector(".home-msg");
+    if (pref.opponent !== "ai") {
+      play.close();
+      B().setClaudeMatch(false); B().setCcClock(false);
+      if (pref.opponent === "player") return $("#title-two-player").click();
+      $("#title-one-player").click();
+      return $(`[data-ai-mode="${pref.bot === "hard" ? "hard" : "normal"}"]`)?.click();
+    }
+    const [provider, model] = pref.agent.split("|");
+    if (provider) { // owner: the server-wide setting; guest: their own pick, checked against the allow list
+      const r = await AI().post("/api/claude/settings", st.owner ? { provider, model, effort: pref.effort } : { provider, model });
+      if (!r || r.error) { msg.textContent = r?.error || "บันทึกโมเดลไม่สำเร็จ"; return; }
+    }
+    play.close();
+    pref.mode === "cc" ? AI().startCc() : AI().startVsAi();
+  }
+
+  // ---------- SETTING ----------
+  function renderAgent() {
+    const box = settings.querySelector(".agent-setup");
+    box.hidden = !st?.owner;
+    if (!st?.owner) return;
+    const P = AI().PROVIDERS;
+    box.querySelector(".agent-keys").innerHTML = Object.entries(P).map(([p, x]) => `<div class="agent-key-row"><span>${esc(x.label)} · ${st.keys?.[p] ? `✓ key · ${(st.models?.[p] || []).length} models` : "no key"}</span><button type="button" class="action-btn" data-key="${esc(p)}">${st.keys?.[p] ? "Replace key" : "Set key"}</button></div>`).join("");
+    const all = Object.entries(st.models || {}).flatMap(([p, ms]) => ms.filter(m => !WEAK.test(m)).map(m => [p, m]));
+    const d = st.guestDefault || {}, allowed = new Set((st.guestAllow || []).map(a => a.join("|")));
+    const opts = [[d.provider, d.model], ...all.filter(([p, m]) => p !== d.provider || m !== d.model)];
+    box.querySelector(".guest-default").innerHTML = `<select data-gdef aria-label="Guest default model">${opts.map(([p, m]) => `<option value="${esc(p)}|${esc(m)}" ${p === d.provider && m === d.model ? "selected" : ""}>${esc(label(p, m))}</option>`).join("")}</select>
+      <select data-geff aria-label="Guest effort">${["low", "medium", "high"].map(v => `<option ${v === d.effort ? "selected" : ""}>${v}</option>`).join("")}</select>`;
+    box.querySelector(".guest-allow").innerHTML = all.map(([p, m]) => `<label><input type="checkbox" data-gallow value="${esc(p)}|${esc(m)}" ${allowed.has(`${p}|${m}`) ? "checked" : ""}> ${esc(label(p, m))}</label>`).join("") || `<p class="home-hint">Set a key to list models.</p>`;
+  }
+  async function saveGuest() {
+    const [provider, model] = settings.querySelector("[data-gdef]").value.split("|");
+    const allow = [...settings.querySelectorAll("[data-gallow]:checked")].map(c => c.value.split("|"));
+    const r = await AI().post("/api/claude/guest", { default: { provider, model, effort: settings.querySelector("[data-geff]").value }, allow });
+    settings.querySelector(".agent-setup .home-msg").textContent = r?.ok ? "บันทึกแล้ว" : r?.error || "บันทึกไม่สำเร็จ";
+    await refresh(); renderAgent();
+  }
+  settings.addEventListener("click", e => {
+    if (e.target.closest("[data-close]")) return settings.close();
+    const key = e.target.closest("[data-key]")?.dataset.key;
+    if (key) AI().tokenDialog(async () => { await refresh(); renderAgent(); }, key, !!st.keys?.[key]);
+  });
+  settings.addEventListener("change", e => { if (e.target.matches("[data-gdef],[data-geff],[data-gallow]")) saveGuest(); });
+
+  $("#title-play")?.addEventListener("click", async () => { await refresh(); renderPlay(); play.showModal(); });
+  $("#title-settings")?.addEventListener("click", async () => { await refresh(); renderAgent(); settings.showModal(); });
+})();

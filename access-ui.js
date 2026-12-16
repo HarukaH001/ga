@@ -1,6 +1,6 @@
 // Friends-only access (see access.py): owner gets "Invite friend" (short one-use link to copy),
 // everyone gets "Add device" (10-minute link that logs another device in as the same player),
-// guests get VS CLAUDE locked to Haiku medium (model/effort/token controls hidden).
+// guests play VS AI on the owner's guest default or another model from the owner's allow list (SETTING > Agent setup).
 (() => {
   const $ = s => document.querySelector(s);
   const api = (url, body) => fetch(url, body ? { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) } : { cache: "no-store" }).then(r => r.json()).catch(() => null);
@@ -93,28 +93,23 @@
   api("/api/me").then(me => {
     if (!me?.role) return; // not served by remote_server.py
     document.body.classList.add(me.role === "owner" ? "ga-owner" : "ga-guest");
-    let tries = 0;
-    const t = setInterval(() => { // claude-ai.js fills the title menu after its own status call
-      const box = $("#title-vs-claude") && $(".title-menu-account");
-      if (box || ++tries > 40) clearInterval(t);
-      if (!box) return;
-      const add = (text, fn, id) => {
-        const b = document.createElement("button");
-        b.type = "button"; b.className = "action-btn"; b.textContent = text;
-        if (id) b.id = id;
-        b.addEventListener("click", fn);
-        box.appendChild(b);
-      };
-      if (me.role === "owner") add("Invite friend", inviteDialog);
-      add("Add device", () => linkDialog("Add device"));
-      if (me.googleClientId && !me.google) add("Link Google", () => googleDialog(me.googleClientId), "ga-link-google");
-    }, 250);
+    const box = $(".title-menu-account"); // SETTING > Account (index.html)
+    if (!box) return;
+    const add = (text, fn, id) => {
+      const b = document.createElement("button");
+      b.type = "button"; b.className = "action-btn"; b.textContent = text;
+      if (id) b.id = id;
+      b.addEventListener("click", fn);
+      box.appendChild(b);
+    };
+    if (me.role === "owner") add("Invite friend", inviteDialog);
+    add("Add device", () => linkDialog("Add device"));
+    if (me.googleClientId && !me.google) add("Link Google", () => googleDialog(me.googleClientId), "ga-link-google");
   });
 
   const style = document.createElement("style");
   style.textContent = `
-    body.ga-guest #title-claude-provider,body.ga-guest #title-claude-model,body.ga-guest #title-claude-effort,body.ga-guest #title-claude-token{display:none}
-    .ga-invite-row{display:flex;gap:6px}.ga-invite-row input{flex:1;margin:0}
+        .ga-invite-row{display:flex;gap:6px}.ga-invite-row input{flex:1;margin:0}
     .ga-users{list-style:none;padding:0;margin:4px 0;max-height:30dvh;overflow:auto}.ga-users li{padding:3px 0}.ga-users small{color:#8fa9bf}
     .ga-invite-dialog h3{margin:10px 0 2px;font-size:.9rem;color:#d9b76a}`;
   document.head.appendChild(style);

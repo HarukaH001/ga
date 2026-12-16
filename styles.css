@@ -3196,28 +3196,42 @@ body.peek-board #dice-roll-overlay.show { visibility:hidden !important; pointer-
 .ct-preview-stage{touch-action:pan-y pinch-zoom}
 .ct-preview-stage img{-webkit-user-drag:none;user-select:none}
 
-/* Title menu: its own block under the art (portrait) or beside it (wide), so no button sits on another. */
-.title-screen { --title-menu-h: 64px; flex-direction: column; gap: 6px; }
-.title-screen:has(#title-vs-claude) { --title-menu-h: 206px; }
-.title-stage { flex: none; width: min(100vw, calc((100dvh - var(--title-menu-h)) * .5625)); }
-.title-menu { box-sizing: border-box; width: min(100vw, 480px); padding: 0 8px max(6px, env(safe-area-inset-bottom)); display: grid; gap: 6px; }
-.title-menu-row { display: flex; flex-wrap: wrap; gap: 6px; justify-content: center; }
+/* Title menu: our own buttons laid over the painted ones (61-79% of the art), under the GUNDAM ASSEMBLE ONLINE logo (ends ~59%). */
+.title-hotspot { display: none; }
+.title-menu { position: absolute; z-index: 12; left: 14%; right: 14%; top: 60.5%; bottom: 6%; box-sizing: border-box; display: flex; flex-direction: column; justify-content: center; gap: 1.2vh; gap: 1.2dvh; padding: 1.4dvh 3%; background: rgba(4,12,24,.84); border: 1px solid #3e9ed2; border-radius: 6px; box-shadow: 0 0 24px rgba(19,92,166,.35); }
+.title-menu > *, .title-menu-row > * { margin: 0; min-width: 0; box-sizing: border-box; }
+.title-menu .title-play { width: 100%; min-height: 0; flex: 1.4 1 0; font: 900 clamp(14px, 3.2dvh, 28px)/1 system-ui; letter-spacing: .06em; justify-content: center; }
+.title-menu-row { display: flex; gap: 2%; flex: 1 1 0; min-height: 0; }
 .title-menu-row:empty { display: none; }
-.title-menu-row > * { flex: 1 1 30%; min-width: 0; min-height: 38px; margin: 0; box-sizing: border-box; }
-.title-menu-play > * { flex-basis: 40%; min-height: 46px; font-size: 1rem; }
-.title-menu-tools > * { flex-basis: 40%; }
-.title-menu select { background: #0d1a26; color: #e6f2ff; border: 1px solid #3aa0d8; border-radius: 4px; padding: 0 6px; font: 600 13px system-ui; }
-.title-menu-settings > * { flex-basis: 20%; }
-.title-screen:has(.faction-select.show, .scenario-select.show) .title-menu { display: none; }
-.title-screen:has(.faction-select.show, .scenario-select.show) .title-stage { width: min(100vw, calc(100dvh * .5625)); }
-@media (min-aspect-ratio: 1/1) {
-  .title-screen { flex-direction: row; gap: 14px; }
-  .title-stage { width: min(100vw, calc(100dvh * .5625)); }
-  .title-menu { width: min(400px, calc(100vw - 100dvh * .5625 - 20px)); max-height: 100dvh; overflow-y: auto; padding: 8px; }
-}
+.title-menu-row > * { flex: 1 1 0; min-height: 0; }
+.title-menu .action-btn, .home-dialog .action-btn { justify-content: center; text-align: center; font: 800 clamp(10px, 1.9dvh, 16px)/1.1 system-ui; }
+.title-menu .title-menu-tools { flex: .8 1 0; }
+.title-stage:has(.faction-select.show, .scenario-select.show) .title-menu { visibility: hidden; }
+.home-dialog { box-sizing: border-box; width: min(560px, 96vw); max-height: 92dvh; background: #0d1a26; color: #e6f2ff; border: 1px solid #3aa0d8; border-radius: 8px; padding: 12px; }
+.home-dialog::backdrop { background: #000b; }
+.home-dialog header { display: flex; align-items: center; gap: 8px; position: sticky; top: -12px; background: #0d1a26; padding: 4px 0; z-index: 1; }
+.home-dialog h2 { flex: 1; margin: 0; font-size: 1.05rem; }
+.home-dialog h3 { margin: 12px 0 6px; font-size: .85rem; color: #d9b76a; letter-spacing: .04em; }
+.home-dialog [data-close] { background: #13283a; color: #e6f2ff; border: 1px solid #3aa0d8; border-radius: 4px; padding: 4px 12px; font-size: 1.1rem; cursor: pointer; }
+.home-dialog select, .home-dialog textarea { width: 100%; box-sizing: border-box; background: #0b2134; color: #e0effa; border: 1px solid #54758d; border-radius: 4px; padding: 8px; font: inherit; }
+.home-dialog .title-menu-row > *, .home-dialog .action-btn { min-height: 40px; }
+.home-dialog .title-notice { position: static; transform: none; margin-top: 6px; }
+.home-hint { font-size: .78rem; color: #8fa9bf; margin: 2px 0 6px; }
+.home-msg { color: #ffd76a; min-height: 1.2em; font-size: .85rem; }
+.home-tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(110px, 1fr)); gap: 6px; }
+.home-tile { display: grid; gap: 2px; padding: 10px 8px; text-align: center; background: #102439; color: #e3eef8; border: 1px solid #38556c; border-radius: 4px; cursor: pointer; font: 800 .9rem/1.15 system-ui; }
+.home-tile small { font-weight: 500; font-size: .7rem; color: #a9c2d4; }
+.home-tile[aria-pressed="true"] { border: 2px solid #dfbc72; padding: 9px 7px; background: #1b3550; color: #fff; }
+.home-tile:disabled { opacity: .4; cursor: not-allowed; }
+.home-actions { display: flex; gap: 8px; margin-top: 14px; position: sticky; bottom: -12px; background: #0d1a26; padding: 8px 0; }
+.home-actions > * { flex: 1; min-height: 46px; justify-content: center; }
+.agent-key-row { display: flex; gap: 6px; align-items: center; margin: 4px 0; font-size: .85rem; }
+.agent-key-row span { flex: 1; }
+.agent-key-row button { flex: none; min-height: 36px; padding: 0 12px; }
+.guest-default { display: grid; grid-template-columns: 2fr 1fr; gap: 6px; }
+.guest-allow { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 2px 10px; margin-top: 8px; font-size: .82rem; max-height: 30dvh; overflow-y: auto; }
 .team-builder-dialog { width: min(720px, 96vw); max-height: 92dvh; background: #0d1a26; color: #e6f2ff; border: 1px solid #3aa0d8; border-radius: 8px; padding: 10px; }
 .team-builder-dialog header { display: flex; align-items: center; gap: 8px; }
 .team-builder-dialog h2 { flex: 1; margin: 0; font-size: 1rem; }
 .team-builder-dialog [data-tb-close] { background: #13283a; color: #e6f2ff; border: 1px solid #3aa0d8; border-radius: 4px; padding: 4px 12px; font-size: 1.1rem; cursor: pointer; }
 .team-builder-dialog .custom-team-drawer > summary { display: none; }
-.title-menu .action-btn { justify-content: center; text-align: center; font-size: .8rem; }

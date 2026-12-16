@@ -5,7 +5,9 @@ Static files plus:
   POST /api/claude/ask      {kind: squad|move|action|response, payload, state}
                             -> Claude's JSON answer, or {error}
   GET  /api/claude/status   {hasToken, keys: {provider: bool}, provider, model, effort, last, error, game}
-  POST /api/claude/settings {provider, model, effort}: saved in ~/.config/ga-player.json
+  POST /api/claude/settings {provider, model, effort}: saved in ~/.config/ga-player.json (guest: {provider, model} from the allow list, per guest)
+  POST /api/claude/guest    owner: {default: {provider, model, effort}, allow: [[provider, model]]} = what guests may play against
+  Model lists come from each provider's models endpoint (cached a day in ~/.config/ga-models.json), shown in /api/claude/status.
   GET  /api/claude/pubkey   {spki}: the Pi's RSA public key; the browser seals tokens/keys with it (E2EE through Cloudflare)
   POST /api/claude/token    {sealed | token, provider}: checks it with one call, then saves it (600 env file).
                             Plain `token` only off the tunnel (LAN http); via Cloudflare it must be `sealed`.
@@ -43,15 +45,43 @@ import access, html
 from urllib.parse import parse_qs
 
 
-def settings():
-    """Provider/model/effort chosen in the app, else CLAUDE_MODEL / CLAUDE_EFFORT, else Claude Code sonnet medium. Guests: access.GUEST on Claude Code."""
-    if access.current().get("role") == "guest":
-        return {"provider": "claude-code", **access.GUEST}
+def saved_settings():
     try:
         with open(SETTINGS_FILE) as f:
-            saved = json.load(f)
+            return json.load(f)
     except (OSError, ValueError):
-        saved = {}
+        return {}
+
+
+def save_settings(**changes):
+    merged = {**saved_settings(), **changes}  # read before "w" truncates the file
+    os.makedirs(os.path.dirname(SETTINGS_FILE), exist_ok=True)
+    with open(SETTINGS_FILE, "w") as f:
+        json.dump(merged, f)
+
+
+def guest_default():
+    """The owner's default AI for guests (Setting > Agent setup), else access.GUEST on Claude Code."""
+    d = saved_settings().get("guestDefault")
+    return d if isinstance(d, dict) and d.get("provider") in PROVIDERS else {"provider": "claude-code", **access.GUEST}
+
+
+def guest_allowed(provider, model):
+    d = guest_default()
+    return (provider, model) == (d["provider"], d["model"]) or [provider, model] in saved_settings().get("guestAllow", [])
+
+
+GUEST_PICK = {}  # guest id -> {provider, model} picked in PLAY (in memory: a restart falls back to the default)
+
+
+def settings():
+    """Provider/model/effort chosen in the app, else CLAUDE_MODEL / CLAUDE_EFFORT, else Claude Code sonnet medium.
+    Guests: their PLAY pick if it is still on the owner's allow list, else the guest default; effort is always the default's."""
+    if access.current().get("role") == "guest":
+        d, pick = guest_default(), GUEST_PICK.get(access.current().get("id")) or {}
+        use = pick if guest_allowed(pick.get("provider"), pick.get("model")) else d
+        return {"provider": use["provider"], "model": use["model"], "effort": d.get("effort") or "medium"}
+    saved = saved_settings()
     provider = saved.get("provider") if saved.get("provider") in PROVIDERS else "claude-code"
     model = saved.get("model") or (os.environ.get("CLAUDE_MODEL") if provider == "claude-code" else None) or PROVIDERS[provider][1]
     if TOO_WEAK.search(model):
@@ -119,6 +149,61 @@ def secrets_file():
             return dict(m.groups() for m in re.finditer(r"^([A-Z_]+)=(\S+)$", f.read(), re.M))
     except OSError:
         return {}
+
+
+MODELS_FILE = os.path.expanduser("~/.config/ga-models.json")
+CHEAP = re.compile(r"nano|lite|mini|haiku|flash|small", re.I)  # cheapest tiers first, for the key test
+
+
+def fetch_models(provider, key):
+    """The provider's current model ids, from its own models endpoint (needs the key; also proves the key works)."""
+    if provider == "claude-code":
+        return ["haiku", "sonnet", "opus"]  # CLI aliases always point at the latest of each
+    def get(url, headers):
+        with urllib.request.urlopen(urllib.request.Request(url, headers=headers), timeout=30) as r:
+            return json.load(r)
+    if provider == "anthropic":
+        ids = [m["id"] for m in get("https://api.anthropic.com/v1/models?limit=1000", {"x-api-key": key, "anthropic-version": "2023-06-01"}).get("data", [])]
+    elif provider == "openai":
+        ids = [m["id"] for m in get("https://api.openai.com/v1/models", {"authorization": "Bearer " + key}).get("data", [])
+               if m["id"].startswith("gpt-") and not re.search(r"audio|realtime|tts|image|transcribe|search|embed|instruct", m["id"])]
+    else:
+        ids = [m["name"].split("/", 1)[1] for m in get("https://generativelanguage.googleapis.com/v1beta/models?pageSize=1000", {"x-goog-api-key": key}).get("models", [])
+               if m["name"].startswith("models/gemini-") and "generateContent" in m.get("supportedGenerationMethods", [])]
+    return sorted(set(ids))
+
+
+def cheapest(models):
+    """Lowest tier by name (nano < lite < mini < haiku < flash < small), else the first id."""
+    tiers = CHEAP.pattern.split("|")
+    return min(models, key=lambda m: (min([tiers.index(t.lower()) for t in CHEAP.findall(m)] or [99]), m))
+
+
+def model_lists(refresh=False):
+    """{provider: [model ids]} for every provider with a saved key, cached a day in MODELS_FILE."""
+    try:
+        with open(MODELS_FILE) as f:
+            cache = json.load(f)
+    except (OSError, ValueError):
+        cache = {}
+    keys, out, changed = secrets_file(), {}, False
+    for p, (env, _) in PROVIDERS.items():
+        if not keys.get(env):
+            continue
+        hit = cache.get(p) or {}
+        if refresh or not hit.get("models") or time.time() - hit.get("at", 0) > 86400:
+            try:
+                hit = {"models": fetch_models(p, keys[env]), "at": time.time()}
+                cache[p], changed = hit, True
+            except (OSError, ValueError, KeyError):
+                hit = {**hit, "at": time.time()}  # keep the old list and retry tomorrow, not on every status poll
+                cache[p], changed = hit, True
+        out[p] = hit.get("models") or []
+    if changed:
+        os.makedirs(os.path.dirname(MODELS_FILE), exist_ok=True)
+        with open(MODELS_FILE, "w") as f:
+            json.dump(cache, f)
+    return out
 
 
 def token(provider=None):
@@ -428,10 +513,10 @@ class Handler(SimpleHTTPRequestHandler):
         if path in ("/", "/index.html"):
             self.cookie_out = user["token"]  # slide the 400-day cookie forward
         if path == "/api/me":
-            me = {"name": user["name"], "role": user["role"], "google": user["google"], "googleClientId": access.google_client_id(), **({} if owner else {"locked": access.GUEST})}
+            me = {"name": user["name"], "role": user["role"], "google": user["google"], "googleClientId": access.google_client_id(), **({} if owner else {"locked": guest_default()})}
             self.send_json(me)
             return False
-        if path in ("/api/claude/settings", "/api/claude/token", "/api/access", "/api/access/invite", "/api/access/revoke") and not owner:
+        if path in ("/api/claude/guest", "/api/claude/token", "/api/access", "/api/access/invite", "/api/access/revoke") and not owner:
             self.send_json({"error": "owner only"}, 403)
             return False
         if path == "/api/claude/review" and not owner:
@@ -510,7 +595,11 @@ class Handler(SimpleHTTPRequestHandler):
             return self.send_json({"spki": e2ee_public()})
         if url.path == "/api/claude/status":
             keys = {p: bool(v) for p, v in ((p, secrets_file().get(e)) for p, (e, _) in PROVIDERS.items())}
-            return self.send_json({"hasToken": bool(token()), "keys": keys, **settings(), **player})
+            owner = access.current().get("role") != "guest"
+            d = guest_default()
+            allow = [[d["provider"], d["model"]]] + [a for a in saved_settings().get("guestAllow", []) if a != [d["provider"], d["model"]]]
+            extra = {"models": model_lists(), "guestDefault": d, "guestAllow": allow} if owner else {"guestAllow": allow}
+            return self.send_json({"hasToken": bool(token()), "keys": keys, "owner": owner, **settings(), **player, **extra})
         if url.path == "/api/history":
             return self.send_json(match_history.listing())
         if url.path == "/api/sync":
@@ -527,6 +616,18 @@ class Handler(SimpleHTTPRequestHandler):
             data = self.read_json()
         except ValueError as e:
             return self.send_json({"error": str(e)}, 400)
+        if path == "/api/claude/settings" and access.current().get("role") == "guest":
+            if not guest_allowed(data.get("provider"), data.get("model")):
+                return self.send_json({"error": "that model is not on the owner's guest list"}, 403)
+            GUEST_PICK[access.current().get("id")] = {"provider": data["provider"], "model": data["model"]}
+            return self.send_json({"ok": True, **settings()})
+        if path == "/api/claude/guest":
+            d, allow = data.get("default") or {}, data.get("allow") or []
+            pairs = [d] + [{"provider": a[0], "model": a[1]} for a in allow if isinstance(a, list) and len(a) == 2]
+            if d.get("effort") not in EFFORTS or any(x.get("provider") not in PROVIDERS or not API_MODEL.fullmatch(str(x.get("model", ""))) or TOO_WEAK.search(x["model"]) for x in pairs):
+                return self.send_json({"error": "unknown provider, model or effort"}, 400)
+            save_settings(guestDefault={"provider": d["provider"], "model": d["model"], "effort": d["effort"]}, guestAllow=[[x["provider"], x["model"]] for x in pairs[1:]])
+            return self.send_json({"ok": True})
         if path == "/api/claude/settings":
             provider = data.get("provider", "claude-code")
             model = str(data.get("model", ""))
@@ -535,9 +636,7 @@ class Handler(SimpleHTTPRequestHandler):
                 return self.send_json({"error": "model too weak for this game: pick a Flash or larger model"}, 400)
             if provider not in PROVIDERS or not ok_model or data.get("effort") not in EFFORTS:
                 return self.send_json({"error": "unknown provider, model or effort"}, 400)
-            os.makedirs(os.path.dirname(SETTINGS_FILE), exist_ok=True)
-            with open(SETTINGS_FILE, "w") as f:
-                json.dump({"provider": provider, "model": model, "effort": data["effort"]}, f)
+            save_settings(provider=provider, model=model, effort=data["effort"])  # keeps the guest settings in the same file
             return self.send_json({"ok": True, **settings()})
         if path == "/api/claude/token":
             provider = data.get("provider", "claude-code")
@@ -552,8 +651,15 @@ class Handler(SimpleHTTPRequestHandler):
                 tok = str(data.get("token", "")).strip()
             if provider not in PROVIDERS or not re.fullmatch(r"[A-Za-z0-9_.\-]{20,400}", tok):
                 return self.send_json({"error": "That does not look like a token or API key."}, 400)
-            cur = settings()
-            use = cur if cur["provider"] == provider else {"provider": provider, "model": PROVIDERS[provider][1], "effort": "low"}
+            try:  # listing the models proves an API key; then one tiny call on the cheapest model
+                models = fetch_models(provider, tok)
+            except urllib.error.HTTPError as e:
+                return self.send_json({"error": f"{provider} rejected this key: HTTP {e.code}"}, 400)
+            except (OSError, ValueError, KeyError) as e:
+                return self.send_json({"error": f"Could not list {provider} models: {e}"}, 500)
+            if not models:
+                return self.send_json({"error": f"{provider} lists no usable models for this key."}, 400)
+            use = {"provider": provider, "model": cheapest(models), "effort": "low"}
             try:
                 out, err = run_claude("Reply with just: ok", tok, timeout=90, use=use)
             except (OSError, subprocess.TimeoutExpired) as e:
@@ -561,7 +667,8 @@ class Handler(SimpleHTTPRequestHandler):
             if "ok" not in out.lower():
                 return self.send_json({"error": f"{provider} rejected this key: " + (out + err).strip()[-200:]}, 400)
             save_token(provider, tok)
-            return self.send_json({"ok": True})
+            model_lists(refresh=True)
+            return self.send_json({"ok": True, "tested": use["model"]})
         if path == "/api/claude/review":
             threading.Thread(target=review, args=(data,), daemon=True).start()
             return self.send_json({"ok": True})
