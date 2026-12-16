@@ -32,7 +32,12 @@ def _h(tok):
 def _load():
     try:
         with open(STORE) as f:
-            return json.load(f)
+            data = json.load(f)
+            if not isinstance(data, dict):
+                return {"invites": {}, "users": {}}
+            data.setdefault("invites", {})
+            data.setdefault("users", {})
+            return data
     except (OSError, ValueError):
         return {"invites": {}, "users": {}}
 
@@ -60,7 +65,12 @@ def _role(v):
 
 
 def _person(d, pid):
-    return next((v for k, v in d["users"].items() if _pid(k, v) == pid), None)
+    # Prefer the most recent record for pid so older sessions don't mask updated name/role/google info.
+    matches = [(k, v) for k, v in d["users"].items() if _pid(k, v) == pid]
+    if not matches:
+        return None
+    matches.sort(key=lambda kv: kv[1].get("created") or "")
+    return matches[-1][1]
 
 
 def invite(role="guest", pid=None):
@@ -140,7 +150,7 @@ def google_claims(credential):
 def google_login(claims, code=None, pid=None):
     """With pid: link this Google account to that player ("linked"). Else a new session token for the
     player linked to it, or for a new player from invite code; None if this Google account isn't allowed."""
-    sub, email = claims["sub"], claims.get("email")
+    sub, email = claims["sub"], (claims.get("email") or "").strip().lower()
     with _lock:
         d = _load()
         owner_pid = next((_pid(k, v) for k, v in d["users"].items() if v.get("google") == sub), None)
@@ -149,14 +159,16 @@ def google_login(claims, code=None, pid=None):
                 return None  # already someone else's
             for k, v in d["users"].items():
                 if _pid(k, v) == pid:
-                    v.update(google=sub, email=email)
+                    v["google"] = sub
+                    if email:
+                        v["email"] = email
             _save(d)
             return "linked"
         sess = secrets.token_urlsafe(32)
         if owner_pid:
             p = _person(d, owner_pid)
             rec = {"name": p["name"], "role": p["role"], "pid": owner_pid}
-        elif owner_email() and (email or "").lower() == owner_email():
+        elif owner_email() and email == owner_email():
             # The owner's Google needs no invite. A new player, never merged into a stored "owner" (that may be a stray owner link).
             rec = {"name": " ".join(str(claims.get("given_name") or "Owner").split())[:30], "role": "owner", "pid": _h(sess)[:12]}
         else:
@@ -166,7 +178,10 @@ def google_login(claims, code=None, pid=None):
             del d["invites"][_h(code)]
             name = " ".join(str(claims.get("given_name") or claims.get("name") or (email or "player").split("@")[0]).split())[:30]
             rec = {"name": name, "role": inv["role"], "pid": _h(sess)[:12]}
-        d["users"][_h(sess)] = {**rec, "google": sub, "email": email, "created": time.strftime("%Y-%m-%d %H:%M")}
+        entry = {**rec, "google": sub, "created": time.strftime("%Y-%m-%d %H:%M")}
+        if email:
+            entry["email"] = email
+        d["users"][_h(sess)] = entry
         _save(d)
     return sess
 
@@ -177,12 +192,13 @@ def lookup(cookie_header):
         c = SimpleCookie(cookie_header or "")
     except Exception:
         return None
-    tok = c.get(COOKIE)
-    if not tok:
+    morsel = c.get(COOKIE)
+    if not morsel or not morsel.value:
         return None
-    sha = _h(tok.value)
+    tok = morsel.value.strip()
+    sha = _h(tok)
     u = _load()["users"].get(sha)
-    return u and {"id": _pid(sha, u), "name": u["name"], "role": _role(u), "google": bool(u.get("google")), "token": tok.value}
+    return u and {"id": _pid(sha, u), "name": u["name"], "role": _role(u), "google": bool(u.get("google")), "token": tok}
 
 
 def listing():
@@ -190,7 +206,8 @@ def listing():
     now = time.time()
     people = {}
     for k, v in d["users"].items():
-        p = people.setdefault(_pid(k, v), {"id": _pid(k, v), "name": v["name"], "role": _role(v), "email": v.get("email"), "created": v["created"], "devices": 0})
+        pid = _pid(k, v)
+        p = people.setdefault(pid, {"id": pid, "name": v["name"], "role": _role(v), "email": v.get("email"), "created": v["created"], "devices": 0})
         p["devices"] += 1
     return {"users": list(people.values()),
             "pendingInvites": sum(v["expires"] > now for v in d["invites"].values())}
@@ -209,6 +226,8 @@ def revoke(uid):
 
 def logout(token):
     """Forget this one device's session (other devices and the Google link stay)."""
+    if not token:
+        return False
     with _lock:
         d = _load()
         gone = d["users"].pop(_h(token), None)
