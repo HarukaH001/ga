@@ -28,7 +28,7 @@ Usage: python3 remote_server.py [port]   (binds 0.0.0.0, meant for a LAN)
 Env: CLAUDE_MODEL (e.g. sonnet), CLAUDE_EFFORT (low/medium/high), CLAUDE_BIN.
 Secrets: ~/.config/ga-player.env (GA_TOKEN_FILE), mode 600, lines CLAUDE_CODE_OAUTH_TOKEN= / ANTHROPIC_API_KEY= / OPENAI_API_KEY= / GEMINI_API_KEY=.
 """
-import base64, json, os, re, subprocess, sys, threading, time, urllib.request, urllib.error
+import base64, json, os, re, subprocess, sys, threading, time, traceback, urllib.request, urllib.error
 import match_history
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlparse
@@ -416,20 +416,10 @@ def playbook_text():
 
 
 def recent_games(n=6):
-    """Claude's last few squads and results, so it varies its squad instead of repeating one."""
-    try:
-        names = sorted(os.listdir(GAMES_DIR))[-n:]
-    except OSError:
-        return "(none)"
-    lines = []
-    for name in names:
-        try:
-            with open(os.path.join(GAMES_DIR, name)) as f:
-                r = json.load(f).get("result") or {}
-        except (OSError, ValueError):
-            continue
-        lines.append(f"{name[:8]} {r.get('map')}: you {r.get('claudeSquad')} {r.get('claudeVP')} - {r.get('humanVP')} human {r.get('humanSquad')}")
-    return "\n".join(lines) or "(none)"
+    """The AI's last few games from match history (squads and results), so it varies its squad instead of repeating one."""
+    games = [g for g in match_history.listing(50) if g["mode"] in ("claude", "ai") or g["model"]][:n]
+    side = lambda g, t: f"{t} {g['sides'][t]['name']} ({g['sides'][t]['player']}) {g['vp'][t]}"
+    return "\n".join(f"{g['saved'][:10]} {g['scenarioName']}: {side(g, 'fed')} - {side(g, 'zeon')}, winner {g['winner'] or '?'}" for g in games) or "(none)"
 
 
 def review(data):
@@ -816,7 +806,11 @@ class Handler(SimpleHTTPRequestHandler):
         if path == "/api/claude/ask":
             if data.get("kind") not in PROMPTS or data.get("kind") == "review":
                 return self.send_json({"error": "unknown kind"}, 400)
-            return self.send_json(ask(data["kind"], data.get("payload"), data.get("state")))
+            try:
+                return self.send_json(ask(data["kind"], data.get("payload"), data.get("state")))
+            except Exception as e:  # a bug here must reach the page as an error, not a dropped connection (Cloudflare 502)
+                traceback.print_exc()
+                return self.send_json({"error": f"server bug: {type(e).__name__}: {e}"[:300]}, 500)
         self.send_json({"error": "not found"}, 404)
 
 
