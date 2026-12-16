@@ -8,6 +8,8 @@ More devices for the same person: a 10-minute device link (/i/<code>, no name as
 logged-in device ("Add device") or by the owner for any player. One person = one pid, many sessions.
 Google sign-in (when GA_GOOGLE_CLIENT_ID is set): accept an invite with Google, or link Google once,
 then /login signs that person in on any device. Only invited/linked Google accounts get in.
+GA_OWNER_EMAIL (Pi env): the only owner is whoever signs in with that Google account (/login works for it
+with no invite); every other session is a guest, and owner invite links are refused.
 """
 import hashlib, json, os, secrets, sys, threading, time, urllib.request
 from urllib.parse import urlencode
@@ -45,6 +47,16 @@ def _save(d):
 
 def _pid(sha, rec):
     return rec.get("pid") or sha[:12]  # sessions made before device links have no pid
+
+
+def owner_email():
+    return os.environ.get("GA_OWNER_EMAIL", "").strip().lower()
+
+
+def _role(v):
+    """With GA_OWNER_EMAIL set, owner means signed in with that Google account; stored roles don't count."""
+    oe = owner_email()
+    return v["role"] if not oe else ("owner" if (v.get("email") or "").lower() == oe and v.get("google") else "guest")
 
 
 def _person(d, pid):
@@ -88,7 +100,7 @@ def accept(code, name):
     with _lock:
         d = _load()
         inv = d["invites"].get(_h(code))
-        if not inv or inv["expires"] <= time.time():
+        if not inv or inv["expires"] <= time.time() or (inv["role"] == "owner" and owner_email()):
             return None
         sess = secrets.token_urlsafe(32)
         if inv.get("pid"):
@@ -144,6 +156,9 @@ def google_login(claims, code=None, pid=None):
         if owner_pid:
             p = _person(d, owner_pid)
             rec = {"name": p["name"], "role": p["role"], "pid": owner_pid}
+        elif owner_email() and (email or "").lower() == owner_email():
+            # The owner's Google needs no invite. A new player, never merged into a stored "owner" (that may be a stray owner link).
+            rec = {"name": " ".join(str(claims.get("given_name") or "Owner").split())[:30], "role": "owner", "pid": _h(sess)[:12]}
         else:
             inv = code and d["invites"].get(_h(code))
             if not inv or inv["expires"] <= time.time() or inv.get("pid"):
@@ -167,7 +182,7 @@ def lookup(cookie_header):
         return None
     sha = _h(tok.value)
     u = _load()["users"].get(sha)
-    return u and {"id": _pid(sha, u), "name": u["name"], "role": u["role"], "google": bool(u.get("google")), "token": tok.value}
+    return u and {"id": _pid(sha, u), "name": u["name"], "role": _role(u), "google": bool(u.get("google")), "token": tok.value}
 
 
 def listing():
@@ -175,7 +190,7 @@ def listing():
     now = time.time()
     people = {}
     for k, v in d["users"].items():
-        p = people.setdefault(_pid(k, v), {"id": _pid(k, v), "name": v["name"], "role": v["role"], "email": v.get("email"), "created": v["created"], "devices": 0})
+        p = people.setdefault(_pid(k, v), {"id": _pid(k, v), "name": v["name"], "role": _role(v), "email": v.get("email"), "created": v["created"], "devices": 0})
         p["devices"] += 1
     return {"users": list(people.values()),
             "pendingInvites": sum(v["expires"] > now for v in d["invites"].values())}
@@ -185,7 +200,7 @@ def revoke(uid):
     """Remove a guest (all their devices) by id; owners can't be removed from the app."""
     with _lock:
         d = _load()
-        keys = [k for k, v in d["users"].items() if uid and _pid(k, v) == uid and v["role"] == "guest"]
+        keys = [k for k, v in d["users"].items() if uid and _pid(k, v) == uid and _role(v) == "guest"]
         for k in keys:
             del d["users"][k]
         _save(d)
@@ -203,5 +218,7 @@ def current():
 if __name__ == "__main__":
     if sys.argv[1:] != ["owner"]:
         sys.exit("usage: python3 access.py owner")
+    if owner_email():
+        sys.exit("GA_OWNER_EMAIL is set: the owner signs in at /login with that Google account; owner links are off.")
     base = os.environ.get("GA_PUBLIC_URL", "http://<this-pi>:8090").rstrip("/")
     print(f"Owner login, one use, 7 days: {base}/i/{invite('owner')}")
