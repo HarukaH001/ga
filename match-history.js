@@ -140,7 +140,7 @@
     if (rec.mode === "ai") $(`[data-ai-mode="${rec.aiMode === "hard" ? "hard" : "normal"}"]`)?.click();
     B().chooseFaction(ids.fed);
     B().chooseFaction(ids.zeon);
-    $(`[data-scenario="${rec.scenario === "azure-fang" ? "azure-fang" : "sleeping-leviathan"}"]`)?.click();
+    ($(`[data-scenario="${CSS.escape(String(rec.scenario || ""))}"]`) || $("[data-scenario]"))?.click(); // unknown/old record: first scenario
   }
 
   // ---------- copy a squad into MY CUSTOM TEAMS ----------
