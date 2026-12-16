@@ -79,4 +79,11 @@ assert req("POST", "/auth/google", json.dumps({"credential": "stranger", "code":
 assert json.loads(req("POST", "/auth/google", json.dumps({"credential": "own"}), cookie=owner)[3])["ok"]
 assert json.loads(req("GET", "/api/me", cookie=req("POST", "/auth/google", json.dumps({"credential": "own"}))[1].split(";")[0])[3])["role"] == "owner"
 assert req("POST", "/auth/google", json.dumps({"credential": "u1"}), cookie=owner)[0] == 403
+# GA_OWNER_EMAIL: only that Google account is owner; owner links die; other "owners" become guests.
+os.environ["GA_OWNER_EMAIL"] = "Boss@gmail.com"
+assert json.loads(req("GET", "/api/me", cookie=owner)[3])["role"] == "guest"  # owner made by link, not the owner's Google
+assert req("POST", "/i/" + access.invite("owner"), "name=X", ctype="application/x-www-form-urlencoded")[0] == 404
+boss = req("POST", "/auth/google", json.dumps({"credential": "boss"}))[1].split(";")[0]  # no invite needed
+assert json.loads(req("GET", "/api/me", cookie=boss)[3])["role"] == "owner"
+assert req("POST", "/api/access/invite", "{}", cookie=owner)[0] == 403
 print("access ok")
