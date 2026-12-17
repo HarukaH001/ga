@@ -142,7 +142,7 @@
     // Log out = forget this device only; without a linked Google account the way back is a new invite or device link.
     add("Log out", () => globalThis.GA_CUSTOM_UI.confirm(
       isGoogleLinked ? "ออกจากระบบเครื่องนี้? (เข้าใหม่ด้วย Google ได้)" : "ออกจากระบบเครื่องนี้? ยังไม่ได้ผูก Google: ต้องใช้ลิงก์เชิญหรือ Add device จากเครื่องอื่นเพื่อเข้าใหม่",
-      () => api("/api/logout", {}).then(() => location.replace("/"))
+      () => api("/api/logout", {}).then(() => location.replace("/login"))
     ));
   });
 

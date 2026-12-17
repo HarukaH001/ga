@@ -820,6 +820,8 @@ class Handler(SimpleHTTPRequestHandler):
             self.send_header("X-GA-API-Deprecated", str(API_VERSION))
         self.send_header("x-robots-tag", "noindex, nofollow")
         self.send_header("referrer-policy", "strict-origin")
+        if urlparse(self.path).path in ("/", "/index.html"):  # never show a cached game page after logout
+            self.send_header("cache-control", "no-store")
         if self.cookie_out:
             secure = "; Secure" if self.headers.get("x-forwarded-proto") == "https" else ""
             age = 0 if self.cookie_out == "-" else access.COOKIE_AGE
