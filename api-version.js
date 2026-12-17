@@ -34,6 +34,9 @@ globalThis.GA_API_DEPRECATED = [];
     headers.set("X-GA-API", String(globalThis.GA_API_VERSION));
     const res = await send(input, { ...init, headers });
     if (res.headers.get("X-GA-API-Deprecated")) pending = true;
+    // Session gone (logged out here or on another tab, or removed by the owner): the server 303s a GET to
+    // /login; without this the title screen stays up with every button silently failing.
+    if (res.redirected && new URL(res.url).pathname === "/login") location.replace("/login");
     if (res.status === 426) notice("เซิร์ฟเวอร์อัปเดตแล้ว หน้านี้ต้องโหลดใหม่ก่อนเล่นต่อ<br>The game was updated. Reload to continue.");
     return res;
   };
