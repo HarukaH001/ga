@@ -101,3 +101,17 @@ assert json.loads(req("GET", "/api/me", cookie=ck.split(";")[0])[3])["name"] == 
 assert req("POST", "/auth/google", "credential=nobody", ctype="application/x-www-form-urlencoded")[0] == 403
 del os.environ["GA_PUBLIC_URL"]
 print("access ok")
+
+# Google's g_state cookie (JSON) must not hide the session cookie after it.
+assert access.cookie('cf_clearance=a; g_state={"i_l":0,"i_ll":1}; ga_session=TOK', "ga_session") == "TOK"
+assert access.cookie("ga_session=", "ga_session") == "" and access.cookie(None, "ga_session") == ""
+print("cookie ok")
+
+# Logging out on a player's only device keeps the player: Google sign-in finds them again.
+t = access.accept(access.invite(), "solo")
+pid = access.lookup("ga_session=" + t)["id"]
+assert access.google_login({"sub": "g-solo", "email": "solo@x"}, pid=pid) == "linked"
+assert access.logout(t) and not access.lookup("ga_session=" + t)
+t2 = access.google_login({"sub": "g-solo", "email": "solo@x"})
+assert t2 and access.lookup("ga_session=" + t2)["id"] == pid
+print("logout keeps player ok")
