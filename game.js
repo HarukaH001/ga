@@ -5858,7 +5858,8 @@
     const side=u=>u.team===me?"your":"enemy",acts=u=>`acts tick ${u.nextAt}${u.nextAt>phaseEnd?" (not again this phase)":""}`;
     const nextActivations=board.filter(u=>u.id!==unit.id).sort((a,b)=>a.nextAt-b.nextAt).map(u=>{
       const hits=claudeNextHits(u);
-      return `${side(u)} ${u.name} HP${u.hp}/${u.maxHp} at ${u.q},${u.r}, ${acts(u)}: ${hits.length?"can then hit "+hits.join(" / "):"no attack next activation"}`;
+      const st=Object.keys(u.statuses||{}).filter(k=>u.statuses[k]),mv=D.rules.advance.distance+(u.upgrades?.speed||0)+(u.movementBonus||0);
+      return `${side(u)} ${u.name} HP${u.hp}/${u.maxHp} at ${u.q},${u.r}, moves ${mv} (+${D.rules.dash.distance+dashBonus(u)} Dash)${st.length?`, ${st.join("/")}`:""}, ${acts(u)}: ${hits.length?"can then hit "+hits.join(" / "):"no attack next activation"}`;
     });
     // Movement cost to each hex (terrain-aware), to count activations to an Objective.
     const costs=new Map(board.map(u=>[u.id,E.reachable(state,u,12,{ignoreEngagement:true})]));
@@ -5911,7 +5912,8 @@
         if(best){out.push(`${e.name} (acts tick ${e.nextAt}) ${best.w} ~${best.dmg.toFixed(1)} dmg, kill ${Math.round(best.kill*100)}%`);}
       }
     }finally{Object.assign(unit,at);}
-    return `${flags.length?` | contests ${flags.join(", ")}`:""} | ${out.length?`danger (your HP ${unit.hp}): ${out.join("; ")}`:"safe: no enemy can attack you here next activation"}`;
+    const engages=(()=>{try{Object.assign(unit,{q,r});return E.engagedEnemies(state,unit).map(e=>e.name);}finally{Object.assign(unit,at);}})();
+    return `${flags.length?` | contests ${flags.join(", ")}`:""}${engages.length?` | engages ${engages.join(", ")}`:""} | ${out.length?`danger (your HP ${unit.hp}): ${out.join("; ")}`:"safe: no enemy can attack you here next activation"}`;
   }
   function claudeRepositionOptions(unit,m) {
     const reach=claudeEnemyReach(unit),foes=[...state.units.filter(u=>u.zone==="board"),...(state.garrisons||[]),...E.deployedRws(state)].filter(t=>t.team!==unit.team);
