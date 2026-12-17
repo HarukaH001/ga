@@ -178,6 +178,18 @@ Play as strongly as a skilled human, like a chess player who looks a few moves a
 Keep a team GAME PLAN for the Phase and follow it unless the board changed; revise it when it did. Like a skilled player: (a) read each enemy: HP, how far it reaches (Advance+Dash), its key weapons and abilities, when it acts; (b) guess the opponent's Objective plan: which flags they will try to hold at Phase end and which unit will go for each; (c) set your goal: which flags you hold or deny at Phase end, which enemy you kill and when; (d) give each unit a role, e.g. one engages or Slows the enemy unit that would come to help, while another charges the isolated target, and a third takes the flag on the last ticks; keep your units apart from enemy AoE; (e) sequence the roles on the Timeline.
 Your hand is secret. Only cards you actually play are shown to the opponent."""
 
+
+def _harness(name):
+    """Rules digest, trade weights and the expert's game plan (repo files, read once): every prompt sees them."""
+    try:
+        with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), name), encoding="utf-8") as f:
+            return "\n\n" + f.read().strip()
+    except OSError:
+        return ""
+
+
+RULES += _harness("ai-rules.md") + _harness("ai-gameplan.md")
+
 PROMPTS = {
     "move": RULES + """
 Step now: your active unit's WHOLE ACTIVATION, decided in this one answer: the Advance hex, then an optional Tactic and Command, then the Primary Action. The engine carries it all out and asks you again only if a roll earlier in the activation changes things or the plan becomes impossible.
@@ -202,10 +214,10 @@ Reply with ONLY JSON: {"use": "<card id>" or null, "note": "<one short line>"}""
 You get: the current playbook, the result, the full game log of both sides, and the AI's own decisions with its reasons.
 The human opponent is an expert (a certified judge). Their play is the main lesson: learn their squad choices, openings, positioning, Timeline use, Objective timing, Tactics timing and what beat the AI. Also record the AI's own mistakes and what worked.
 Write the updated playbook in Markdown, at most 6000 characters, with sections: Meta and squads, Unit and card notes, Principles, Mistakes to avoid, Opponent tendencies. Keep lessons that still hold, merge duplicates, drop weak ones; prefer concrete, reusable rules ("Barbatos: ...") over game narration. Reply with ONLY the playbook.""",
-    "pool": """You are entering a Gundam Assemble Challenger Cup match against an expert human. Register your 4/12 pool: 4 units and 12 Tactics cards from the catalog. You may copy the opponent's units when you judge that stronger, but rarely: copying is not practice. yourRecentGames shows what you played and how it went, so vary it to learn the meta. Before the game you will secretly pick 3 units + 9 cards from this pool, after seeing the opponent's pool, so the pool should give strong, flexible 3/9 options for the given scenario (cover the roles, keep answers to likely opponents). Follow your playbook's meta notes.
+    "pool": _harness("ai-gameplan.md").lstrip() + "\n\n" + """You are entering a Gundam Assemble Challenger Cup match against an expert human. Register your 4/12 pool: 4 units and 12 Tactics cards from the catalog. You may copy the opponent's units when you judge that stronger, but rarely: copying is not practice. yourRecentGames shows what you played and how it went, so vary it to learn the meta. Before the game you will secretly pick 3 units + 9 cards from this pool, after seeing the opponent's pool, so the pool should give strong, flexible 3/9 options for the given scenario (cover the roles, keep answers to likely opponents). Follow your playbook's meta notes.
 If lastError is shown, fix that problem.
 Reply with ONLY JSON: {"pool": {"name": "<team name, max 30 chars>", "units": ["<4 unit ids>"], "deck": ["<12 tactic ids: only the text before the colon of a catalog line>"]}, "note": "<one short line: your plan>"}""",
-    "pick": """Challenger Cup secret pick for Gundam Assemble. From YOUR pool choose 3 units and 9 Tactics cards. Every card must be usable by the 3 units you pick: a signature card needs its exact unit, a trait card needs a picked unit with that trait. You know the scenario and the opponent's whole 4/12 pool (open information), but not their pick: choose the 3/9 that does best against the likely 3/9s they can make on this map.
+    "pick": _harness("ai-gameplan.md").lstrip() + "\n\n" + """Challenger Cup secret pick for Gundam Assemble. From YOUR pool choose 3 units and 9 Tactics cards. Every card must be usable by the 3 units you pick: a signature card needs its exact unit, a trait card needs a picked unit with that trait. You know the scenario and the opponent's whole 4/12 pool (open information), but not their pick: choose the 3/9 that does best against the likely 3/9s they can make on this map.
 If lastError is shown, fix that problem.
 Reply with ONLY JSON: {"squad": {"units": ["<3 unit ids>"], "deck": ["<9 tactic ids: only the text before the colon of a catalog line>"]}, "note": "<one short line: your game plan>"}""",
     "squad": """You are about to play Gundam Assemble (hex-grid miniatures skirmish) against a human. Build your squad now.
