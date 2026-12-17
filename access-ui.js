@@ -10,7 +10,8 @@
     const d = document.createElement("dialog");
     d.className = "claude-token-dialog ga-invite-dialog";
     d.innerHTML = `<form method="dialog"><h2>Invite friend</h2>
-      <p>ลิงก์ใช้ได้ครั้งเดียว ภายใน 7 วัน เพื่อนเปิดแล้วใส่ชื่อ จากนั้นเข้าเล่นได้ตลอด (VS CLAUDE ใช้ Haiku medium)</p>
+      <p>ลิงก์ใช้ได้ครั้งเดียว ภายใน 7 วัน เพื่อนเปิดแล้วใส่ชื่อ จากนั้นเข้าเล่นได้ตลอด</p>
+      <div class="ga-invite-models"><b>VS AI</b> <small>current enabled models</small><ul></ul></div>
       <div class="ga-invite-row"><input readonly placeholder="กด สร้างลิงก์"><button type="button" class="action-btn" data-copy disabled>Copy</button></div>
       <h3>Players</h3><ul class="ga-users"></ul>
       <menu><button value="close">Close</button><button type="button" class="primary-btn" data-new>สร้างลิงก์</button></menu></form>`;
@@ -40,6 +41,11 @@
     document.body.appendChild(d);
     d.showModal();
     users();
+    // Same list guests pick from (guest default first, from SETTING > Agent setup).
+    api("/api/claude/status").then(st => {
+      const P = globalThis.GA_CLAUDE?.PROVIDERS || {}, g = st?.guestDefault || {};
+      d.querySelector(".ga-invite-models ul").innerHTML = (st?.guestAllow || []).map(([p, m]) => `<li>${esc(P[p]?.label || p)} · ${esc(m)}${p === g.provider && m === g.model ? ` <small>(default${g.effort ? " · " + esc(g.effort) : ""})</small>` : ""}</li>`).join("") || "<li><small>none</small></li>";
+    });
   }
 
   // A one-use link that signs another device in as this player (or, for the owner, as player id).
