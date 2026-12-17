@@ -860,7 +860,7 @@ class Handler(SimpleHTTPRequestHandler):
                 return False
             last_api[0] = time.time()
         if path.startswith("/i/"):
-            self.invite_page(path[3:])
+            self.invite_page(path[3:], user)
             return False
         if path == "/login" and self.command == "GET" and access.google_client_id():
             self.bare(200, page('<p class="note">เข้าด้วย Google ที่ผูกไว้<br>Sign in with your linked Google account</p>' + google_button("")).encode(), "text/html")
@@ -937,7 +937,7 @@ class Handler(SimpleHTTPRequestHandler):
             self.cookie_out = res
         self.send_json({"ok": True})
 
-    def invite_page(self, code):
+    def invite_page(self, code, user=None):
         if self.command == "POST":
             n = int(self.headers.get("content-length") or 0)
             form = parse_qs(self.rfile.read(min(n, 4096)).decode("utf-8", "replace"))
@@ -947,7 +947,9 @@ class Handler(SimpleHTTPRequestHandler):
             self.cookie_out = sess
             return self.bare(303, b"", extra=[("location", "/")])
         info = access.invite_info(code) if self.command == "GET" else None
-        if not info:
+        if not info:  # used or expired: signed in -> the game, else the sign-in page (if there is one)
+            if self.command == "GET" and (user or access.google_client_id()):
+                return self.bare(303, b"", extra=[("location", "/" if user else "/login")])
             return self.bare(404)
         field = (f'<p class="note">เพิ่มเครื่องนี้ให้ <b>{html.escape(info["name"])}</b><br>Add this device</p>' if info["name"] else
                  '<label for="n">ใส่ชื่อที่จะใช้เล่น / Your name</label><input id="n" name="name" maxlength="30" required autofocus autocomplete="nickname">')
