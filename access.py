@@ -13,7 +13,6 @@ with no invite); every other session is a guest, and owner invite links are refu
 """
 import hashlib, json, os, secrets, sys, threading, time, urllib.request
 from urllib.parse import urlencode
-from http.cookies import SimpleCookie
 
 STORE = os.path.expanduser(os.environ.get("GA_ACCESS_FILE", "~/.config/ga-access.json"))
 COOKIE = "ga_session"
@@ -186,16 +185,21 @@ def google_login(claims, code=None, pid=None):
     return sess
 
 
+def cookie(header, name):
+    """One cookie's value. Not SimpleCookie: it drops every cookie after one it can't parse, such as Google's
+    g_state={"i_l":0} that the sign-in page sets, which logged everyone out for good."""
+    for part in (header or "").split(";"):
+        k, _, v = part.strip().partition("=")
+        if k == name:
+            return v.strip().strip('"')
+    return ""
+
+
 def lookup(cookie_header):
     """The user dict for a Cookie header ({id, name, role, token}), or None."""
-    try:
-        c = SimpleCookie(cookie_header or "")
-    except Exception:
+    tok = cookie(cookie_header, COOKIE)
+    if not tok:
         return None
-    morsel = c.get(COOKIE)
-    if not morsel or not morsel.value:
-        return None
-    tok = morsel.value.strip()
     sha = _h(tok)
     u = _load()["users"].get(sha)
     return u and {"id": _pid(sha, u), "name": u["name"], "role": _role(u), "google": bool(u.get("google")), "token": tok}
@@ -208,7 +212,7 @@ def listing():
     for k, v in d["users"].items():
         pid = _pid(k, v)
         p = people.setdefault(pid, {"id": pid, "name": v["name"], "role": _role(v), "email": v.get("email"), "created": v["created"], "devices": 0})
-        p["devices"] += 1
+        p["devices"] += not v.get("out")
     return {"users": list(people.values()),
             "pendingInvites": sum(v["expires"] > now for v in d["invites"].values())}
 
@@ -231,6 +235,9 @@ def logout(token):
     with _lock:
         d = _load()
         gone = d["users"].pop(_h(token), None)
+        if gone and gone.get("google") and not any(_pid(k, v) == _pid(_h(token), gone) for k, v in d["users"].items()):
+            # Their last device: keep the Google-linked player (name, link, saved teams) under a key no cookie can match.
+            d["users"][_h(secrets.token_urlsafe(32))] = {**gone, "pid": _pid(_h(token), gone), "out": True}
         _save(d)
     return bool(gone)
 

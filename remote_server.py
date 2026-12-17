@@ -57,7 +57,6 @@ API_MODEL = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:/-]{0,119}")
 TOO_WEAK = re.compile(r"lite|nano", re.I)
 import access, html
 from urllib.parse import parse_qs
-from http.cookies import SimpleCookie
 
 
 def saved_settings():
@@ -918,12 +917,7 @@ class Handler(SimpleHTTPRequestHandler):
         if form:  # redirect mode: Google's own POST (cross-site, so our Lax session cookie isn't sent: it never links, only logs in)
             n = int(self.headers.get("content-length") or 0)
             data = {k: v[0] for k, v in parse_qs(self.rfile.read(min(n, 16384)).decode("utf-8", "replace")).items()}
-            jar = SimpleCookie()
-            try:
-                jar.load(self.headers.get("cookie") or "")
-            except Exception:
-                pass
-            data["code"] = jar["ga_inv"].value if "ga_inv" in jar else ""
+            data["code"] = access.cookie(self.headers.get("cookie"), "ga_inv")
             user = None
         else:
             try:
