@@ -6,7 +6,7 @@ const state=E.setupGame(()=>.5,{fed:'white-devil',zeon:'zeon'});
 for(const h of Object.values(state.board))if(h&&typeof h==='object')h.elevation=0;
 state.garrisons=[];state.energy=[];state.upgrades=[];
 const c={D,E,A,state,Infinity,Math,Map};vm.createContext(c);
-for(const name of ['dashBonus','claudeNextHits','claudeLookahead']){const start=src.indexOf('  function '+name+'(');assert(start>=0,name);vm.runInContext(src.slice(start,src.indexOf('\n  function ',start+1)),c);}
+for(const name of ['dashBonus','weaponRange','claudeNextHits','claudeLookahead','claudeEnemyReach','claudeHexStakes']){const start=src.indexOf('  function '+name+'(');assert(start>=0,name);vm.runInContext(src.slice(start,src.indexOf('\n  function ',start+1)),c);}
 const put=(id,q,r)=>{const u=state.units.find(u=>u.id===id);assert(u,id);Object.assign(u,{q,r,zone:'board',hp:u.maxHp});return u;};
 const me=put('hero-gundam',3,3),foe=put('zaku-enforcer',3,6);foe.nextAt=4;me.nextAt=2;
 state.objectives=[{id:'obj-1',q:3,r:4,owner:null,carrierId:null,vp:5},{id:'obj-2',q:3,r:12,owner:'zeon',carrierId:null,vp:8}];
@@ -19,4 +19,12 @@ assert(!view.nextActivations.some(l=>l.includes('your Hero')),'active unit is no
 assert.match(view.objectives[0],/obj-1 \(5 VP\).*held by nobody: your .*already there/,'adjacent counts on Sleeping Leviathan');
 assert.match(view.objectives[1],/held by enemy/);
 foe.nextAt=12;assert.match(c.claudeLookahead(me).nextActivations[0],/not again this phase/);
-console.log('✓ Claude lookahead lists next-activation threats and Objective reach');
+foe.nextAt=4;
+// Hex stakes: the enemy's best hit on us at a hex, and the flags it contests.
+const reach=c.claudeEnemyReach(me),near=c.claudeHexStakes(me,3,5,reach),far=c.claudeHexStakes(me,3,0,reach);
+assert.deepEqual({q:me.q,r:me.r,fq:foe.q,fr:foe.r},{q:3,r:3,fq:3,fr:6},'positions restored');
+assert.match(near,/contests obj-1 \(5 VP, open\)/,'adjacent hex contests the flag');
+assert.match(near,/danger \(your HP \d+\): Zaku.*acts tick 4.*~\d+\.\d dmg, kill \d+%/,'enemy hit on that hex is priced');
+assert.match(far,/safe: no enemy can attack you here/,'out of reach is safe');
+assert(!/contests/.test(far));
+console.log('✓ Claude lookahead lists next-activation threats, Objective reach and hex danger');

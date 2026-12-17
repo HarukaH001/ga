@@ -5507,6 +5507,19 @@
       if(!unit||!isAiTeam(unit.team)||!mode)return;
       const preferred=aiPreferredTargetKey&&mode.targets?.has(aiPreferredTargetKey)?aiPreferredTargetKey:null;
       let choice=null;
+      // VS CLAUDE: free moves (Zaku Bazooka Dash, Crimson Dash, Alaya-Vijnana, Iron-Blooded Tenacity...)
+      // are Claude's call too; the built-in bot left Char's Zaku next to Barbatos after a Bazooka shot.
+      if(!preferred&&mode.type==="move"&&mode.label!=="Critical Rescue"&&claudeActive(unit.team)&&!mode.claudeAsked){
+        const m=mode;m.claudeAsked=true;
+        claudeAsk("reposition",claudeRepositionOptions(unit,m),answer=>{
+          if(mode!==m||modeUnit()!==unit)return;
+          const h=answer?.hex;
+          if(Array.isArray(h)&&m.targets.has(E.key(+h[0],+h[1]))){aiClickHex(+h[0],+h[1]);return;}
+          if(answer&&!h&&m.allowStay){addLog(`AI · ${unit.name} เลือกคงตำแหน่งสำหรับ ${m.label||"Move"}`);aiPerforming=true;try{completeMove(unit.q,unit.r);}finally{aiPerforming=false;}return;}
+          scheduleAiResolveMode(0); // no usable answer: the bot picks
+        });
+        return;
+      }
       if(preferred){const [q,r]=E.fromKey(preferred);choice={q,r};}
       else if(mode.type==="move"){
         if(mode.label==="Critical Rescue"){
@@ -5865,10 +5878,51 @@
       objectiveRule:supply?"Azure Fang: pick up by ending on the hex; Dash, Push, Pull or defeat drops it; 5 VP per carried crate at Phase end":"Sleeping Leviathan: contest by ending an activation on or next to it; held Objectives score at Phase end",
       nextActivations,objectives};
   }
+  // What ending a move on a hex means, in numbers: the Objectives it contests, and each enemy's best
+  // hit on this unit there at its next activation (free Advance + weapon). The model misjudged hex
+  // geometry: it farmed 100%-kill 2 VP Garrisons over flags and walked into counter-kills.
+  // shortcut: ignores enemy Dash-then-attack, Tactics, Challenge and Reserve deploys; upgrade if threats are still misread.
+  function claudeEnemyReach(unit) {
+    return state.units.filter(e=>e.team!==unit.team&&e.zone==="board").map(e=>{
+      const adv=D.rules.advance.distance+(e.upgrades?.speed||0)+(e.movementBonus||0);
+      return {e,hexes:[{q:e.q,r:e.r},...[...E.reachable(state,e,adv).keys()].map(k=>{const [q,r]=E.fromKey(k);return {q,r};})],range:Math.max(1,...e.weapons.map(weaponRange))};
+    });
+  }
+  function claudeHexStakes(unit,q,r,reach) {
+    const supply=E.supplyScenario(state),out=[],at={q:unit.q,r:unit.r};
+    const flags=state.objectives.filter(o=>E.distance({q,r},o)<=(supply?0:1)).map(o=>`${o.id} (${E.objectiveVp(o)} VP, ${o.owner?(o.owner===unit.team?"yours":"enemy's"):"open"})`);
+    try{
+      Object.assign(unit,{q,r});
+      for(const {e,hexes,range} of reach){
+        const eat={q:e.q,r:e.r};let best=null;
+        try{
+          for(const h of hexes){
+            if((h.q===q&&h.r===r)||E.distance(h,{q,r})>range+1)continue;
+            Object.assign(e,h);
+            for(const a of A.attacksFrom(state,e,D,E)){
+              const aoe=a.aoeTargets?.length>1;
+              if(a.target!==unit&&!(a.aoeTargets||[]).includes(unit.id))continue;
+              // AoE: the choice carries the group's total; split it evenly (rough).
+              const dmg=aoe?a.expectedDamage/a.aoeTargets.length:a.expectedDamage,kill=a.target===unit?a.killChance:0;
+              if(!best||kill>best.kill||(kill===best.kill&&dmg>best.dmg))best={kill,dmg,w:a.weapon.name};
+            }
+          }
+        }finally{Object.assign(e,eat);}
+        if(best){out.push(`${e.name} (acts tick ${e.nextAt}) ${best.w} ~${best.dmg.toFixed(1)} dmg, kill ${Math.round(best.kill*100)}%`);}
+      }
+    }finally{Object.assign(unit,at);}
+    return `${flags.length?` | contests ${flags.join(", ")}`:""} | ${out.length?`danger (your HP ${unit.hp}): ${out.join("; ")}`:"safe: no enemy can attack you here next activation"}`;
+  }
+  function claudeRepositionOptions(unit,m) {
+    const reach=claudeEnemyReach(unit),foes=[...state.units.filter(u=>u.zone==="board"),...(state.garrisons||[]),...E.deployedRws(state)].filter(t=>t.team!==unit.team);
+    const note=(q,r)=>{const adj=foes.filter(t=>E.distance({q,r},t)===1).map(t=>t.weapons?t.name:t.entityType==="rws"?`RWS ${t.name}`:"Garrison");return `${claudeHexNote(q,r)}${adj.length?` | adjacent enemies: ${adj.join(", ")}`:""}${claudeHexStakes(unit,q,r,reach)}`;};
+    return {step:"free move",unit:unit.name,hp:unit.hp,move:m.label||"Move",at:[unit.q,unit.r],
+      stay:m.allowStay?`allowed: ${note(unit.q,unit.r)}`:"not allowed",hexes:[...m.targets].map(k=>note(...E.fromKey(k))),lookahead:claudeLookahead(unit)};
+  }
   // One prompt plans the whole activation: Advance hex, Tactic, Command and Primary Action.
   // Attack ids (A0, A1...) are unique across all hexes; claudePrimary matches them again after the move.
   function claudeMoveOptions(unit) {
-    const allowance=D.rules.advance.distance+(unit.upgrades.speed||0)+(unit.movementBonus||0),list=[];
+    const allowance=D.rules.advance.distance+(unit.upgrades.speed||0)+(unit.movementBonus||0),list=[],reach=claudeEnemyReach(unit);
     const label=a=>{list.push(a);return claudeAttackText(a,list.length-1);};
     // Best 3 by score, plus every AoE that hits 2+ enemy units (the bot's score can miss a lined-up group).
     const pick=all=>{const top=[...all].sort((a,b)=>(b.score||0)-(a.score||0)).slice(0,3);return [...top,...all.filter(a=>!top.includes(a)&&(a.aoeTargets||[]).filter(id=>state.units.some(u=>u.id===id&&u.team!==unit.team)).length>1)];};
@@ -5878,12 +5932,11 @@
       // What this hex would allow: the attacks from there, and enemies that could reach it next.
       Object.assign(unit,{q,r});let best=[];
       try{best=pick(claudeAttacks(unit)).map(label);}finally{Object.assign(unit,at);}
-      const threats=state.units.filter(e=>e.team!==unit.team&&e.zone==="board"&&E.distance(e,{q,r})<=3+Math.max(1,...e.weapons.map(weaponRange))).map(e=>e.name);
-      return `${claudeHexNote(q,r)}${best.length?` | attacks: ${best.join(" / ")}`:" | no attack from here"}${threats.length?` | enemies that could hit it next: ${threats.join(", ")}`:""}`;
+      return `${claudeHexNote(q,r)}${claudeHexStakes(unit,q,r,reach)}${best.length?` | attacks: ${best.join(" / ")}`:" | no attack from here"}`;
     });
     const {tacticsUsableNow,commandsUsableNow,canRescue}=claudeActionOptions(unit);
     claudeAttackList=list;
-    return {step:"activation",unit:unit.name,at:[unit.q,unit.r],mustLeaveBase:onBase(unit),allowance,attacksFromCurrentHex,advanceHexes,
+    return {step:"activation",unit:unit.name,hp:unit.hp,at:[unit.q,unit.r],ifYouStay:claudeHexStakes(unit,unit.q,unit.r,reach).slice(3),mustLeaveBase:onBase(unit),allowance,attacksFromCurrentHex,advanceHexes,
       dash:`after the move: "dash q,r" up to ${D.rules.dash.distance+dashBonus(unit)} hexes from the new hex (+${D.rules.dash.timeline} TL)`,
       canRescueFromCurrentHex:canRescue,tacticsUsableNow,commandsUsableNow,lookahead:claudeLookahead(unit)};
   }
@@ -5895,7 +5948,7 @@
     const tactics=state.activation.tacticUsed[unit.team]?[]:(state.hands?.[unit.team]||[]).map(id=>getTactic(id,unit.team)).filter(c=>c&&c.timing!=="RESPONSE"&&!commandTacticIssue(c,unit));
     return {step:"action",unit:unit.name,
       attacks:claudeAttackList.map(claudeAttackText),
-      dashHexes:[...E.reachable(state,unit,dashAllowance).keys()].map(k=>claudeHexNote(...E.fromKey(k))),
+      dashHexes:(reach=>[...E.reachable(state,unit,dashAllowance).keys()].map(k=>{const [q,r]=E.fromKey(k);return claudeHexNote(q,r)+claudeHexStakes(unit,q,r,reach);}))(claudeEnemyReach(unit)),
       canRescue:state.garrisons.some(g=>g.team===unit.team&&E.distance(unit,g)<=1),
       tacticsUsableNow:tactics.map(c=>`${c.id}: ${c.name} - ${c.textEn||c.text}`),
       commandsUsableNow:[1,2].filter(slot=>canUseCommandAbility(unit,slot===2?unit.command2:unit.command)).map(slot=>{const a=slot===2?unit.command2:unit.command;return `${slot}: ${a.name} (${a.energy||0} Energy) - ${a.textEn||a.text}`;}),lookahead:claudeLookahead(unit)};
