@@ -27,4 +27,6 @@ assert.match(near,/contests obj-1 \(5 VP, open\)/,'adjacent hex contests the fla
 assert.match(near,/danger \(your HP \d+\): Zaku.*acts tick 4.*~\d+\.\d dmg, kill \d+%/,'enemy hit on that hex is priced');
 assert.match(far,/safe: no enemy can attack you here/,'out of reach is safe');
 assert(!/contests/.test(far));
+assert.match(c.claudeHexStakes(me,3,5,reach),/engages Zaku/,'adjacent same elevation engages');assert(!/engages/.test(far));
+assert.match(c.claudeLookahead(me).nextActivations[0],/moves \d+ \(\+\d+ Dash\)/,'enemy reach listed');
 console.log('✓ Claude lookahead lists next-activation threats, Objective reach and hex danger');
