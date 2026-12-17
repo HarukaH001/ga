@@ -38,6 +38,7 @@ code = url.rsplit("/", 1)[1]
 assert len(code) == 8 and req("GET", "/i/" + code)[0] == 200
 guest = join(code, "Friend")
 assert req("POST", "/i/" + code, "name=Again", ctype="application/x-www-form-urlencoded")[0] == 404  # one use
+assert req("GET", "/i/" + code, cookie=guest)[0] == 303 and req("GET", "/i/" + code)[0] == 404  # used link: signed in -> game
 
 # Log out: this device's session is gone and the cookie is cleared; other devices are untouched.
 tmp_dev = join(json.loads(req("POST", "/api/access/invite", "{}", cookie=owner)[3])["url"].rsplit("/", 1)[1], "Temp")
@@ -71,6 +72,7 @@ os.environ["GA_GOOGLE_CLIENT_ID"] = "cid"
 access.google_claims = lambda cred: {"sub": cred, "email": cred + "@gmail.com", "given_name": "G" + cred}
 assert req("GET", "/login")[0] == 200
 assert req("GET", "/")[0] == 303 and req("POST", "/api/claude/ask", "{}")[0] == 404  # strangers: GET -> /login
+assert req("GET", "/i/" + code)[0] == 303  # used link, signed out, Google on -> /login
 g = json.loads(req("POST", "/api/access/invite", "{}", cookie=owner)[3])["url"].rsplit("/", 1)[1]
 assert b"gsi/client" in req("GET", "/i/" + g)[3]
 st, ck, _, _ = req("POST", "/auth/google", json.dumps({"credential": "u1", "code": g}))
