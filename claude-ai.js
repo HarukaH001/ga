@@ -165,7 +165,8 @@
       ccDialog.querySelector("form").onsubmit = e => {
         const v = e.submitter?.value || "random";
         if (v !== "random") return resolve(v);
-        const [id, name] = maps[Math.floor(Math.random() * maps.length)];
+        const pool = globalThis.GA_HOME?.mapPool?.() || [], pick = maps.filter(([v]) => pool.includes(v)), from = pick.length ? pick : maps;
+        const [id, name] = from[Math.floor(Math.random() * from.length)];
         e.preventDefault(); // tell the players what the dice gave before starting
         ccNotice(`<form method="dialog"><h2>🎲 สุ่มได้: ${name}</h2><menu><button class="primary-btn">OK · ${name}</button></menu></form>`);
         ccDialog.querySelector("form").onsubmit = () => resolve(id);

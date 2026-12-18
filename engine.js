@@ -104,8 +104,9 @@
   function deployedRws(state,team=null){return (state.rws||[]).filter(x=>x.zone==="board"&&(team===null||x.team===team));}
   function ownRws(state,unit){return (state.rws||[]).find(x=>x.ownerId===unit.id&&x.team===unit.team)||null;}
   // Unit landing hexes may contain collectibles; RWS Empty Hex may not contain any token.
-  function unitLandingHex(state,q,r){return inBounds(q,r)&&!unitAt(state,q,r)&&!garrisonAt(state,q,r)&&!baseAt(q,r)&&!rwsAt(state,q,r);}
-  function featureTokenAt(state,q,r){return [...(state.objectives||[]).filter(o=>!o.carrierId),...(state.energy||[]),...(state.upgrades||[])].some(t=>t.q===q&&t.r===r);}
+  function impassableAt(state,q,r){return terrainAt(state,q,r)==="impassable";}
+  function unitLandingHex(state,q,r){return inBounds(q,r)&&!impassableAt(state,q,r)&&!unitAt(state,q,r)&&!garrisonAt(state,q,r)&&!baseAt(q,r)&&!rwsAt(state,q,r);}
+  function featureTokenAt(state,q,r){return [...(state.objectives||[]).filter(o=>!o.carrierId),...(state.energy||[]),...(state.upgrades||[]),...(state.interactionPoints||[])].some(t=>t.q===q&&t.r===r);}
   function emptyHex(state,q,r){return unitLandingHex(state,q,r)&&!featureTokenAt(state,q,r);}
   function rwsDestinations(state,owner,rws=ownRws(state,owner),global=false){
     if(!rws||(!global&&owner?.zone!=="board"))return [];
@@ -226,9 +227,10 @@
       const k=key(q,r);if(options.forbidden?.has(k))return [];
       const occupant=unitAt(state,q,r),garrison=garrisonAt(state,q,r),base=baseAt(q,r);
       const jump=startElevation>0&&elevationAt(state,q,r)<startElevation;
+      if(impassableAt(state,q,r)&&!hasHover(unit))return [];
       if(base&&base.team!==unit.team||!jump&&((occupant&&occupant.team!==unit.team)||(garrison&&garrison.team!==unit.team)))return [];
       const next=cost+step(at,{q,r});if(next>budget)return [];
-      return [{q,r,cost:next,canEnd:!occupant&&!garrison&&!base&&!rwsAt(state,q,r)}];
+      return [{q,r,cost:next,canEnd:!occupant&&!garrison&&!base&&!rwsAt(state,q,r)&&!impassableAt(state,q,r)}];
     });
   }
   function pathAdjacentTargets(path,targets){return targets.filter(t=>path.slice(1).some(h=>distance(h,t)===1));}
@@ -308,6 +310,8 @@
         // Jump may bypass only enemy Units/Garrisons below the starting elevation.
         // Enemy Bases are structures and remain impassable at every elevation.
         if (isEnemyBase) continue;
+        // Impassable Terrain (p.40): only Hover moves through it, and no unit ends there.
+        if (impassableAt(state,nq,nr) && !hovering) continue;
         if ((isEnemyUnit || isEnemyGarrison) && !jumpsOverEnemy) continue;
 
         const currentElevation = elevationAt(state, q, r);
@@ -326,7 +330,7 @@
 
         // A unit may pass through allied Units, Garrisons, and structures, but it may
         // never end movement in any occupied hex or on a Base.
-        const blocksEnding = !!occupant || !!garrison || !!base || !!rwsAt(state,nq,nr);
+        const blocksEnding = !!occupant || !!garrison || !!base || !!rwsAt(state,nq,nr) || impassableAt(state,nq,nr);
         if (blocksEnding) costs.delete(nk);
         else costs.set(nk, next);
       }
@@ -391,7 +395,7 @@
     if(!inBounds(q,r))return {type:"blocked",reason:"edge",q:target.q,r:target.r};
     const currentElevation=elevationAt(state,target.q,target.r);
     const destinationElevation=elevationAt(state,q,r);
-    if(destinationElevation>currentElevation)return {type:"collision",reason:"terrain",q,r};
+    if(destinationElevation>currentElevation||impassableAt(state,q,r))return {type:"collision",reason:"terrain",q,r};
     const occupiedUnit=unitAt(state,q,r)||rwsAt(state,q,r);
     const occupiedGarrison=garrisonAt(state,q,r);
     const occupiedBase=baseAt(q,r);
@@ -414,18 +418,20 @@
     const e1 = new Set((DATA.map.elevation1||[]).map(([q,r]) => key(q,r)));
     const e2 = new Set((DATA.map.elevation2||[]).map(([q,r]) => key(q,r)));
     const water = new Set((DATA.map.water||[]).map(([q,r]) => key(q,r)));
+    const impassable = new Set((DATA.map.impassable||[]).map(([q,r]) => key(q,r)));
+    const minovsky = new Set((DATA.map.minovsky||[]).map(([q,r]) => key(q,r)));
     const board = {};
     for (let q = 0; q < DATA.map.cols; q++) {
       for (let r = 0; r < DATA.map.rows; r++) {
         if(!inBounds(q,r))continue;
-        board[key(q,r)] = { q, r, elevation: e2.has(key(q,r)) ? 2 : e1.has(key(q,r)) ? 1 : 0, terrain: water.has(key(q,r)) ? "water" : "ground" };
+        board[key(q,r)] = { q, r, elevation: e2.has(key(q,r)) ? 2 : e1.has(key(q,r)) ? 1 : 0, terrain: water.has(key(q,r)) ? "water" : impassable.has(key(q,r)) ? "impassable" : minovsky.has(key(q,r)) ? "minovsky" : "ground" };
       }
     }
     return board;
   }
 
   function setupGame(rng = Math.random, factions = { fed:"fed", zeon:"zeon" }) {
-    const selected = shuffle(DATA.mysteryPool, rng).slice(0, 9);
+    const selected = shuffle(DATA.mysteryPool, rng).slice(0, DATA.map.featureCoordinates.upgrades.length);
     const matchFactions={fed:factions.fed||"fed",zeon:factions.zeon||"zeon"};
     const customMatch=Object.values(matchFactions).some(id=>DATA.customTeams?.[id]);
     const units = ["fed","zeon"].flatMap(side=>{
@@ -470,9 +476,10 @@
     const upgrades = DATA.map.featureCoordinates.upgrades.map(([q,r], index) => ({ id: `up-${index+1}`, q, r, type: selected[index], revealed: false }));
     const energy = DATA.map.featureCoordinates.energy.map(([q,r], index) => ({ id: `energy-${index+1}`, q, r }));
     const objectives = DATA.map.featureCoordinates.objectives.map(([q,r], index) => ({ id: `obj-${index+1}`, number:index+1, q, r, owner: null, carrierId:null, vp:DATA.map.objectiveValues?.[index]??5 }));
+    const interactionPoints = (DATA.map.featureCoordinates.interactionPoints||[]).map(([q,r], index) => ({ id: `ip-${index+1}`, q, r }));
     const rws=units.filter(u=>u.rwsType).map(u=>({...DATA.rwsTypes[u.rwsType],rwsType:u.rwsType,entityType:"rws",id:`rws-${u.id}-${u.team}`,ownerId:u.id,team:u.team,maxHp:1,zone:"supply",q:null,r:null}));
     const state = {
-      scenarioId: DATA.map.id, phase: 1, round: 1, status: "playing", board: boardData(), units, garrisons, upgrades, energy, objectives,rws,
+      scenarioId: DATA.map.id, phase: 1, round: 1, status: "playing", board: boardData(), units, garrisons, upgrades, energy, objectives, interactionPoints, rws,
       factions:matchFactions,
       vp: { fed: 0, zeon: 0 }, rescuedGarrisons: { fed: 0, zeon: 0 }, destroyedGarrisons: { fed: 0, zeon: 0 }, usedTactics: new Set(), hands: { fed: [], zeon: [] }, tacticDecks: { fed: [], zeon: [] }, retiredTactics: { fed: [], zeon: [] }, tacticCycles: { fed: 1, zeon: 1 },
       currentTick: 1, resolvedThisTick: new Set(), log: [], activeUnitId: null,
@@ -684,7 +691,9 @@
     const targeted=(attacker?.originalId||attacker?.id)==="guntank"&&Object.values(attacker.upgrades).reduce((a,b)=>a+b,0)>=2?1:0;
     // Apply the Water Accuracy modifier independently at both endpoints.
     const waterMod=-Number(terrainAt(state,attacker.q,attacker.r)==="water")-Number(terrainAt(state,defender.q,defender.r)==="water");
-    return elevationMod+waterMod+targeted+(attacker.tempAccuracy||0)+(Number(weapon?.tacticAccuracyBonus)||0)+firingLine(state,attacker)+coraxAccuracy(state,attacker,defender,weapon)+(Number(weapon?.accuracyBonus)||0);
+    // Minovsky Particles (p.40): -2 for a non-adjacent attack when either end is inside; not cumulative.
+    const minovskyMod=distance(attacker,defender)>1&&(terrainAt(state,attacker.q,attacker.r)==="minovsky"||terrainAt(state,defender.q,defender.r)==="minovsky")?-2:0;
+    return elevationMod+waterMod+minovskyMod+targeted+(attacker.tempAccuracy||0)+(Number(weapon?.tacticAccuracyBonus)||0)+firingLine(state,attacker)+coraxAccuracy(state,attacker,defender,weapon)+(Number(weapon?.accuracyBonus)||0);
   }
 
   function attackCritFloor(attacker){
@@ -850,6 +859,14 @@
       events.push({ type: "upgrade", upgrade: item.type, amount: 1 });
       logEvent(state,`${unit.name} เปิด Mystery Upgrade: ${item.type.toUpperCase()}`);
     }
+    // Operation Gravedigger: ending a movement on an Interaction Point removes it and gives 2 Fusion Charges.
+    const pointIndex = (state.interactionPoints||[]).findIndex(item => item.q === unit.q && item.r === unit.r);
+    if (pointIndex >= 0 && !unit.entityType) {
+      state.interactionPoints.splice(pointIndex, 1);
+      unit.fusionCharges = (unit.fusionCharges || 0) + 2;
+      events.push({ type: "fusion", amount: 2 });
+      logEvent(state,`${unit.name} เก็บ Fusion Charge 2 อัน`);
+    }
     return events;
   }
 
@@ -881,6 +898,7 @@
       if (friendly<=enemy) return {objective,success:false,action:"blocked",friendly,enemy};
       if (objective.owner===unit.team) return {objective,success:true,action:"held",friendly,enemy};
       if (objective.owner && objective.owner!==unit.team) {
+        if(state.scenarioId==="shattered-vortex"){objective.owner=unit.team;return {objective,success:true,action:"captured",friendly,enemy};}
         objective.owner=null;
         return {objective,success:true,action:"neutralized",friendly,enemy};
       }
@@ -926,8 +944,8 @@
   }
   function revertZeongHead(unit){if(!unit.zeongForm)return;Object.assign(unit,unit.zeongForm);unit.hp=unit.maxHp;unit.zeongForm=null;unit.zeongHead=false;}
 
-  function beginDeploy(state, unit) {
-    const base = DATA.map.featureCoordinates.bases.find(item => item.team === unit.team);
+  function teamBases(team){return DATA.map.featureCoordinates.bases.filter(item => item.team === team);}
+  function beginDeploy(state, unit, base = teamBases(unit.team)[0]) {
     unit.zone = "board";
     unit.q = base.q;
     unit.r = base.r;
@@ -937,13 +955,13 @@
     return true;
   }
 
-  function redeploy(state, unit) { return beginDeploy(state, unit); }
+  function redeploy(state, unit, base) { return beginDeploy(state, unit, base); }
 
   function scoreObjectives(state) {
     for (const objective of state.objectives) if (objective.owner&&(!supplyScenario(state)||objective.carrierId)) state.vp[objective.owner] += objectiveVp(objective);
   }
 
-  const api = { entrenched, transformZeongHead, revertZeongHead, aoeRawPattern, firingLine, unitLandingHex, rollInitialInitiative, supplyScenario, objectiveVp, carriedObjective, syncObjective, dropObjective, canCaptureObjective, captureObjective, objectiveCandidates, pickupObjective, attackStrengthBonus, hasHover, upgradeCriticalDamage, gruntEligible, responsesBlocked, movementBudget, pathSteps, pathAdjacentTargets, shortestMovementPath, bestMovementPath, attackAccuracy, rwsAt, deployedRws, ownRws, emptyHex, rwsDestinations, placeRws, returnRws, defeatRws, allEnemies, adjacentRws, blockingBitReduction, challengePairs, swapChallenge, setCriticalDie, key, fromKey, timelineSlot, inBounds, matchSidePalette, neighbors, distance, line, lineVariants, elevationAt, terrainAt, unitAt, garrisonAt, baseAt, lineOfSightDetails, hasLineOfSight, hasTwinBusterLine, engagedEnemies, engagedGarrisons, engagedTargets, reachable, pushDirectionOptions, pullDirectionOptions, forcedPushStep, shuffle, tacticCardIds, tacticDeckSize, buildTacticDeck, setupGame, dealTacticHand, dealTacticHands, retireTacticCard, advanceUnitTimeline, advanceTimelineGroup, reserveDefeatOrder, timelineOrder, transferUpgrade, winnerByVp, chooseNextUnit, livingEnemies, legalWeaponTargets, rollAttack, attackResultFromDice, rerollAttackPool, resolveDisarmAttack, resolveSharedDisarmAttack, rerollAttackDie, addAttackDice, reactivateShields, applyDamage, pickupAt, recordGarrisonRescue, contestObjectives, defeatUnit, beginDeploy, redeploy, scoreObjectives };
+  const api = { entrenched, transformZeongHead, revertZeongHead, aoeRawPattern, firingLine, unitLandingHex, rollInitialInitiative, supplyScenario, objectiveVp, carriedObjective, syncObjective, dropObjective, canCaptureObjective, captureObjective, objectiveCandidates, pickupObjective, attackStrengthBonus, hasHover, upgradeCriticalDamage, gruntEligible, responsesBlocked, movementBudget, pathSteps, pathAdjacentTargets, shortestMovementPath, bestMovementPath, attackAccuracy, rwsAt, deployedRws, ownRws, emptyHex, rwsDestinations, placeRws, returnRws, defeatRws, allEnemies, adjacentRws, blockingBitReduction, challengePairs, swapChallenge, setCriticalDie, key, fromKey, timelineSlot, inBounds, matchSidePalette, neighbors, distance, line, lineVariants, elevationAt, terrainAt, unitAt, garrisonAt, baseAt, lineOfSightDetails, hasLineOfSight, hasTwinBusterLine, engagedEnemies, engagedGarrisons, engagedTargets, reachable, pushDirectionOptions, pullDirectionOptions, forcedPushStep, shuffle, tacticCardIds, tacticDeckSize, buildTacticDeck, setupGame, dealTacticHand, dealTacticHands, retireTacticCard, advanceUnitTimeline, advanceTimelineGroup, reserveDefeatOrder, timelineOrder, transferUpgrade, winnerByVp, chooseNextUnit, livingEnemies, legalWeaponTargets, rollAttack, attackResultFromDice, rerollAttackPool, resolveDisarmAttack, resolveSharedDisarmAttack, rerollAttackDie, addAttackDice, reactivateShields, applyDamage, pickupAt, recordGarrisonRescue, contestObjectives, defeatUnit, beginDeploy, redeploy, scoreObjectives, teamBases, impassableAt };
   root.GA_ENGINE = api;
   if (typeof module !== "undefined" && module.exports) module.exports = api;
 })(typeof window !== "undefined" ? window : globalThis);

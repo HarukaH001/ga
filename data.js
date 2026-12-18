@@ -1129,9 +1129,67 @@
     featureCoordinates: azureFangFeatures, elevation1: azureFangElevation1, elevation2: [], water: azureFangWater
   };
 
+  // DX01 / OP01 boards share Azure Fang's 15x14 grid (odd columns stop at row 12).
+  // Read hex by hex from the official scenario PDFs (2026-12-18); bases sit at ground level.
+  const lockdown = {
+    id: "operation-lockdown", name: "Operation Lockdown", cols: 15, rows: 14, invalidCells: azureFangInvalidCells,
+    featureCoordinates: {
+      bases: [{ q: 7, r: 0, team: "zeon" }, { q: 7, r: 12, team: "fed" }],
+      garrisons: {
+        zeon: [[2,2],[12,2],[3,5],[12,6],[0,9],[8,9],[11,9]],
+        fed: [[11,3],[0,4],[8,4],[3,7],[12,7],[2,11],[12,11]]
+      },
+      objectives: [[7,6],[1,2],[1,10],[11,6]],
+      energy: [[1,6],[13,6]],
+      upgrades: [[0,2],[11,2],[4,4],[9,5],[3,6],[9,7],[4,9],[11,10],[0,11]]
+    },
+    objectiveValues: [8,5,5,5],
+    impassable: [[7,3],[5,4],[6,5],[5,6],[8,6],[8,7],[5,8],[6,8],[7,9]],
+    elevation1: [[0,1],[0,2],[0,3],[0,10],[0,11],[0,12],[1,1],[1,2],[1,3],[1,6],[1,9],[1,10],[1,11],[2,2],[2,3],[2,4],[2,6],[2,7],[2,9],[2,10],[2,11],[3,1],[3,4],[3,8],[3,11],[9,5],[9,7],[11,2],[11,3],[11,6],[11,9],[11,10],[12,2],[12,3],[12,6],[12,7],[12,10],[12,11],[13,6]],
+    elevation2: [[3,2],[3,3],[3,9],[3,10],[11,5],[11,7]],
+    water: []
+  };
+  const gravedigger = {
+    id: "operation-gravedigger", name: "Operation Gravedigger", cols: 15, rows: 14, invalidCells: azureFangInvalidCells,
+    featureCoordinates: {
+      bases: [{ q: 7, r: 0, team: "zeon" }, { q: 7, r: 12, team: "fed" }],
+      garrisons: {
+        zeon: [[12,0],[4,2],[5,5],[1,7],[11,7],[2,10],[11,12]],
+        fed: [[3,0],[12,3],[3,5],[13,5],[9,7],[10,11],[2,13]]
+      },
+      objectives: [[7,6],[0,6],[14,7]],
+      energy: [[2,6],[12,7]],
+      upgrades: [[11,0],[0,4],[8,4],[14,5],[0,8],[6,9],[14,9],[3,12]],
+      interactionPoints: [[3,2],[11,10]]
+    },
+    objectiveValues: [5,8,8],
+    impassable: [[5,3],[7,3],[8,3],[7,9],[9,9],[6,10]],
+    minovsky: [[3,1],[2,2],[3,2],[2,3],[3,3],[4,3],[9,3],[7,4],[8,4],[9,4],[5,5],[6,5],[7,5],[8,5],[9,5],[5,6],[6,6],[7,6],[8,6],[9,6],[5,7],[6,7],[7,7],[8,7],[9,7],[5,8],[6,8],[7,8],[8,8],[5,9],[6,9],[11,9],[10,10],[11,10],[12,10],[10,11],[11,11],[12,11]],
+    elevation1: [], elevation2: [], water: []
+  };
+  // Two Bases per side in the corners; Objective 1 is the Singularity, 2-5 the Stabilization Nodes.
+  const shatteredVortex = {
+    id: "shattered-vortex", name: "Shattered Vortex", cols: 15, rows: 14, invalidCells: azureFangInvalidCells,
+    featureCoordinates: {
+      bases: [{ q: 0, r: 0, team: "zeon" }, { q: 14, r: 0, team: "zeon" }, { q: 0, r: 13, team: "fed" }, { q: 14, r: 13, team: "fed" }],
+      garrisons: {
+        zeon: [[2,3],[9,3],[1,6],[9,6],[7,7],[5,9],[12,10]],
+        fed: [[5,3],[12,3],[5,6],[13,6],[7,5],[9,9],[2,10]]
+      },
+      objectives: [[7,6],[2,4],[12,4],[2,9],[12,9]],
+      energy: [[0,6],[14,7]],
+      upgrades: [[4,2],[7,1],[10,2],[3,6],[11,6],[0,7],[14,6],[4,11],[7,11],[10,11]]
+    },
+    objectiveValues: [5,5,5,5,5],
+    elevation1: [], elevation2: [], water: []
+  };
+
   const maps = {
     "sleeping-leviathan": sleepingLeviathan,
-    "azure-fang": azureFang
+    "azure-fang": azureFang,
+    "operation-lockdown": lockdown,
+    "operation-gravedigger": gravedigger,
+    "shattered-vortex": shatteredVortex
   };
 
   const data = {

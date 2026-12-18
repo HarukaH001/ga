@@ -242,6 +242,19 @@ body.modal-open { overflow: hidden; overscroll-behavior: none; }
 .hex.elevation-0 polygon { fill: #49382e; }
 .hex.elevation-1 polygon { fill: #7c4d2c; stroke: #d59755; }
 .hex.elevation-2 polygon { fill: #281f27; stroke: #b76d42; stroke-width: 2; }
+/* DX01 / OP01 scenarios: Impassable Terrain, Minovsky Particles, Interaction Points and Fusion Charges. */
+.map-operation-gravedigger.hex polygon,.map-shattered-vortex.hex polygon { fill:#141a3a; stroke:rgba(130,170,255,.38); }
+.map-operation-lockdown.elevation-0 polygon { fill:#80868e; stroke:rgba(225,230,236,.45); }
+.map-operation-lockdown.elevation-1 polygon { fill:#4c5159; stroke:#a9b0b9; }
+.map-operation-lockdown.elevation-2 polygon { fill:#1e2125; stroke:#d0d6de; stroke-width:2; }
+.hex.terrain-minovsky polygon { fill:#0f4a4a; stroke:#3fe0c6; stroke-width:1.6; }
+.hex.terrain-impassable polygon { fill:#2b2b2f; stroke:#e6e6ea; stroke-width:2; }
+.hex .impassable-mark { fill:rgba(240,240,245,.78); font-size:20px; font-weight:800; pointer-events:none; }
+.hex .minovsky-mark { fill:rgba(140,255,230,.55); font-size:9px; font-weight:700; pointer-events:none; }
+.gd-interaction circle { fill:#3b2f0d; stroke:#f2c94c; stroke-width:2; }
+.gd-interaction text { fill:#f2c94c; font-size:12px; pointer-events:none; }
+.scenario-option.vortex .scenario-copy small,.scenario-option.gravedigger .scenario-copy small { color:#9fb8ff; }
+.scenario-option.lockdown .scenario-copy small { color:#d7dde4; }
 .hex:hover polygon { filter: brightness(1.17); }
 .hex.reachable { cursor: pointer; }
 .hex.reachable polygon { fill: #175c71; stroke: #6ee6ff; stroke-width: 2.4; filter: drop-shadow(0 0 7px #26ccff); }
@@ -3239,6 +3252,8 @@ body.peek-board #dice-roll-overlay.show { visibility:hidden !important; pointer-
 .volume-row input { width: 100%; accent-color: #3aa0d8; }
 .volume-row output { text-align: right; color: #a9c2d4; }
 .home-check { display: flex; gap: 8px; align-items: center; margin-top: 8px; font-size: .85rem; }
+.home-map-pool { display: flex; flex-wrap: wrap; gap: 2px 16px; }
+.home-map-pool .home-check { margin-top: 0; }
 .home-row { margin: 6px 0 10px; padding: 8px; border: 1px solid #1f3a52; border-radius: 6px; background: #0a1826; }
 .home-row-label { display: block; margin-bottom: 6px; font-size: .72rem; font-weight: 700; letter-spacing: .05em; color: #8fb3cf; }
 .home-row .home-hint { margin: 0; }
