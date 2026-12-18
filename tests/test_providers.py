@@ -26,6 +26,7 @@ LISTS = {"anthropic": ["claude-haiku-5-5", "claude-sonnet-5-5"], "openai": ["gpt
 rs.fetch_models = lambda p, k: LISTS.get(p, ["haiku", "sonnet", "opus"])  # no network: the models endpoints are stubbed
 rs.MODELS_FILE = os.path.join(tmp, "models.json")
 rs.USAGE_LEDGER = os.path.join(tmp, "usage.jsonl")
+rs.AI_STATE, rs.DECISION_LOG, rs.PLAYBOOK, rs.USAGE_LOG = (os.path.join(tmp, f) for f in ("ai-state.json", "decisions.log", "playbook.md", "usage.log"))  # never the real ~/.config
 
 srv = ThreadingHTTPServer(("127.0.0.1", 0), rs.Handler)
 threading.Thread(target=srv.serve_forever, daemon=True).start()
@@ -53,7 +54,7 @@ env = open(os.environ["GA_TOKEN_FILE"]).read()
 assert all(f"{rs.PROVIDERS[p][0]}={k}" in env for p, k in keys.items()), env
 assert calls[0][2]["x-api-key"] == keys["anthropic"] and calls[1][2]["authorization"] == "Bearer " + keys["openai"] and calls[2][2]["x-goog-api-key"] == keys["gemini"]
 st, s = api("GET", "/api/claude/status")
-assert s["keys"] == {"claude-code": False, "anthropic": True, "openai": True, "gemini": True, "deepinfra": False, "openrouter": False}, s["keys"]
+assert s["keys"] == {"claude-code": False, "anthropic": True, "openai": True, "gemini": True, "deepinfra": False, "openrouter-play": False, "openrouter": False}, s["keys"]
 assert not any(k in json.dumps(s) for k in keys.values())
 assert s["provider"] == "anthropic" and s["hasToken"]  # no Claude Code token: the first brand with a key
 
@@ -215,3 +216,32 @@ rs.player["game"] = {}
 assert rs.run_claude("hi", dkey, use={"provider": "deepinfra", "model": "zai-org/GLM-5.3", "effort": None}) == ("ok", "")
 assert abs(rs.player["game"]["cost"] - (1000 * .9 + 100 * 4.0) / 1e6) < 1e-9, rs.player["game"]  # no estimated_cost: from the catalog price
 print("deepinfra ok")
+# OpenRouter (play): its own key, apart from the read-only catalog key; big-brand thinking models only, newest per family, no "none" effort.
+ORP = [{"id": "deepseek/deepseek-v4-pro", "pricing": {"prompt": "1.3e-6", "completion": "1.4e-6"}, "reasoning": {"supported_efforts": ["none", "high", "xhigh"]}},
+       {"id": "z-ai/glm-5.2", "pricing": {"prompt": "1e-6", "completion": "3e-6"}, "reasoning": {"supported_efforts": ["low", "high"]}},
+       {"id": "z-ai/glm-5.4", "pricing": {"prompt": "1e-6", "completion": "4e-6"}, "reasoning": {"supported_efforts": ["low", "high"]}},
+       {"id": "openai/gpt-5.4-mini", "pricing": {"prompt": "1e-7", "completion": "4e-7"}, "reasoning": {"supported_efforts": ["low"]}},
+       {"id": "google/gemini-3-flash-preview", "pricing": {"prompt": "1e-7", "completion": "4e-7"}, "reasoning": {"supported_efforts": ["low"]}},
+       {"id": "somelab/tiny-1", "pricing": {"prompt": "1e-8", "completion": "1e-8"}, "reasoning": {"supported_efforts": ["low"]}},
+       {"id": "mistralai/mistral-medium-3-5", "pricing": {"prompt": "1e-6", "completion": "1e-6"}}]
+rs._http_get_json = lambda url, h: {"data": ORP} if "openrouter" in url else {"data": DI}
+assert [(e["id"], e["efforts"]) for e in rs.openrouter_play_catalog(rs.fetch_openrouter_catalog("k"))] == [("deepseek/deepseek-v4-pro", ["high", "xhigh"]), ("z-ai/glm-5.4", ["low", "high"])]
+or_calls = []
+def or_post(url, body, headers, timeout):
+    or_calls.append((url, body, headers))
+    return {"choices": [{"message": {"content": "ok"}}], "usage": {"prompt_tokens": 500, "completion_tokens": 50, "cost": 0.002}}
+rs.post_json = or_post
+pkey = "sk-or-v1-" + "p" * 40
+rs.fetch_models = lambda p, k: [e["id"] for e in rs.openrouter_play_catalog(rs.fetch_openrouter_catalog(k))] if p == "openrouter-play" else fm(p, k)
+st, res = api("POST", "/api/claude/token", {"provider": "openrouter-play", "token": pkey})
+assert st == 200 and res["ok"] and or_calls[0][0] == "https://openrouter.ai/api/v1/chat/completions" and or_calls[0][2]["Authorization"] == "Bearer " + pkey, res
+env = open(os.environ["GA_TOKEN_FILE"]).read()
+assert "OPENROUTER_PLAY_API_KEY=" + pkey in env and "OPENROUTER_API_KEY=sk-or-v1-dddd" in env, env  # the catalog key is untouched
+s = api("GET", "/api/claude/status")[1]
+assert s["keys"]["openrouter-play"] and s["keys"]["openrouter"] and s["models"]["openrouter-play"] == ["deepseek/deepseek-v4-pro", "z-ai/glm-5.4"], s["models"]
+assert api("POST", "/api/claude/settings", {"provider": "openrouter-play", "model": "deepseek/deepseek-v4-pro", "effort": "high"})[0] == 200
+rs.player["game"] = {}
+assert rs.run_claude("hi", pkey) == ("ok", "") and or_calls[-1][1]["reasoning"] == {"effort": "high"} and or_calls[-1][1]["model"] == "deepseek/deepseek-v4-pro"
+assert rs.player["game"]["cost"] == 0.002, rs.player["game"]
+assert api("POST", "/api/claude/settings", {"provider": "openrouter", "model": "deepseek/deepseek-v4-pro"})[0] == 400  # the catalog key still never plays
+print("openrouter play ok")
