@@ -167,21 +167,48 @@
   dialog.className = "mh-dialog";
   dialog.dataset.noLocalize = "";
   const MODES = { claude: "VS AI", cc: "CHALLENGER CUP", ai: "1P vs BOT", hotseat: "2 PLAYER" };
-  const who = p => ({ human: "คุณ", claude: "AI", bot: "BOT" }[p] || "");
+  // g: the game, so a human side in someone else's game shows their name, not "คุณ"
+  const who = (p, g) => p === "human" && g && !g.mine ? (g.playerName || "ผู้เล่น") : ({ human: "คุณ", claude: "AI", bot: "BOT" }[p] || "");
 
+  // Everyone's games: player name, "only me" filter, search by player name, copy the human side's team.
+  const filter = { mine: false, q: "" };
+  let lastList = [];
+  const humanSides = g => SIDES.filter(s => g.sides[s].player === "human");
+  const slotOptions = () => [0, 1, 2, 3, 4].map(i => `<option value="${i}">SLOT 0${i + 1} · ${esc(C().loadSlot(i)?.name || "ว่าง")}</option>`).join("");
   async function openHistory(id) {
     track("history_open", id || "list");
     if (!dialog.open) dialog.showModal();
     if (id) return showGame(id);
-    dialog.innerHTML = `<header><h2>ประวัติการเล่น</h2><button type="button" data-mh="close" aria-label="ปิด">×</button></header><p>กำลังโหลด…</p>`;
+    dialog.innerHTML = `<header><h2>ประวัติการเล่น</h2><button type="button" data-mh="close" aria-label="ปิด">×</button></header>
+      <div class="mh-filter"><input type="search" placeholder="ค้นชื่อผู้เล่น" aria-label="ค้นชื่อผู้เล่น" value="${esc(filter.q)}"><label><input type="checkbox" ${filter.mine ? "checked" : ""}> เฉพาะฉัน</label></div><p>กำลังโหลด…</p>`;
     bindClose();
     const list = await api("/api/history");
+    if (Array.isArray(list)) lastList = list;
     if (!Array.isArray(list)) { dialog.querySelector("p").textContent = "โหลดประวัติไม่ได้"; return; }
-    dialog.querySelector("p").outerHTML = list.length ? `<ul class="mh-list">${list.map(g => `<li><button type="button" data-game="${esc(g.id)}">
-      <small>${esc(g.saved)} · ${esc(MODES[g.mode] || g.mode)}${g.model ? ` · ${esc(g.model)}` : ""} · ${esc(g.scenarioName || "")}</small>
-      <span class="${g.winner === "fed" ? "mh-win" : ""}">${esc(g.sides.fed.name)} <i>${who(g.sides.fed.player)}</i> <b>${g.vp.fed ?? "?"}</b></span>
-      <span class="${g.winner === "zeon" ? "mh-win" : ""}"><b>${g.vp.zeon ?? "?"}</b> ${esc(g.sides.zeon.name)} <i>${who(g.sides.zeon.player)}</i></span></button></li>`).join("")}</ul>` : "<p>ยังไม่มีเกมที่จบ</p>";
-    dialog.querySelectorAll("[data-game]").forEach(b => b.onclick = () => showGame(b.dataset.game));
+    const box = document.createElement("div");
+    dialog.querySelector("p").replaceWith(box);
+    const render = () => {
+      const q = filter.q.trim().toLowerCase();
+      const shown = list.filter(g => (!filter.mine || g.mine) && (!q || String(g.playerName || "").toLowerCase().includes(q)));
+      box.innerHTML = shown.length ? `<ul class="mh-list">${shown.map(g => { const by = g.mine ? "คุณ" : g.playerName || "ไม่ทราบชื่อ", h = humanSides(g); return `<li><button type="button" data-game="${esc(g.id)}">
+      <small>${esc(g.saved)} · <b class="mh-by">${esc(by)}</b> · ${esc(MODES[g.mode] || g.mode)}${g.model ? ` · ${esc(g.model)}` : ""} · ${esc(g.scenarioName || "")}</small>
+      <span class="${g.winner === "fed" ? "mh-win" : ""}">${esc(g.sides.fed.name)} <i>${who(g.sides.fed.player, g)}</i> <b>${g.vp.fed ?? "?"}</b></span>
+      <span class="${g.winner === "zeon" ? "mh-win" : ""}"><b>${g.vp.zeon ?? "?"}</b> ${esc(g.sides.zeon.name)} <i>${who(g.sides.zeon.player, g)}</i></span></button>
+      ${h.length && !g.legacy ? `<div class="mh-copy"><select aria-label="ช่องทีม">${slotOptions()}</select>${h.map(s => `<button type="button" data-copy-game="${esc(g.id)}" data-side="${s}">คัดลอกทีม ${esc(g.sides[s].name)}</button>`).join("")}<small class="mh-msg" aria-live="polite"></small></div>` : ""}</li>`; }).join("")}</ul>`
+        : `<p>${list.length ? "ไม่พบเกมที่ตรงกับตัวกรอง" : "ยังไม่มีเกมที่จบ"}</p>`;
+      box.querySelectorAll("[data-game]").forEach(b => b.onclick = () => showGame(b.dataset.game));
+      box.querySelectorAll("[data-copy-game]").forEach(b => b.onclick = async () => {
+        const row = b.closest(".mh-copy"), msg = row.querySelector(".mh-msg");
+        msg.textContent = "กำลังโหลด…";
+        const g = await api(`/api/history/${encodeURIComponent(b.dataset.copyGame)}`);
+        if (!g?.sides?.[b.dataset.side]?.units) { msg.textContent = "โหลดทีมไม่ได้"; return; }
+        copySquad(g.sides[b.dataset.side], Number(row.querySelector("select").value), msg);
+      });
+    };
+    const [search, mine] = dialog.querySelectorAll(".mh-filter input");
+    search.oninput = () => { filter.q = search.value; render(); };
+    mine.onchange = () => { filter.mine = mine.checked; render(); };
+    render();
   }
   function bindClose() { dialog.querySelector('[data-mh="close"]').onclick = () => dialog.close(); }
 
@@ -216,12 +243,13 @@
     const g = await api(`/api/history/${encodeURIComponent(id)}`);
     if (!g || g.error) { dialog.innerHTML = `<p>โหลดเกมนี้ไม่ได้</p><button type="button" data-mh="back">‹ กลับ</button>`; dialog.querySelector('[data-mh="back"]').onclick = () => openHistory(); return; }
     const full = !g.legacy && g.sides;
+    const meta = lastList.find(x => x.id === g.id) || { mine: true };  // name/mine come from the list (the record has no pid)
     const side = s => {
       const x = g.sides[s], used = new Set(x.used || []);
-      return `<section class="mh-side ${g.winner === s ? "mh-win" : ""}"><h3>${esc(x.name)} <small>${who(x.player)} · ${g.vp?.[s] ?? "?"} VP</small></h3>
+      return `<section class="mh-side ${g.winner === s ? "mh-win" : ""}"><h3>${esc(x.name)} <small>${who(x.player, meta)} · ${g.vp?.[s] ?? "?"} VP</small></h3>
         <div class="mh-cards">${(x.final || x.units.map(id => ({ id }))).map(u => cardImg(unitCard(u.id)) .replace("</figcaption>", u.zone ? ` · HP ${u.hp}/${u.maxHp}${u.zone === "board" ? "" : " · " + esc(u.zone)}</figcaption>` : "</figcaption>")).join("")}</div>
         <div class="mh-cards mh-tactics">${x.deck.map(t => cardImg(tacticCard(t), used.has(t))).join("")}</div>
-        <div class="mh-copy"><select aria-label="ช่องทีม">${[0, 1, 2, 3, 4].map(i => `<option value="${i}">SLOT 0${i + 1} · ${esc(C().loadSlot(i)?.name || "ว่าง")}</option>`).join("")}</select><button type="button" class="action-btn" data-copy="${s}">คัดลอกทีมนี้</button><small class="mh-msg" aria-live="polite"></small></div></section>`;
+        <div class="mh-copy"><select aria-label="ช่องทีม">${slotOptions()}</select><button type="button" class="action-btn" data-copy="${s}">คัดลอกทีมนี้</button><small class="mh-msg" aria-live="polite"></small></div></section>`;
     };
     const legacy = g.result || {};
     dialog.innerHTML = `<header><button type="button" data-mh="back">‹ ประวัติ</button><h2>${esc(g.saved)} · ${esc(MODES[g.mode] || g.mode)} · ${esc(g.scenarioName || legacy.map || "")}</h2><button type="button" data-mh="close" aria-label="ปิด">×</button></header>
@@ -245,7 +273,9 @@
     .mh-dialog header h2{flex:1;margin:0;font-size:1rem}
     .mh-dialog button{background:#13283a;color:#e6f2ff;border:1px solid #3aa0d8;border-radius:4px;padding:4px 10px;cursor:pointer}
     .mh-list{list-style:none;padding:0;margin:0;display:grid;gap:4px}
-    .mh-list button{width:100%;display:grid;grid-template-columns:1fr 1fr;text-align:left;gap:2px 10px}
+    .mh-filter{display:flex;gap:10px;align-items:center;margin:6px 0}.mh-filter input[type=search]{flex:1;background:#0d1a26;color:#e6f2ff;border:1px solid #3aa0d8;border-radius:4px;padding:4px 8px}
+    .mh-list li>.mh-copy{margin:2px 0 6px}.mh-by{color:#d9b76a;font-weight:600}
+    .mh-list button[data-game]{width:100%;display:grid;grid-template-columns:1fr 1fr;text-align:left;gap:2px 10px}
     .mh-list small{grid-column:1/-1;color:#8fa9bf}.mh-list i{color:#8fa9bf;font-style:normal;font-size:.8em}
     .mh-win{color:#ffd76a}.mh-list span:last-child{text-align:right}
     .mh-actions{display:flex;gap:8px;margin:8px 0}
