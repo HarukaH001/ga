@@ -13,7 +13,7 @@ RWS (e.g. BIT Stave): empty hex only, do not block movement or LoS, no Engagemen
 Garrisons: block movement and LoS and cause Engagement like units; destroying an enemy one = 2 VP; Rescuing your own = 2 VP.
 Objectives (Sleeping Leviathan): a unit ending its activation on or adjacent to an Objective contests it: more allies than enemies there captures a neutral flag or neutralizes the enemy's. Control scores the flag's VP at the end of each Phase. Azure Fang crates: picked up by ending on the hex; Dash, Push, Pull or defeat drops it; 5 VP per carried crate at Phase end.
 Tactics: draw 3 at the start, 3 more for Phase 2; one per activation; Response cards in the timing window they name. Hidden until played.
-Win: most VP after Phase 2; tie goes to the player who did not act last.
+Win: most VP after Phase 2; on a tie the last player to act during the game wins (rulebook p47), so acting last on the final ticks is worth the tie.
 
 ## Trade weights (how a skilled player values things)
 - VP is the only score. Price each option in VP it gains or denies by Phase end, per TL spent: a unit kill = its VP and removes a threat for several ticks; a flag held at Phase end = 5-8 VP and is decided by who stands there on the last ticks; Garrison or RWS = 2 VP.

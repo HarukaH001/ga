@@ -841,14 +841,14 @@
       state.energy.splice(energyIndex, 1);
       unit.energy += 1;
       events.push({ type: "energy", amount: 1 });
-      state.log.unshift(`${unit.name} เก็บ Energy +1`);
+      logEvent(state,`${unit.name} เก็บ Energy +1`);
     }
     const upgradeIndex = state.upgrades.findIndex(item => item.q === unit.q && item.r === unit.r);
     if (upgradeIndex >= 0) {
       const item = state.upgrades.splice(upgradeIndex, 1)[0];
       unit.upgrades[item.type] += 1;
       events.push({ type: "upgrade", upgrade: item.type, amount: 1 });
-      state.log.unshift(`${unit.name} เปิด Mystery Upgrade: ${item.type.toUpperCase()}`);
+      logEvent(state,`${unit.name} เปิด Mystery Upgrade: ${item.type.toUpperCase()}`);
     }
     return events;
   }
@@ -866,11 +866,11 @@
   function objectiveVp(objective){return objective?.vp??5;}
   function carriedObjective(state,unit){return supplyScenario(state)&&unit?state.objectives.find(o=>o.carrierId===unit.id&&o.owner===unit.team)||null:null;}
   function syncObjective(state,unit){const o=carriedObjective(state,unit);if(o){o.q=unit.q;o.r=unit.r;}return o;}
-  function dropObjective(state,unit,position=unit){const o=carriedObjective(state,unit);if(!o)return null;o.carrierId=null;o.owner=null;o.q=position.q;o.r=position.r;state.log.unshift(`${unit.name} DROPPED OBJECTIVE ${o.number??o.id}`);return o;}
+  function dropObjective(state,unit,position=unit){const o=carriedObjective(state,unit);if(!o)return null;o.carrierId=null;o.owner=null;o.q=position.q;o.r=position.r;logEvent(state,`${unit.name} DROPPED OBJECTIVE ${o.number??o.id}`);return o;}
   function canCaptureObjective(state,unit,o){return !!(unit&&o&&(!supplyScenario(state)||(unit.zone==="board"&&!unit.entityType&&!carriedObjective(state,unit)&&o.owner!==unit.team)));}
   function captureObjective(state,unit,o){if(!canCaptureObjective(state,unit,o))return false;o.owner=unit.team;if(supplyScenario(state)){o.carrierId=unit.id;o.q=unit.q;o.r=unit.r;}return true;}
   function objectiveCandidates(state,unit,center=unit){return (state.objectives||[]).filter(o=>distance(center,o)<=1&&(!supplyScenario(state)||canCaptureObjective(state,unit,o)&&(!o.carrierId||o.carrierId===center.id)));}
-  function pickupObjective(state,unit){if(!supplyScenario(state)||unit.zone!=="board"||carriedObjective(state,unit))return null;const o=state.objectives.find(o=>!o.carrierId&&o.q===unit.q&&o.r===unit.r);if(!o||!captureObjective(state,unit,o))return null;state.log.unshift(`${unit.name} PICKED UP OBJECTIVE ${o.number??o.id}`);return o;}
+  function pickupObjective(state,unit){if(!supplyScenario(state)||unit.zone!=="board"||carriedObjective(state,unit))return null;const o=state.objectives.find(o=>!o.carrierId&&o.q===unit.q&&o.r===unit.r);if(!o||!captureObjective(state,unit,o))return null;logEvent(state,`${unit.name} PICKED UP OBJECTIVE ${o.number??o.id}`);return o;}
   function contestObjectives(state, unit) {
     if (!unit || unit.zone !== "board") return [];
     if(supplyScenario(state))return [];
@@ -889,13 +889,16 @@
     });
   }
 
+  // Same as game.js addLog: the short on-screen log and the full history (match record, AI prompts, reviews).
+  function logEvent(state,message){state.log.unshift(message);(state.history||=[]).push(`P${state.phase} R${state.round}: ${message}`);}
+
   function defeatUnit(state, unit, byTeam, penaltyOrder=null) {
     if (unit.hp > 0) return false;
     if(unit.entityType==="rws")return defeatRws(state,unit);
     const remote=ownRws(state,unit);if(remote&&remote.zone==="board"&&remote.hp>0)returnRws(remote);
     state.vp[byTeam] += unit.vp;
     const faction=state.factions?.[byTeam]||byTeam;
-    state.log.unshift(`${unit.name} ถูกทำลาย — ${DATA.teams[faction].short} +${unit.vp} VP`);
+    logEvent(state,`${unit.name} ถูกทำลาย — ${DATA.teams[faction].short} +${unit.vp} VP`);
     dropObjective(state,unit);
     unit.zone = "reserve";
     unit.q = null; unit.r = null;

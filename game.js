@@ -5516,9 +5516,12 @@
       let choice=null;
       // VS CLAUDE: free moves (Zaku Bazooka Dash, Crimson Dash, Alaya-Vijnana, Iron-Blooded Tenacity...)
       // are Claude's call too; the built-in bot left Char's Zaku next to Barbatos after a Bazooka shot.
+      if(claudeWaiting)return; // a second queued resolve must not let the bot move while Claude is still choosing
       if(!preferred&&mode.type==="move"&&mode.label!=="Critical Rescue"&&claudeActive(unit.team)&&!mode.claudeAsked){
-        const m=mode;m.claudeAsked=true;
-        claudeAsk("reposition",claudeRepositionOptions(unit,m),answer=>{
+        const m=mode;let options;
+        try{options=claudeRepositionOptions(unit,m);}catch(e){console.warn("AI reposition options failed",e);options={step:"free move",unit:unit.name,move:m.label||"Move",at:[unit.q,unit.r],stay:m.allowStay?"allowed":"not allowed",hexes:[...m.targets]};}
+        m.claudeAsked=true;
+        claudeAsk("reposition",options,answer=>{
           if(mode!==m||modeUnit()!==unit)return;
           const h=answer?.hex;
           if(Array.isArray(h)&&m.targets.has(E.key(+h[0],+h[1]))){aiClickHex(+h[0],+h[1]);return;}
