@@ -156,6 +156,12 @@
     return null;
   }
 
+  // The AI's pool with each unit's traits and what each card needs, so it can keep only cards its 3 units allow (GLM kept BIT Shield without Aerial).
+  function poolForPick(pool) {
+    const need = id => { const c = C().T.get(id), r = c ? C().requirement(c) : null; return !r || r.kind === "universal" ? "any unit" : r.kind === "signature" ? `unit ${r.unit}` : `a unit with trait ${r.label}`; };
+    return { units: pool.units.map(id => ({ id, traits: C().traits(id) })), deck: pool.deck.map(id => ({ id, needs: need(id) })) };
+  }
+
   // First legal 3/9 from a 4/12 pool (3 of 4 units, 9 of 12 cards), or null.
   function legalPick(pool) {
     const n = pool.units.length, deck = pool.deck;
@@ -241,7 +247,7 @@
       mapName = maps.find(m => m[0] === map)?.[1] || "";
     }
     // Both pick secretly at the same time: the AI sees both pools, and the scenario only if it was chosen before the picks.
-    const claudePickP = askValid("pick", { step: "pick", scenario: mapName || noMap(), yourPool: { units: claudePool.units, deck: claudePool.deck }, opponentPool: { units: pool.units.map(nameOf), deck: pool.deck.map(nameOf) } }, "squad", s => pickIssue(claudePool, s));
+    const claudePickP = askValid("pick", { step: "pick", scenario: mapName || noMap(), yourPool: poolForPick(claudePool), opponentPool: { units: pool.units.map(nameOf), deck: pool.deck.map(nameOf) } }, "squad", s => pickIssue(claudePool, s));
     ccDialog.close();
     const pick = await globalThis.GA_CUSTOM_UI.pick(pool, { key: `cc-${mine.extra.slot}`, map: mapName, intro: `<small>${mapName || "ด่าน: เลือกหลังล็อกทีม"} · AI: ${ccEsc(poolText(claudePool))}</small>` });
     if (!pick) return;
