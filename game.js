@@ -6344,7 +6344,8 @@
     if(!state||state.status!=="playing"||document.body.classList.contains("title-active"))return;
     state.clock??={fed:0,zeon:0};
     const team=activeUnit()?.team;
-    if(team&&dt<5000)state.clock[team]+=dt; // a sleeping tab or phone does not count
+    // A sleeping tab or phone does not count, nor time the AI spends thinking (slow models ate the clock, user 2026-12-18).
+    if(team&&dt<5000&&!claudeWaiting)state.clock[team]+=dt;
     // Challenger Cup: 30:00 chess clock each (OPRG 6.9); at 0:00 that player may start no new activation.
     const limit=ccClock?30*60000:0;
     for(const t of ["fed","zeon"]){
