@@ -100,7 +100,7 @@ def _first_provider_with_token(keys=None):
 def guest_default():
     """The owner's default AI for guests (Setting > Agent setup), else access.GUEST on Claude Code."""
     d = saved_settings().get("guestDefault")
-    if isinstance(d, dict) and d.get("provider") in PROVIDERS and d.get("provider") != "openrouter":
+    if isinstance(d, dict) and d.get("provider") in PROVIDERS and d.get("provider") not in ("openrouter", "ollama"):
         eff = d.get("effort")
         if provider_bypasses_openrouter(d["provider"]) and not eff:
             eff = "low"
@@ -109,6 +109,8 @@ def guest_default():
 
 
 def guest_allowed(provider, model):
+    if provider == "ollama":  # the owner's Mac is not for guests for now (user 2026-12-19)
+        return False
     d = guest_default()
     return (provider, model) == (d["provider"], d["model"]) or [provider, model] in saved_settings().get("guestAllow", [])
 
@@ -296,8 +298,8 @@ def _secrets_raw():
 
 
 OLLAMA_URL = os.environ.get("OLLAMA_URL", "http://10.0.4.7:11434")  # fixed LAN IP of the owner's Mac
-OLLAMA_CTX = int(os.environ.get("OLLAMA_CTX", "40960"))
-OLLAMA_MAX_OUT = int(os.environ.get("OLLAMA_MAX_OUT", "8192"))  # thinking + answer, ~6.5 min at ~21 tok/s: moves may think long (user 2026-12-19), the 10 min budget still fits  # the context the Mac's Ollama is set to; it cuts longer prompts silently
+OLLAMA_CTX = int(os.environ.get("OLLAMA_CTX", "40960"))  # the context the Mac's Ollama is set to; it cuts longer prompts silently
+OLLAMA_MAX_OUT = int(os.environ.get("OLLAMA_MAX_OUT", "8192"))  # thinking + answer, ~6.5 min at ~21 tok/s: moves may think long (user 2026-12-19), the 10 min budget still fits
 
 
 def secrets_file():
@@ -1026,8 +1028,8 @@ def fallbacks():
     if cur["provider"] == "ollama" and not ol:
         cur = None
     out = [u for u in (cur, ol if not cur or cur["provider"] != "ollama" else None) if u]
-    if access.current().get("role") == "guest":
-        return out or [settings()]
+    if access.current().get("role") == "guest":  # no Mac for guests (user 2026-12-19)
+        return [u for u in out if u["provider"] != "ollama"] or [settings()]
     keys = secrets_file()
     for p, (env, m) in PROVIDERS.items():
         if p in [u["provider"] for u in out] or p in ("openrouter", "ollama") or not is_provider_enabled(p, keys):
@@ -1450,7 +1452,7 @@ class Handler(SimpleHTTPRequestHandler):
             enabled_providers = {p: is_provider_enabled(p, secrets) for p in PROVIDERS if p != "openrouter"}
             owner = access.current().get("role") != "guest"
             d = guest_default()
-            allow = [[d["provider"], d["model"]]] + [a for a in saved_settings().get("guestAllow", []) if a != [d["provider"], d["model"]]]
+            allow = [[d["provider"], d["model"]]] + [a for a in saved_settings().get("guestAllow", []) if a != [d["provider"], d["model"]] and a[0] != "ollama"]
             cur = settings()
             cur_efforts = efforts_for_model(cur["provider"], cur["model"])
             cheapest_pick = cheapest_with_effort(current_model_catalog().get(cur["provider"]) or [])

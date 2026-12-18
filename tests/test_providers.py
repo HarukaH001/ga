@@ -336,4 +336,9 @@ assert "chain" in api("GET", "/api/claude/status")[1]
 rs.SLOW.clear()
 assert api("POST", "/api/claude/settings", {"provider": "ollama", "model": "qwen3.5:9b", "effort": "medium"})[0] == 200
 assert rs.fallbacks()[0]["provider"] != "ollama"  # picked, but the Mac sleeps: the next brand plays
+rs.ollama_up = lambda: True
+access.set_current({"role": "guest", "id": "g1"})
+assert all(u["provider"] != "ollama" for u in rs.fallbacks()) and not rs.guest_allowed("ollama", "qwen3.5:9b")  # no Mac for guests (user 2026-12-19)
+access.set_current({})
+rs.ollama_up = lambda: False
 print("ollama ok")
