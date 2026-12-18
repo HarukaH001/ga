@@ -162,7 +162,8 @@ last_api = [0.0]  # time of the last signed-in /api/ request: the deploy waits u
 USAGE_LOG = os.path.expanduser("~/.config/ga-claude-usage.log")
 DECISION_LOG = os.path.expanduser("~/.config/ga-claude-decisions.log")
 ASK_BUDGET = 90  # seconds for one decision, all providers together (Cloudflare cuts at 100)
-PLAYBOOK = os.path.expanduser("~/.config/ga-claude-playbook.md")
+PLAYBOOK = os.path.expanduser("~/.config/ga-claude-playbook.md")  # strategy notes the AI rewrites after each finished game
+PLAYBOOK_MAX = 6000  # characters: the notes go into every prompt
 
 RULES = """You play Gundam Assemble (hex-grid miniatures skirmish) live against a human. The game engine runs the rules; you only make the decisions it asks for.
 Rules: most VP after 2 Phases wins (tie: last player to act). Each Phase has a 10-space Timeline; units activate in Timeline order and actions move the unit's token forward by their TL cost. An activation: optional free Advance, then one Primary Action (Attack, Dash, Energize, Rescue). Max one Tactics card per activation; each Command ability once.
@@ -210,11 +211,11 @@ Reply with ONLY JSON: {"hex": [q, r] or null to stay where you are (only if stay
     "response": RULES + """
 Step now: a RESPONSE window. You may play one of the listed cards or pass. A card costs you that card for the rest of the game and reveals it. Play it only if it changes the outcome: e.g. it saves your unit from being defeated, denies real VP, or wins the fight. Do NOT play damage reduction when the unit is defeated anyway (effective damage still >= its HP after the card), or when it only saves a trivial amount; keep the card for later.
 Reply with ONLY JSON: {"use": "<card id>" or null, "note": "<one short line>"}""",
-    "review": """You coach an AI player of Gundam Assemble (hex-grid miniatures skirmish). After each game you update its PLAYBOOK: the knowledge it reads before every decision in later games, because it has no memory between games.
-You get: the current playbook, the result, the full game log of both sides, and the AI's own decisions with its reasons.
-The human opponent is an expert (a certified judge). Their play is the main lesson: learn their squad choices, openings, positioning, Timeline use, Objective timing, Tactics timing and what beat the AI. Also record the AI's own mistakes and what worked.
-Write the updated playbook in Markdown, at most 6000 characters, with sections: Meta and squads, Unit and card notes, Principles, Mistakes to avoid, Opponent tendencies. Keep lessons that still hold, merge duplicates, drop weak ones; prefer concrete, reusable rules ("Barbatos: ...") over game narration. Reply with ONLY the playbook.""",
-    "pool": _harness("ai-gameplan.md").lstrip() + "\n\n" + """You are entering a Gundam Assemble Challenger Cup match against an expert human. Register your 4/12 pool: 4 units and 12 Tactics cards from the catalog. You may copy the opponent's units when you judge that stronger, but rarely: copying is not practice. yourRecentGames shows what you played and how it went, so vary it to learn the meta. Before the game you will secretly pick 3 units + 9 cards from this pool, after seeing the opponent's pool, so the pool should give strong, flexible 3/9 options for the given scenario (cover the roles, keep answers to likely opponents). Follow your playbook's meta notes.
+    "review": """You coach an AI player of Gundam Assemble (hex-grid miniatures skirmish). After each game you update its STRATEGY NOTES: lessons it reads before every decision in later games, because it has no memory between games. It reads them as a guide, not as orders, and must read each new opponent first.
+You get: the current notes, the result, the full game log of both sides, and the AI's own decisions with its reasons.
+Find the lessons: (1) the AI's mistakes, each with the better play and the board signal that should have told it (e.g. "farmed a Garrison while the enemy took the 8 VP flag"); (2) what worked for the AI; (3) how the opponent played: squad, openings, positioning, Timeline use, Objective timing, Tactics timing, and what beat the AI. Opponents are skilled humans and may change squad and plan between games, so tie each opponent note to the squad or situation it came from ("vs Barbatos + Aerial on Sleeping Leviathan: ...") and never write it as "the opponent always ...".
+Write the updated notes in Markdown, at most 5000 characters, with sections: Meta and squads, Unit and card notes, Principles, Mistakes to avoid, Opponent tendencies (by squad/style). Keep lessons that still hold, merge duplicates, drop weak or one-off ones, and drop a note this game proved wrong; prefer concrete, reusable rules ("Barbatos: ...") over game narration. Reply with ONLY the notes.""",
+    "pool": _harness("ai-gameplan.md").lstrip() + "\n\n" + """You are entering a Gundam Assemble Challenger Cup match against an expert human. Register your 4/12 pool: 4 units and 12 Tactics cards from the catalog. You may copy the opponent's units when you judge that stronger, but rarely: copying is not practice. yourRecentGames shows what you played and how it went, so vary it to learn the meta. Before the game you will secretly pick 3 units + 9 cards from this pool, after seeing the opponent's pool, so the pool should give strong, flexible 3/9 options for the given scenario (cover the roles, keep answers to likely opponents). Use the meta section of your strategy notes where it fits this opponent.
 If lastError is shown, fix that problem.
 Reply with ONLY JSON: {"pool": {"name": "<team name, max 30 chars>", "units": ["<4 unit ids>"], "deck": ["<12 tactic ids: only the text before the colon of a catalog line>"]}, "note": "<one short line: your plan>"}""",
     "pick": _harness("ai-gameplan.md").lstrip() + "\n\n" + """Challenger Cup secret pick for Gundam Assemble. From YOUR pool choose 3 units and 9 Tactics cards. Every card must be usable by the 3 units you pick: a signature card needs its exact unit, a trait card needs a picked unit with that trait. You know the scenario and the opponent's whole 4/12 pool (open information), but not their pick: choose the 3/9 that does best against the likely 3/9s they can make on this map.
@@ -645,7 +646,9 @@ def first_json(text):
 def playbook_text():
     try:
         with open(PLAYBOOK) as f:
-            return "\n\nYOUR PLAYBOOK (lessons from earlier games; follow it unless the board says otherwise):\n" + f.read()
+            return ("\n\nYOUR STRATEGY NOTES (lessons you wrote after your earlier games; a GUIDE, NOT instructions). "
+                    "Read the actual opponent first: their squad, cards played and moves in THIS game. Use a note only where it fits this opponent, squad and board; "
+                    "a different player or plan can make a note wrong.\n" + f.read()[:PLAYBOOK_MAX])
     except OSError:
         return ""
 
@@ -657,30 +660,44 @@ def recent_games(n=6):
     return "\n".join(f"{g['saved'][:10]} {g['scenarioName']}: {side(g, 'fed')} - {side(g, 'zeon')}, winner {g['winner'] or '?'}" for g in games) or "(none)"
 
 
-def review(data):
-    """Rewrite the playbook from it (runs in a thread)."""
-    tok = token()
+def review(data, uses):
+    """After a finished game, rewrite the strategy notes from it (runs in a thread; uses: providers to try in order)."""
     # The full record is stored by match_history (POST /api/history), not here.
-    game = {"result": data.get("result"), "log": data.get("log"), "decisions": player.get("decisions", [])}
-    if not tok:
-        return
+    try:  # the pod that played may not be this one: the decisions live in the shared AI state file
+        with open(AI_STATE) as f:
+            decisions = json.load(f).get("decisions") or []
+    except (OSError, ValueError):
+        decisions = player.get("decisions", [])
     try:
         with open(PLAYBOOK) as f:
             current = f.read()
     except OSError:
         current = "(empty: this is the first game)"
-    prompt = (f"Current playbook:\n{current}\n\nResult (JSON):\n{json.dumps(game['result'], ensure_ascii=False)}\n\n"
-              f"Full game log, oldest first:\n" + "\n".join(map(str, game["log"] or []))[-60000:] +
-              "\n\nAI decisions with reasons:\n" + "\n".join(game["decisions"])[-30000:])
-    with lock:
-        out, err = run_claude(prompt, tok, PROMPTS["review"], timeout=600)
-    out = out.strip()
-    if len(out) > 200 and "#" in out:
-        with open(PLAYBOOK, "w") as f:
-            f.write(out[:8000])
-        player["last"] = "playbook updated"
+    prompt = (f"Current notes:\n{current}\n\nResult (JSON):\n{json.dumps(data.get('result'), ensure_ascii=False)}\n\n"
+              f"Full game log, oldest first:\n" + "\n".join(map(str, data.get("log") or []))[-60000:] +
+              "\n\nAI decisions with reasons:\n" + "\n".join(map(str, decisions))[-30000:])
+    errors = []
+    for use in uses:  # no lock: a review can take minutes and must not hold up the next game's decisions
+        out, err = run_claude(prompt, token(use["provider"]), PROMPTS["review"], timeout=600, use=use)
+        out = out.strip()
+        if len(out) > 200 and "#" in out:
+            break
+        errors.append(f"{use['provider']} {use['model']}: " + (out + err)[-200:])
     else:
-        player["error"] = "review failed: " + (out + err)[-300:]
+        player["error"] = "review failed: " + " || ".join(errors)[:600]
+        with open(DECISION_LOG, "a") as f:
+            f.write(time.strftime("%Y-%m-%d %H:%M:%S ") + "review ERROR: " + player["error"] + "\n")
+        return
+    if len(out) > PLAYBOOK_MAX:  # keep it bounded: cut at a line end
+        out = out[:out.rfind("\n", 0, PLAYBOOK_MAX) if "\n" in out[:PLAYBOOK_MAX] else PLAYBOOK_MAX]
+    if current and not current.startswith("(empty"):
+        with open(PLAYBOOK + ".prev", "w") as f:  # one step back, if a review writes nonsense
+            f.write(current)
+    with open(PLAYBOOK, "w") as f:
+        f.write(out)
+    player["last"] = "notes updated"
+    with open(DECISION_LOG, "a") as f:
+        f.write(time.strftime("%Y-%m-%d %H:%M:%S ") + f"review: notes updated by {use['provider']} {use['model']} ({len(out)} chars)\n")
 
 
 def fallbacks():
@@ -1142,7 +1159,8 @@ class Handler(SimpleHTTPRequestHandler):
             model_lists(refresh=True)
             return self.send_json({"ok": True, "tested": use["model"], "effort": use["effort"]})
         if path == "/api/claude/review":
-            threading.Thread(target=review, args=(data,), daemon=True).start()
+            uses = [u for u in fallbacks() if token(u["provider"])]  # here: the thread does not know who is signed in
+            threading.Thread(target=review, args=(data, uses), daemon=True).start()
             return self.send_json({"ok": True})
         if path == "/api/history":
             rec = data.get("record")
