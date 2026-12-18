@@ -882,7 +882,7 @@
  "{{1}} — ฝ่ายที่ใช้การ์ดเป็นผู้เลือก Upgrade 1 ใบ": "{{1}} — the card user selects 1 Upgrade to destroy",
  "Neutralize: {{0}} ได้ Damage -2 จากการโจมตีครั้งนี้ และทำลาย Upgrade 1 ใบบน {{1}}": "Neutralize: {{0}} takes Damage -2 this attack and destroys 1 Upgrade on {{1}}",
  "Limiter Release: {{0}} ได้ Strength +3 สำหรับการโจมตีครั้งนี้": "Limiter Release: {{0}} gains Strength +3 for this attack",
- "Breaking Blow: {{0}} ได้ Strength +2 และทำลาย Upgrade ของ Target Unit ทุกตัว": "Breaking Blow: {{0}} gains Strength +2 and destroys 1 Upgrade on each target unit",
+ "Breaking Blow: {{0}} ได้ Strength +2 และทำลาย Upgrade 1 ชิ้นของ Target Unit แต่ละตัว": "Breaking Blow: {{0}} gains Strength +2 and destroys 1 Upgrade on each target unit",
  "Strikethrough: การโจมตีครั้งนี้ Damage +1{{0}}": "Strikethrough: Damage +1 this attack{{0}}",
  " ต่อ Target ทั้ง {{0}} ตัว": " per target ({{0}} total)",
  "Claiming Vengeance: {{0}} ยึด Objective {{1}}{{2}} ทันที": "Claiming Vengeance: {{0}} immediately captures Objective {{1}}{{2}}",

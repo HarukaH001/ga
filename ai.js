@@ -389,7 +389,7 @@
           // attackScore includes the Timeline cost. For one AoE roll the cost is paid
           // once, not once per target, so add back the duplicated penalties.
           const score=evaluations.reduce((sum,item)=>sum+item.score,0)+Math.max(0,evaluations.length-1)*weapon.timeline*6;
-          choices.push({weapon,target,isGarrison:!target?.weapons,rotation,aoeTargets:targets.map(item=>item.id),score,killChance:Math.max(...evaluations.map(item=>item.killChance)),expectedDamage:evaluations.reduce((sum,item)=>sum+item.expectedIncoming,0),usefulDamage:evaluations.reduce((sum,item)=>sum+item.usefulDamage,0)});
+          choices.push({weapon,target,isGarrison:!target?.weapons,rotation,aoeTargets:targets.map(item=>item.id),score,killChance:Math.max(...evaluations.map(item=>item.killChance)),expectedDamage:evaluations.reduce((sum,item)=>sum+item.expectedIncoming,0),usefulDamage:evaluations.reduce((sum,item)=>sum+item.usefulDamage,0),perTarget:Object.fromEntries(evaluations.map(item=>[item.target.id,{dmg:item.expectedIncoming,kill:item.killChance}]))});
         }
         continue;
       }

@@ -57,6 +57,7 @@
   let aiBusy = false;
   let aiPerforming = false;
   let aiPreferredTargetKey = null;
+  let claudeCommandHexKey = null; // hex the AI model picked for its Command (BIT Stave Direct etc.); used once by exSelectHex
   let aiResponsePending = false;
   let aiEffectPending = false;
   // True from the AI's attack declaration until the whole attack (post-combat Responses such as Counter Attack included) resolves.
@@ -119,6 +120,7 @@
   }
   function canUseCommandAbilityFromMenu(unit,ability) {
     if(!ability||commandAbilityUsed(ability)||attackPrepCommandExpired(unit,ability))return false;
+    if(ability.id==="hunters-edge"&&!E.allEnemies(state,unit).some(enemy=>E.distance(unit,enemy)===1))return false;
     return unit.energy+pendingMovementEnergyGain(unit)>=Math.max(0,ability.energy||0);
   }
   function commandEnergyLabel(unit,ability) {
@@ -300,7 +302,7 @@
   }
   function exSelectHex(actor,cells,label,onChoose,onCancel=null,score=null,previewRws=null){
     if(!cells.length){if(onCancel)onCancel();return false;}
-    if(isAiTeam(actor.team)){const choice=cells.slice().sort((a,b)=>(score?score(b)-score(a):A.positionScore(state,actor,b.q,b.r,D,E)-A.positionScore(state,actor,a.q,a.r,D,E)))[0];onChoose(choice);return true;}
+    if(isAiTeam(actor.team)){const picked=claudeCommandHexKey&&cells.find(h=>E.key(h.q,h.r)===claudeCommandHexKey);claudeCommandHexKey=null;if(picked){onChoose(picked);return true;}const choice=cells.slice().sort((a,b)=>(score?score(b)-score(a):A.positionScore(state,actor,b.q,b.r,D,E)-A.positionScore(state,actor,a.q,a.r,D,E)))[0];onChoose(choice);return true;}
     mode={type:"ex-hex",unitId:actor.id,targets:new Set(cells.map(h=>E.key(h.q,h.r))),hint:label,callback:onChoose,onCancel,required:!onCancel,returnMenu:"main",previewRws,previewHex:null};menuOpen=true;renderAll();return true;
   }
   // Selecting an RWS destination is a draft; only Confirm invokes the effect.
@@ -1247,7 +1249,7 @@
         addLog(`Limiter Release: ${attacker.name} ได้ Strength +3 สำหรับการโจมตีครั้งนี้`);renderAll();afterAttacker();return;
       }
       weapon.tacticStrengthBonus=(weapon.tacticStrengthBonus||0)+2;
-      addLog(`Breaking Blow: ${attacker.name} ได้ Strength +2 และทำลาย Upgrade ของ Target Unit ทุกตัว`);
+      addLog(`Breaking Blow: ${attacker.name} ได้ Strength +2 และทำลาย Upgrade 1 ชิ้นของ Target Unit แต่ละตัว`);
       renderAll();destroyBreakingBlowUpgrades(attacker.team,targets,afterAttacker);
     },afterAttacker,{attacker,defenders:targets,targets:targets.length,targetUpgrades:targets.filter(t=>t?.weapons&&t.zone==="board").reduce((sum,t)=>sum+totalUpgrades(t),0),attackBoostValue:isAiTeam(attacker.team)&&Number.isFinite(weapon.strength)&&A.attackBoostValue?A.attackBoostValue(state,attacker,targets,weapon,E,3):undefined,breakingBlowValue:isAiTeam(attacker.team)&&Number.isFinite(weapon.strength)&&A.attackBoostValue?A.attackBoostValue(state,attacker,targets,weapon,E,2):undefined});
     };
@@ -5878,7 +5880,8 @@
       const slot=Number(claudePlan.action.command),ability=slot===2?unit.command2:slot===1?unit.command:null;
       if(chainDepth||!ability||!canUseCommandAbility(unit,ability)){onComplete();return;}
       addLog(`AI · ใช้ Command ${ability.name}`);renderAll();
-      useUnitAbility(unit,slot);aiWaitForSettled(unit,onComplete);return;
+      const ch=claudePlan.action.commandHex;claudeCommandHexKey=Array.isArray(ch)?E.key(+ch[0],+ch[1]):null;
+      useUnitAbility(unit,slot);claudeCommandHexKey=null;aiWaitForSettled(unit,onComplete);return;
     }
     const choice=aiAbilityChoice(unit);
     if(!choice||choice.score<38){onComplete();return;}
@@ -6063,12 +6066,13 @@
     return state.units.filter(e=>e.team!==unit.team&&e.zone==="board").map(e=>{
       const cmds=[e.command,e.command2].filter(a=>a&&(a.energy||0)<=(e.energy||0)),txt=a=>a.textEn||"";
       const freeMove=Math.max(0,...cmds.map(a=>+(/\bMoves? (\d)/.exec(txt(a))?.[1]||0)));
-      const freeStrength=Math.max(0,...cmds.filter(a=>/\bMoves? \d/.test(txt(a))).map(a=>+(/this unit gains \[Strength \+(\d)\]/.exec(txt(a))?.[1]||0)));
+      // Any affordable Command that adds Strength (Alaya Move 2 +1, Wing Zero Full Power +3).
+      const strengthCmd=cmds.map(a=>({a,n:+(/this unit gains \[Strength \+(\d)\]/i.exec(txt(a))?.[1]||0)})).sort((x,y)=>y.n-x.n)[0],freeStrength=strengthCmd?.n||0;
       const push=cmds.find(a=>/Push \d/.test(txt(a)));
       const card=(state.hands?.[e.team]||[]).length?deckList(e.team).filter(id=>CLAUDE_ATTACK_BOOSTS[id]&&!isUsed(id,e.team)).sort((a,b)=>CLAUDE_ATTACK_BOOSTS[b]-CLAUDE_ATTACK_BOOSTS[a])[0]:null;
       const adv=D.rules.advance.distance+(e.upgrades?.speed||0)+(e.movementBonus||0)+freeMove;
       return {e,hexes:[{q:e.q,r:e.r},...[...E.reachable(state,e,adv).keys()].map(k=>{const [q,r]=E.fromKey(k);return {q,r};})],range:Math.max(1,...e.weapons.map(weaponRange)),
-        freeMove,freeStrength,push,boost:card?{name:getTactic(card,e.team)?.name||card,str:CLAUDE_ATTACK_BOOSTS[card]}:null,
+        freeMove,freeStrength,strengthName:freeStrength?strengthCmd.a.name:"",push,boost:card?{name:getTactic(card,e.team)?.name||card,str:CLAUDE_ATTACK_BOOSTS[card]}:null,
         repeat:e.weapons.filter(w=>/repeat/i.test(w.critical||"")).map(w=>w.name)};
     });
   }
@@ -6077,18 +6081,18 @@
     const flags=state.objectives.filter(o=>E.distance({q,r},o)<=(supply?0:1)).map(o=>`${o.id} (${E.objectiveVp(o)} VP, ${o.owner?(o.owner===unit.team?"yours":"enemy's"):"open"})`);
     try{
       Object.assign(unit,{q,r});
-      for(const {e,hexes,range,freeMove,freeStrength,push,boost,repeat} of reach){
+      for(const {e,hexes,range,freeMove,freeStrength,strengthName,push,boost,repeat} of reach){
         const eat={q:e.q,r:e.r},ews=e.weapons,ets=e.tempStrength;let best=null;
         const scan=()=>{let top=null;
           for(const h of hexes){
             if((h.q===q&&h.r===r)||E.distance(h,{q,r})>range+1)continue;
             Object.assign(e,h);
             for(const a of A.attacksFrom(state,e,D,E)){
-              const aoe=a.aoeTargets?.length>1;
               if(a.target!==unit&&!(a.aoeTargets||[]).includes(unit.id))continue;
-              // AoE: the choice carries the group's total; split it evenly (rough).
-              const dmg=aoe?a.expectedDamage/a.aoeTargets.length:a.expectedDamage,kill=a.target===unit?a.killChance:0;
-              if(!top||kill>top.kill||(kill===top.kill&&dmg>top.dmg))top={kill,dmg,w:a.weapon.name};
+              // AoE: one roll, every target in the pattern takes its own full damage (game 2026-12-18 21:16: split damage hid a 34-damage Twin Buster on 3 clumped units).
+              const own=a.perTarget?.[unit.id],dmg=own?own.dmg:a.expectedDamage,kill=own?own.kill:a.target===unit?a.killChance:0;
+              const mates=(a.aoeTargets||[]).map(id=>state.units.find(u=>u.id===id&&u.team===unit.team&&u!==unit)||(state.rws||[]).find(u=>u.id===id&&u.team===unit.team)).filter(Boolean).map(u=>u.name);
+              if(!top||kill>top.kill||(kill===top.kill&&(dmg>top.dmg||dmg===top.dmg&&mates.length>top.mates.length)))top={kill,dmg,w:a.weapon.name,mates};
             }
           }
           return top;};
@@ -6098,7 +6102,7 @@
           if(best&&boost){e.weapons=ews.map(w=>({...w,tacticStrengthBonus:(w.tacticStrengthBonus||0)+boost.str}));boosted=scan();}
         }finally{Object.assign(e,eat);e.weapons=ews;e.tempStrength=ets;}
         const pushHit=push&&hexes.some(h=>E.distance(h,{q,r})===1&&!(h.q===q&&h.r===r));
-        const extras=[freeMove?`after a free Move ${freeMove}${freeStrength?` (+${freeStrength} Strength)`:""}`:"",best&&repeat.includes(best.w)?`${best.w} attacks AGAIN on a Crit, so real damage can be about double`:"",
+        const extras=[freeMove?`after a free Move ${freeMove}${freeStrength?` (+${freeStrength} Strength)`:""}`:freeStrength?`with ${strengthName} (+${freeStrength} Strength)`:"",best?.mates?.length?`one AoE roll also hits your ${best.mates.join(", ")} for full damage each: do not stand together in its pattern`:"",best&&repeat.includes(best.w)?`${best.w} attacks AGAIN on a Crit, so real damage can be about double`:"",
           boosted?`with ${boost.name} (+${boost.str} Strength, not played yet) ~${boosted.dmg.toFixed(1)} dmg, kill ${Math.round(boosted.kill*100)}%`:"",
           pushHit?`${push.name} can Push you and deal 1 + 2 collision damage${unit.hp<=3?" = LETHAL at your HP":""}`:""].filter(Boolean);
         if(best)out.push(`${e.name} (acts tick ${e.nextAt}) ${best.w} ~${best.dmg.toFixed(1)} dmg, kill ${Math.round(best.kill*100)}%${extras.length?` [${extras.join("; ")}]`:""}`);
@@ -6292,7 +6296,7 @@
       if(check&&check.tier!=="off"){
         claudeForecastStreak++;
         addLog(`AI · ${unit.name} เล่นตามแผนที่เดาไว้ (${check.tier==="exact"?"ตรงเป๊ะ":"ใกล้เคียง"}) ไม่ต้องถาม AI ใหม่${f.note?` · ${f.note}`:""}`);
-        claudePlan={move:Array.isArray(f.move)?f.move:null,action:{tactic:f.tactic||null,command:f.command||null,primary:f.primary||"energize",freeMoves:f.freeMoves},hp:claudeHp(unit),fromForecast:true};
+        claudePlan={move:Array.isArray(f.move)?f.move:null,action:{tactic:f.tactic||null,command:f.command||null,commandHex:f.commandHex||null,primary:f.primary||"energize",freeMoves:f.freeMoves},hp:claudeHp(unit),fromForecast:true};
         aiAdvance(unit,()=>aiWaitForSettled(unit,afterAdvance));
         return;
       }
