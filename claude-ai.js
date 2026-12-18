@@ -398,8 +398,10 @@
       help: "Create a key at aistudio.google.com (Get API key).", placeholder: "AIza..." },
     deepinfra: { label: "DeepInfra", key: "DeepInfra API key", models: [["deepseek-ai/DeepSeek-V4-Pro", "DeepSeek V4 Pro"], ["anthropic/claude-sonnet-5-5", "Claude Sonnet 5.5"]],
       help: "Create a key at deepinfra.com/dash/api_keys. Billed per token from your DeepInfra balance.", placeholder: "..." },
+    "openrouter-play": { label: "OpenRouter (play)", key: "OpenRouter API key for play", models: [["deepseek/deepseek-v4-pro", "DeepSeek V4 Pro"], ["anthropic/claude-sonnet-5.5", "Claude Sonnet 5.5"]],
+      help: "Plays games, billed from your OpenRouter credit. Use a different key from the read-only catalog key below. Create one at openrouter.ai/keys.", placeholder: "sk-or-v1-..." },
     openrouter: { label: "OpenRouter", key: "OpenRouter API key", models: [["openrouter/auto", "OpenRouter Auto"]],
-      help: "Read-only: only lists models and their effort levels, never plays. Create a key at openrouter.ai/keys.", placeholder: "sk-or-v1-..." },
+      help: "Read-only: only lists models and their effort levels, never plays (OpenRouter (play) above is the one that plays). Create a key at openrouter.ai/keys.", placeholder: "sk-or-v1-..." },
   };
 
   function tokenDialog(onSaved, provider = "claude-code", saved = false) {

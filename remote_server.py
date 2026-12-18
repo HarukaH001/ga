@@ -12,7 +12,7 @@ Static files plus:
   POST /api/claude/token    {sealed | token, provider}: checks it, then saves it (600 env file); {provider, remove: true} deletes it.
   POST /api/logout          forgets this device's session and clears its cookie.
                             Plain `token` only off the tunnel (LAN http); via Cloudflare it must be `sealed`.
-Providers: claude-code (`claude -p` with CLAUDE_CODE_OAUTH_TOKEN), anthropic, openai, gemini, deepinfra (API keys, plain HTTPS) + openrouter (OPENROUTER_API_KEY gate).
+Providers: claude-code (`claude -p` with CLAUDE_CODE_OAUTH_TOKEN), anthropic, openai, gemini, deepinfra, openrouter-play (API keys, plain HTTPS) + openrouter (read-only catalog key).
   POST /api/claude/newgame  resets Claude's per-game notes (a rematch skips the squad call)
   GET  /api/history[/<id>]  match history (SQLite, see match_history.py)
   POST /api/history         {record}: a finished game -> {id}
@@ -26,7 +26,7 @@ invite link /i/<code> (owner: "Invite friend" on the title screen; first owner l
   owner only: GET /api/access, POST /api/access/invite, POST /api/access/revoke {id}
 Usage: python3 remote_server.py [port]   (binds 0.0.0.0, meant for a LAN)
 Env: CLAUDE_MODEL (e.g. sonnet), CLAUDE_EFFORT (low/medium/high), CLAUDE_BIN.
-Secrets: ~/.config/ga-player.env (GA_TOKEN_FILE), mode 600, lines CLAUDE_CODE_OAUTH_TOKEN= / ANTHROPIC_API_KEY= / OPENAI_API_KEY= / GEMINI_API_KEY= / DEEPINFRA_API_KEY= / OPENROUTER_API_KEY=.
+Secrets: ~/.config/ga-player.env (GA_TOKEN_FILE), mode 600, lines CLAUDE_CODE_OAUTH_TOKEN= / ANTHROPIC_API_KEY= / OPENAI_API_KEY= / GEMINI_API_KEY= / DEEPINFRA_API_KEY= / OPENROUTER_PLAY_API_KEY= / OPENROUTER_API_KEY=.
 """
 import base64, json, os, re, signal, subprocess, sys, threading, time, traceback, urllib.parse, urllib.request, urllib.error
 import match_history
@@ -51,6 +51,7 @@ PROVIDERS = {
     "openai": ("OPENAI_API_KEY", "gpt-6.2-sol"),
     "gemini": ("GEMINI_API_KEY", "gemini-3.8-flash"),
     "deepinfra": ("DEEPINFRA_API_KEY", "deepseek-ai/DeepSeek-V4-Pro"),
+    "openrouter-play": ("OPENROUTER_PLAY_API_KEY", "deepseek/deepseek-v4-pro"),  # its own key: the catalog key below stays read-only
     "openrouter": (OPENROUTER_KEY_ENV, "openrouter/auto"),
 }
 API_MODEL = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:/-]{0,119}")
@@ -261,27 +262,48 @@ def _http_get_json(url, headers):
 DEEPINFRA_SKIP = re.compile(r"lite|nano|guard|code|coder|exp|vision|gemma|-\d{4}$|-\d{1,2}b(-|$)", re.I)
 
 
+def newest_per_family(entries):
+    """Catalog entries -> the newest of each family (zai-org/GLM-5.2 and -5.3 are one family), cheapest first."""
+    best = {}
+    for e in entries:
+        fam, ver = re.sub(r"\d+(?:[.-]\d+)*", "#", e["id"]), tuple(int(x) for x in re.findall(r"\d+", e["id"]))
+        if fam not in best or ver > best[fam][0]:
+            best[fam] = (ver, e)
+    return sorted((e for _, e in best.values()), key=lambda e: (e["weightedCost"], e["id"]))
+
+
+# shortcut: OpenRouter has 300+ models; only these brands' thinking models are offered for play. Add a brand here when wanted.
+OPENROUTER_PLAY_BRANDS = re.compile(r"^(anthropic|openai|google|deepseek|qwen|z-ai|moonshotai|x-ai|mistralai|minimax|xiaomi)/")
+OPENROUTER_PLAY_SKIP = re.compile(r"preview|image|search|research|omni|mini|flashx|legal|customtools|multi-agent|cyber|-\d{8}|-\d{2}-\d{2}$|:", re.I)
+
+
+def openrouter_play_catalog(or_entries):
+    """OpenRouter catalog -> models it may PLAY on: big-brand thinking chat models, newest of each family, no "none" effort."""
+    return newest_per_family([{**e, "efforts": [x for x in e["efforts"] if x != "none"]} for e in or_entries
+                              if e["efforts"] and OPENROUTER_PLAY_BRANDS.search(e["id"]) and not (OPENROUTER_PLAY_SKIP.search(e["id"]) or DEEPINFRA_SKIP.search(e["id"]))])
+
+
 def fetch_deepinfra_catalog(key):
     """DeepInfra's thinking chat models [{id, efforts, weightedCost, price}], cheapest first, newest of each family.
     Its models endpoint carries tags and USD per million tokens; a wrong key gets HTTP 401."""
-    best = {}
+    out = []
     for m in _http_get_json("https://api.deepinfra.com/v1/openai/models", {"Authorization": "Bearer " + key}).get("data", []):
         md = m.get("metadata") or {}
         tags, pr, mid = md.get("tags") or [], md.get("pricing") or {}, str(m.get("id") or "")
         if "chat" not in tags or "reasoning" not in tags or DEEPINFRA_SKIP.search(mid) or not pr.get("output_tokens"):
             continue
-        fam, ver = re.sub(r"\d+(?:[.-]\d+)*", "#", mid), tuple(int(x) for x in re.findall(r"\d+", mid))
-        if fam not in best or ver > best[fam][0]:
-            best[fam] = (ver, {"id": mid, "efforts": list(DEFAULT_EFFORTS) if "reasoning_effort" in tags else [],
-                               "weightedCost": (pr.get("input_tokens", 0) + 3 * pr["output_tokens"]) / 1e6,
-                               "price": [pr.get("input_tokens", 0), pr["output_tokens"], pr.get("cache_read_tokens", pr.get("input_tokens", 0))]})
-    return sorted((e for _, e in best.values()), key=lambda e: (e["weightedCost"], e["id"]))
+        out.append({"id": mid, "efforts": list(DEFAULT_EFFORTS) if "reasoning_effort" in tags else [],
+                    "weightedCost": (pr.get("input_tokens", 0) + 3 * pr["output_tokens"]) / 1e6,
+                    "price": [pr.get("input_tokens", 0), pr["output_tokens"], pr.get("cache_read_tokens", pr.get("input_tokens", 0))]})
+    return newest_per_family(out)
 
 
 def fetch_models(provider, key):
     """The provider's current model ids, from its own models endpoint (needs the key; also proves the key works)."""
     if provider == "deepinfra":
         return [e["id"] for e in fetch_deepinfra_catalog(key)]
+    if provider == "openrouter-play":
+        return [e["id"] for e in openrouter_play_catalog(fetch_openrouter_catalog(key))]
     if provider == "claude-code":
         return ["haiku", "sonnet", "opus"]  # CLI aliases always point at the latest of each
     if provider == "openrouter":
@@ -414,22 +436,24 @@ def model_lists(refresh=False):
         if not keys.get(env):
             continue
         hit = cache.get(p) or {}
-        stale = refresh or hit.get("v") != 2 or time.time() - hit.get("at", 0) > 86400 or not hit.get("catalog" if p in ("openrouter", "deepinfra") else "models")  # v2: efforts from reasoning.supported_efforts
+        stale = refresh or hit.get("v") != 2 or time.time() - hit.get("at", 0) > 86400 or not hit.get("catalog" if p in ("openrouter", "deepinfra", "openrouter-play") else "models")  # v2: efforts from reasoning.supported_efforts
         if stale:
             try:
                 hit = ({"catalog": fetch_openrouter_catalog(keys[env])} if p == "openrouter" else
-                       {"catalog": fetch_deepinfra_catalog(keys[env])} if p == "deepinfra" else {"models": fetch_models(p, keys[env])})
+                       {"catalog": fetch_deepinfra_catalog(keys[env])} if p == "deepinfra" else
+                       {"catalog": openrouter_play_catalog(fetch_openrouter_catalog(keys[env]))} if p == "openrouter-play" else
+                       {"models": fetch_models(p, keys[env])})
             except (OSError, ValueError, KeyError):
                 pass  # keep the old list and retry tomorrow, not on every status poll
             cache[p], changed = {**hit, "at": time.time(), "v": 2}, True
-        if p == "deepinfra":  # its own catalog already has efforts and prices
+        if p in ("deepinfra", "openrouter-play"):  # their own catalogs already have efforts and prices
             catalog[p] = hit.get("catalog") or []
             out[p] = [e["id"] for e in catalog[p]]
         elif p != "openrouter":
             out[p] = latest_only(hit.get("models") or [])
     or_entries = (cache.get("openrouter") or {}).get("catalog") or [] if keys.get(OPENROUTER_KEY_ENV) else []
     for p, ids in out.items():
-        if p != "deepinfra":
+        if p not in ("deepinfra", "openrouter-play"):
             catalog[p] = native_catalog(p, ids, [] if p == "claude-code" else or_entries)
     if changed:
         os.makedirs(os.path.dirname(MODELS_FILE), exist_ok=True)
@@ -522,7 +546,7 @@ def post_json(url, body, headers, timeout):
 
 def run_api(provider, model, effort, prompt, key, system, timeout):
     """One call to an API provider -> (text, usage in Anthropic field names)."""
-    if provider == "openrouter":
+    if provider in ("openrouter", "openrouter-play"):
         body = {
             "model": model,
             "messages": [
@@ -541,6 +565,7 @@ def run_api(provider, model, effort, prompt, key, system, timeout):
             "input_tokens": max(0, (u.get("prompt_tokens") or 0) - cached),
             "cache_read_input_tokens": cached,
             "output_tokens": u.get("completion_tokens") or 0,
+            "cost": u.get("cost") if isinstance(u.get("cost"), (int, float)) else None,  # OpenRouter reports the USD it charged
         }
     if provider == "deepinfra":  # OpenAI-style chat completions; reasoning_effort only on models tagged for it
         body = {"model": model, "messages": [{"role": "system", "content": system}, {"role": "user", "content": prompt}], "max_tokens": 16000}
@@ -1192,7 +1217,7 @@ class Handler(SimpleHTTPRequestHandler):
                     cached = json.load(f).get("openrouter") or {}
             except (OSError, ValueError):
                 pass
-            cat = native_catalog(provider, models if provider == "deepinfra" else latest_only(models) or models, [] if provider_bypasses_openrouter(provider) else cached.get("catalog") or [])
+            cat = native_catalog(provider, models if provider in ("deepinfra", "openrouter-play") else latest_only(models) or models, [] if provider_bypasses_openrouter(provider) else cached.get("catalog") or [])
             ids = [e["id"] for e in sorted(cat, key=lambda e: (e["weightedCost"] if e["weightedCost"] is not None else float("inf"), cheapest_rank(e["id"])))]
             effort = "low" if provider_bypasses_openrouter(provider) else None  # no effort: the test only proves the key
             out = err = ""
