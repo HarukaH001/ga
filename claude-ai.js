@@ -80,6 +80,9 @@
       // Who acts next: lowest Timeline first (ties alternate, last actor goes last).
       activationOrder: st.units.filter(u => u.zone !== "out").sort((a, b) => a.nextAt - b.nextAt).map(u => `${u.name} (${u.team === me ? "yours" : "enemy"}) TL${u.nextAt}`),
       opponentHandSize: (st.hands?.[foe] || []).length,
+      // Deck lists are open before play (legality check); their hand is not. Played = revealed and discarded.
+      opponentDeckList: (B().deckList?.(foe) || []).map(id => { const c = B().getTactic(id); return c && `${id}: ${c.name} [${c.timing}${c.trigger ? " " + c.trigger : ""}] ${st.usedTactics?.has(`${foe}:${id}`) ? "PLAYED" : "not played"} - ${c.textEn || c.text}`; }).filter(Boolean),
+      opponentCardOdds: (() => { const list = B().deckList?.(foe) || [], open = list.filter(id => !st.usedTactics?.has(`${foe}:${id}`)).length, hand = (st.hands?.[foe] || []).filter(id => !st.usedTactics?.has(`${foe}:${id}`)).length; return open ? `${hand} cards in hand out of ${open} not played: each not-played card is in their hand with about ${Math.round(100 * hand / open)}% chance` : "no unplayed cards"; })(),
       // Both sides' moves, rolls and results since Claude's last activation, for its plan review.
       sinceYourLastActivation: (st.history || []).slice(seen > (st.history || []).length ? 0 : seen).slice(-40),
       // Same for the whole game: the server puts it in the cached system prompt.

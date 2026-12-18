@@ -2154,6 +2154,7 @@
     if (!unit) return advanceTimeline();
     // Challenger Cup with time-out enforced: a player at 0:00 starts no new activation (OPRG 6.9).
     if(ccEnforce&&state.clockOut?.[unit.team]){state.resolvedThisTick.add(unit.id);return startActivation(first);}
+    if(!state.deckListsShown&&!state.lastActivatedTeam&&state.phase===1){state.deckListsShown=true;showDeckLists(()=>startActivation(first));return;}
     if(state.initialInitiative&&!state.initialInitiativeShown&&!state.lastActivatedTeam){
       state.initialInitiativeShown=true;
       const result=state.initialInitiative,roll=result.rolls.at(-1);
@@ -3016,6 +3017,7 @@
       return `<button class="tactic-card ${used?"used":legal?"legal":""}" data-card="${card.id}" aria-label="${card.name}"><img src="${globalThis.GA_I18N?.cardPath(card.card)||card.card}" alt="การ์ดจริง ${card.name}"><span class="card-state">${stateLabel}</span></button>`;
     }).join(""));
     const handEl=$("#tactic-hand");
+    const deckBtn=$("#show-decks");if(deckBtn?.addEventListener&&!deckBtn._gaClick){deckBtn._gaClick=true;deckBtn.addEventListener("click",()=>showDeckLists());}
     if(!handEl._gaClick&&handEl.addEventListener){handEl._gaClick=true;handEl.addEventListener("click",event=>{const card=event.target.closest("[data-card]");if(card)handleTactic(card.dataset.card);});}
   }
 
@@ -6047,6 +6049,29 @@
     if(onConfirm)modal.querySelector("#confirm-tactic").addEventListener("click",()=>{closeModal();onConfirm();});
   }
 
+  // Open deck lists (OPRG 6.8.2: squads and 9-card decks are revealed for legality before play).
+  // Shows played/not played only; what is in hand stays hidden.
+  function deckList(team) { return E.tacticCardIds(factionForSide(team)); }
+  function showDeckLists(onClose=closeModal) {
+    const modal=ensureModal(),en=globalThis.GA_I18N?.language==="en",esc=x=>String(x??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+    const txt=x=>x?(en?(x.textEn||x.text):x.text)||"":"";
+    const src=x=>globalThis.GA_I18N?.cardPath(x.card)||x.card;
+    const items={};
+    const side=team=>{
+      const units=state.units.filter(u=>u.team===team&&u.zone!=="out"),who=matchMode==="ai"?(team===humanTeam?(en?"YOU":"คุณ"):"AI"):(team==="fed"?"PLAYER 1":"PLAYER 2");
+      const unitHtml=units.map(u=>{const k=`u:${u.id}`;items[k]={img:src(u),name:u.name,text:["command","command2","ongoing","ongoing2","response","response2","response3"].map(f=>u[f]&&`${u[f].name}: ${txt(u[f])}`).filter(Boolean).join("\n")};return `<button class="deck-list-card unit" data-deck-item="${esc(k)}"><img src="${esc(src(u))}" alt="${esc(u.name)}"></button>`;}).join("");
+      const cardHtml=deckList(team).map(id=>{const c=getTactic(id);if(!c)return "";const k=`t:${team}:${id}`,used=isUsed(id,team);items[k]={img:src(c),name:c.name,text:`[${c.timing}] ${txt(c)}`};return `<button class="deck-list-card ${used?"used":""}" data-deck-item="${esc(k)}"><img src="${esc(src(c))}" alt="${esc(c.name)}">${used?`<span class="card-state">${en?"PLAYED":"ใช้แล้ว"}</span>`:""}</button>`;}).join("");
+      return `<section class="deck-list-side"><h3>${esc(teamName(team))} · ${who}</h3><div class="deck-list-row">${unitHtml}</div><div class="deck-list-row tactics">${cardHtml}</div></section>`;
+    };
+    modal.innerHTML=`<div class="modal-card deck-list-modal"><button class="modal-close" aria-label="ปิด">×</button><span class="eyebrow">${en?"OPEN DECK LISTS · LEGALITY CHECK":"ดูทีมและเด็ค 9 ใบของทั้งสองฝ่าย"}</span><h2>${en?"Squads & Tactics":"ทีมและเด็ค"}</h2><p class="chip">${en?"Tap a card for its text. Hands stay hidden; only played cards are marked.":"แตะการ์ดเพื่อดูคำอธิบาย · การ์ดบนมือยังเป็นความลับ บอกแค่ใบที่ใช้ไปแล้ว"}</p><div class="deck-list-detail" hidden></div>${side("fed")}${side("zeon")}<div class="modal-actions"><button class="primary-btn" id="deck-list-continue">${en?"CONTINUE":"ดำเนินการต่อ"}</button></div></div>`;
+    modal.classList.add("show");lockResolutionModal(modal,"#deck-list-continue,.modal-close");
+    const done=()=>{closeModal();onClose===closeModal||onClose();};
+    modal.querySelector("#deck-list-continue").addEventListener("click",done);modal.querySelector(".modal-close").addEventListener("click",done);
+    modal.querySelector(".deck-list-modal").addEventListener("click",e=>{
+      const b=e.target.closest("[data-deck-item]"),d=modal.querySelector(".deck-list-detail");if(!b||!d)return;const it=items[b.dataset.deckItem];if(!it)return;
+      d.hidden=false;d.innerHTML=`<img class="modal-card-image" src="${esc(it.img)}" alt="${esc(it.name)}"><div><h3>${esc(it.name)}</h3><p style="white-space:pre-line">${esc(it.text)}</p></div>`;d.scrollIntoView?.({block:"nearest"});
+    });
+  }
   function showUnitCard(unit,{inspection=false}={}) {
     const modal=ensureModal();
     modal.innerHTML=`<div class="modal-card unit-card-modal ${inspection?"timeline-inspection-modal":""}"><button class="modal-close" aria-label="ปิด">×</button>${inspection?'<span class="eyebrow timeline-inspection-label">TIMELINE // UNIT DATA</span>':""}<img class="modal-card-image unit-sheet" src="${globalThis.GA_I18N?.cardPath(unit.card)||unit.card}" alt="Unit Card ${unit.name}"><div class="unit-inspection-hud" aria-label="สถานะปัจจุบันของ ${unit.name}">${unitHudHtml(unit)}</div><div class="unit-card-summary"><span class="eyebrow">${unit.model} // ${unit.role}</span><h2>${unit.name}${unit.weaponBadge?` · ${unit.weaponBadge}`:""}</h2>${unit.command?`<p>${unit.command.name}: ${globalThis.GA_I18N?.language === "en" ? (unit.command.textEn || unit.command.text) : unit.command.text}${englishCardText(unit.command)}</p>`:""}${unit.command2?`<p>${unit.command2.name}: ${globalThis.GA_I18N?.language === "en" ? (unit.command2.textEn || unit.command2.text) : unit.command2.text}${englishCardText(unit.command2)}</p>`:""}${unit.ongoing?`<p>${unit.ongoing.name}: ${globalThis.GA_I18N?.language === "en" ? (unit.ongoing.textEn || unit.ongoing.text) : unit.ongoing.text}${englishCardText(unit.ongoing)}</p>`:""}${unit.ongoing2?`<p>${unit.ongoing2.name}: ${globalThis.GA_I18N?.language === "en" ? (unit.ongoing2.textEn || unit.ongoing2.text) : unit.ongoing2.text}${englishCardText(unit.ongoing2)}</p>`:""}${unit.response?`<p>${unit.response.name}: ${globalThis.GA_I18N?.language === "en" ? (unit.response.textEn || unit.response.text) : unit.response.text}${englishCardText(unit.response)}</p>`:""}${unit.response2?`<p>${unit.response2.name}: ${globalThis.GA_I18N?.language === "en" ? (unit.response2.textEn || unit.response2.text) : unit.response2.text}${englishCardText(unit.response2)}</p>`:""}${unit.response3?`<p>${unit.response3.name}: ${globalThis.GA_I18N?.language === "en" ? (unit.response3.textEn || unit.response3.text) : unit.response3.text}${englishCardText(unit.response3)}</p>`:""}${unit.rwsType?`<div class="modal-actions"><button class="action-btn" data-show-rws>RWS CARD · ${D.rwsTypes[unit.rwsType].name}</button></div>`:""}</div></div>`;
@@ -6246,6 +6271,6 @@
     menuOpen=false;menuView="main";renderAll();
   });
   // Read-only hooks for remote-seat.js (a remote player on a LAN server).
-  globalThis.GA_BRIDGE={volume:()=>({...volume}),setVolume:(kind,v)=>{volume[kind]=Math.max(0,Math.min(1,Number(v)||0));try{localStorage.setItem(VOLUME_KEY,JSON.stringify(volume));}catch(_){/* private mode */}SFX.applyVolume();BGM.applyVolume();TitleBGM.applyVolume();},state:()=>state,activeUnit,featureAt,getTactic,teamName,setClaudeMatch:on=>{claudeMatch=!!on;},setCcClock:(on,enforce)=>{ccClock=!!on;ccEnforce=!!on&&!!enforce;},claudeMatch:()=>claudeMatch,aiTeam:()=>aiTeam,matchInfo:()=>({mode:matchMode,aiMode:matchAiMode,ccClock,ccEnforce,humanTeam,aiTeam})};
+  globalThis.GA_BRIDGE={volume:()=>({...volume}),setVolume:(kind,v)=>{volume[kind]=Math.max(0,Math.min(1,Number(v)||0));try{localStorage.setItem(VOLUME_KEY,JSON.stringify(volume));}catch(_){/* private mode */}SFX.applyVolume();BGM.applyVolume();TitleBGM.applyVolume();},state:()=>state,activeUnit,featureAt,getTactic,teamName,deckList,setClaudeMatch:on=>{claudeMatch=!!on;},setCcClock:(on,enforce)=>{ccClock=!!on;ccEnforce=!!on&&!!enforce;},claudeMatch:()=>claudeMatch,aiTeam:()=>aiTeam,matchInfo:()=>({mode:matchMode,aiMode:matchAiMode,ccClock,ccEnforce,humanTeam,aiTeam})};
   initTitle();
 })();

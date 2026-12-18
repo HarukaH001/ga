@@ -3258,3 +3258,17 @@ body.peek-board #dice-roll-overlay.show { visibility:hidden !important; pointer-
 .ga-invite-models { margin: -4px 0 12px; font-size: .9em; }
 .ga-invite-models ul { margin: 4px 0 0; padding-left: 1.2em; }
 .ga-invite-models small { opacity: .7; }
+
+/* Open deck lists: both squads + 9 Tactics, tap for text */
+.deck-list-modal{max-width:min(980px,96vw);max-height:92vh;overflow:auto}
+.deck-list-side h3{margin:12px 0 6px}
+.deck-list-row{display:flex;flex-wrap:wrap;gap:6px}
+.deck-list-card{position:relative;padding:0;border:1px solid rgba(255,255,255,.18);background:none;border-radius:6px;cursor:pointer;width:clamp(64px,10vw,96px)}
+.deck-list-card.unit{width:clamp(96px,16vw,150px)}
+.deck-list-card img{display:block;width:100%;border-radius:6px}
+.deck-list-card.used img{opacity:.45}
+.deck-list-card .card-state{position:absolute;left:0;right:0;bottom:4px;text-align:center;font-size:11px;font-weight:700}
+.deck-list-detail{display:flex;gap:12px;align-items:flex-start;margin:10px 0;padding:8px;border:1px solid rgba(255,255,255,.18);border-radius:8px}
+.deck-list-detail .modal-card-image{width:min(220px,40vw);height:auto}
+#show-decks{display:block;margin-top:6px;font-size:12px}
+@media (max-width:600px){.deck-list-detail{flex-direction:column}}
