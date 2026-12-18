@@ -866,9 +866,12 @@ def ask(kind, payload, state, budget=ASK_BUDGET):
                   f"Game state (JSON):\n{json.dumps(state, ensure_ascii=False, separators=(',', ':'))}\n\n"
                   f"Decision (JSON):\n{json.dumps(payload, ensure_ascii=False, separators=(',', ':'))}")
         errors = []
-        for use in uses:
+        for n, use in enumerate(uses):
             out = err = ""
             left = deadline - time.monotonic()
+            # A slow model must not eat the whole async budget: keep 2 min for the next provider (Hydrogen took all 90 s, Sonnet got none).
+            if budget > ASK_BUDGET and n < len(uses) - 1:
+                left = min(left, max(60, budget - 120))
             if left < 10:
                 errors.append(f"{use['provider']} {use['model']}: skipped, out of time ({budget} s budget)")
                 continue
