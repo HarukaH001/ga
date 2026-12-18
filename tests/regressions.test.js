@@ -1032,3 +1032,8 @@ found('DX01 Formation Defense reduces every defender; Defensive Matrix only for 
  c.openResponse=(cards,play)=>{ids=cards.map(x=>x.id);play(cards.find(x=>x.id==='dx-federation-shield'));};const red2={};const sh=d1.upgrades.shield;
  c.offerQuickBlock(a,[{target:d1,result:{damage:4}}],red2,()=>{},{timeline:3});assert(ids.includes('defensive-matrix'));assert.equal(red2[d1.id],2);assert.equal(d1.upgrades.shield,sh+1);
 });
+// Mark's game 2026-12-18: a Response named as the activation Tactic is refused; a Crit repeat attack starts from the printed weapon.
+{const fn=src.slice(src.indexOf('  function commandTacticIssue('),src.indexOf('\n  function ',src.indexOf('  function commandTacticIssue(')+1));
+ assert.match(fn,/card\.timing==="RESPONSE"\)return/,'Response cards are refused as Command Tactics');
+ assert(!src.includes('beginAttack(weapon,{free:true'),'repeat attacks must not reuse the boosted weapon copy');
+ assert.equal((src.match(/beginAttack\(attacker\.weapons\.find\(w=>w\.id===weapon\.id\)\|\|weapon,\{free:true/g)||[]).length,2);}

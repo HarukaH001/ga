@@ -5,7 +5,7 @@ const D=require(base+'data.js'),E=require(base+'engine.js'),A=require(base+'ai.j
 const state=E.setupGame(()=>.5,{fed:'white-devil',zeon:'zeon'});
 for(const h of Object.values(state.board))if(h&&typeof h==='object')h.elevation=0;
 state.garrisons=[];state.energy=[];state.upgrades=[];
-const c={D,E,A,state,Infinity,Math,Map,isAiTeam:t=>t==='fed'};vm.createContext(c);
+const c={D,E,A,state,Infinity,Math,Map,isAiTeam:t=>t==='fed',deckList:()=>[],isUsed:()=>false,getTactic:id=>({name:id})};vm.createContext(c);
 for(const name of ['dashBonus','weaponRange','claudeNextHits','claudeLookahead','claudeEnemyReach','claudeHexStakes','claudeResponseStakes']){const start=src.indexOf('  function '+name+'(');assert(start>=0,name);vm.runInContext(src.slice(start,src.indexOf('\n  function ',start+1)),c);}
 const put=(id,q,r)=>{const u=state.units.find(u=>u.id===id);assert(u,id);Object.assign(u,{q,r,zone:'board',hp:u.maxHp});return u;};
 const me=put('hero-gundam',3,3),foe=put('zaku-enforcer',3,6);foe.nextAt=4;me.nextAt=2;
@@ -25,7 +25,7 @@ const reach=c.claudeEnemyReach(me),near=c.claudeHexStakes(me,3,5,reach),far=c.cl
 assert.deepEqual({q:me.q,r:me.r,fq:foe.q,fr:foe.r},{q:3,r:3,fq:3,fr:6},'positions restored');
 assert.match(near,/contests obj-1 \(5 VP, open\)/,'adjacent hex contests the flag');
 assert.match(near,/danger \(your HP \d+\): Zaku.*acts tick 4.*~\d+\.\d dmg, kill \d+%/,'enemy hit on that hex is priced');
-assert.match(far,/safe: no enemy can attack you here/,'out of reach is safe');
+assert.match(far,/safe: no enemy can attack or push you here/,'out of reach is safe');
 assert(!/contests/.test(far));
 assert.match(c.claudeHexStakes(me,3,5,reach),/engages Zaku/,'adjacent same elevation engages');assert(!/engages/.test(far));
 assert.match(c.claudeLookahead(me).nextActivations[0],/moves \d+ \(\+\d+ Dash\)/,'enemy reach listed');
@@ -35,4 +35,14 @@ assert.equal(rs.hpLeft,hp-3);assert.equal(me.hp,hp,'defender HP restored');
 assert.match(rs.threatsHere,/Zaku.*kill \d+%/,'follow-up attacker listed');assert.equal(rs.enemiesThatBanYourResponses,'none');
 assert.equal(c.claudeResponseStakes(me,hp).hpLeft,0,'lethal hit flagged');assert.equal(c.claudeResponseStakes(foe,1),undefined,'only the AI side');
 foe.originalId='unicorn-gundam';assert.match(c.claudeResponseStakes(me,3).enemiesThatBanYourResponses[0],/no Response card/,'Newtype Destroyer flagged');delete foe.originalId;
+// Mark's game 2026-12-18: free Command move, push + collision, repeat on Crit and open-deck boosts count as danger.
+{const v=state.units.find(u=>u.team==='zeon'&&u.zone!=='board')||foe;
+ Object.assign(foe,{command:{name:"Hunter's Edge",energy:1,textEn:'Push 2 an adjacent enemy and deal [Damage 1] to it.'},command2:{name:'Alaya',energy:0,textEn:'If you control 2 or more Objectives, Move 2 and this unit gains [Strength +1] this activation.'},energy:1});
+ const plain=c.claudeEnemyReach(me)[0];assert.equal(plain.freeMove,2);assert.equal(plain.freeStrength,1);assert(plain.push,'push Command found');
+ c.deckList=()=>['limiter-release'];state.hands=state.hands||{};const hand=state.hands.zeon;state.hands.zeon=['x'];
+ const r2=c.claudeEnemyReach(me);assert.equal(r2[0].boost.str,3);
+ const hp0=me.hp;me.hp=2;const st=c.claudeHexStakes(me,3,5,r2);me.hp=hp0;
+ assert.match(st,/free Move 2 \(\+1 Strength\)/);assert.match(st,/limiter-release \(\+3 Strength, not played yet\)/);assert.match(st,/Push you.*LETHAL/);
+ assert.deepEqual({q:foe.q,r:foe.r,ts:foe.tempStrength||0},{q:3,r:6,ts:0},'enemy restored');assert(foe.weapons.every(w=>!w.tacticStrengthBonus),'weapons restored');
+ state.hands.zeon=hand;c.deckList=()=>[];delete foe.command;delete foe.command2;foe.energy=0;void v;}
 console.log('✓ Claude lookahead lists next-activation threats, Objective reach and hex danger');
