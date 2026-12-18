@@ -73,7 +73,7 @@
       durationMs: Date.now() - startedAt, session, sides, log: st.history || [] };
   }
 
-  let lastState = null, lastStatus = "", lastActive = null, startedAt = Date.now(), lastRecord = null;
+  let lastState = null, lastStatus = "", lastActive = null, lastPhase = null, startedAt = Date.now(), lastRecord = null;
   setInterval(async () => {
     if (!online || !B()?.matchInfo) return;
     const st = B().state();
@@ -83,6 +83,12 @@
       track("activation", u?.name, { side: u?.team, by: modeOf() === "hotseat" || u?.team === B().matchInfo().humanTeam ? "human" : "ai" });
     }
     lastActive = st?.activeUnitId || null;
+    // Hand size per side at each Phase start: state vs cards on screen (bug report 2026-12-18: "no draw at new phase").
+    if (st?.status === "playing" && st.phase !== lastPhase && lastPhase) {
+      setTimeout(() => { const hum = B().matchInfo().humanTeam;
+      track("phase", String(st.phase), { hands: { fed: st.hands?.fed?.length, zeon: st.hands?.zeon?.length }, decks: { fed: st.tacticDecks?.fed?.length, zeon: st.tacticDecks?.zeon?.length }, humanTeam: hum, shown: document.querySelectorAll("#tactic-hand .tactic-card").length, title: $("#hand-title")?.textContent }); }, 3000);  // after the Phase banner, once the hand has rendered
+    }
+    lastPhase = st?.status === "playing" ? st.phase : null;
     if (st && st === lastState && st.status === "finished" && lastStatus === "playing") {
       const rec = buildRecord(st);
       track("game_end", rec.winner, { vp: rec.vp });
