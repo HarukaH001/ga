@@ -275,8 +275,9 @@ Write the updated notes in Markdown, at most 5000 characters, with sections: Met
 If lastError is shown, fix that problem.
 Reply with ONLY JSON: {"pool": {"name": "<team name, max 30 chars>", "units": ["<4 unit ids>"], "deck": ["<12 tactic ids: only the text before the colon of a catalog line>"]}, "note": "<one short line: your plan>"}""",
     "pick": RULES + "\n\n" + """Challenger Cup secret pick for Gundam Assemble. From YOUR pool choose 3 units and 9 Tactics cards. Every card must be usable by the 3 units you pick: a signature card needs its exact unit, a trait card needs a picked unit with that trait. You know the scenario and the opponent's whole 4/12 pool (open information), but not their pick: choose the 3/9 that does best against the likely 3/9s they can make on this map.
+yourPool lists each unit's traits and what each card needs: after choosing the 3 units, drop every card whose "needs" none of them meets.
 If lastError is shown, fix that problem.
-Reply with ONLY JSON: {"squad": {"units": ["<3 unit ids>"], "deck": ["<9 tactic ids: only the text before the colon of a catalog line>"]}, "note": "<one short line: your game plan>"}""",
+Reply with ONLY JSON: {"squad": {"units": ["<3 unit ids>"], "deck": ["<9 card ids from yourPool.deck>"]}, "note": "<one short line: your game plan>"}""",
     "squad": RULES + "\n\n" + """You are about to play Gundam Assemble (hex-grid miniatures skirmish) against a human. Build your squad now.
 Pick the strongest legal squad from the catalog, considering the opponent's units if they are known: synergy between units, damage output, durability vs VP given away, Timeline costs, and Tactics that combo with your units.
 Explore the meta: do not repeat your last squad. Copying the opponent's squad is allowed when you judge it stronger, but rarely (at most one game in four): copying is not practice. yourRecentGames lists your recent squads and results; play a squad you have not tried recently at least every third game, and keep what won.
