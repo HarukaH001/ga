@@ -3115,7 +3115,7 @@ html[lang=en] .modal-card p,html[lang=en] .rules-list li{overflow-wrap:anywhere;
    choice buttons, dice pickers) scroll inside themselves with at least one row visible,
    while the heading and the card body keep their share. */
 @media (max-width: 680px), (max-height: 520px) {
-  #game-modal .modal-card:not(.unit-card-modal) { display:flex; flex-direction:column; overflow:hidden; }
+  #game-modal .modal-card:not(.unit-card-modal):not(.deck-list-modal) { display:flex; flex-direction:column; overflow:hidden; }
   #game-modal .modal-card:not(.unit-card-modal) > * { flex:none; }
   #game-modal .modal-card > .response-picker,
   #game-modal .modal-card > .modal-actions,
@@ -3291,6 +3291,8 @@ body.peek-board #dice-roll-overlay.show { visibility:hidden !important; pointer-
 .deck-list-card img{display:block;width:100%;border-radius:6px}
 .deck-list-card.used img{opacity:.45}
 .deck-list-card .card-state{position:absolute;left:0;right:0;bottom:4px;text-align:center;font-size:11px;font-weight:700}
-.deck-list-detail{display:flex;gap:12px;align-items:flex-start;margin:10px 0;padding:8px;border:1px solid rgba(255,255,255,.18);border-radius:8px}
+.deck-list-detail{position:sticky;top:0;z-index:3;display:flex;gap:12px;align-items:flex-start;margin:10px 0;padding:8px;border:1px solid rgba(255,255,255,.18);border-radius:8px;background:#071a2b;max-height:70dvh;overflow-y:auto;cursor:pointer}
+.deck-list-detail[hidden]{display:none}
+.deck-list-detail-close{position:sticky;top:0;order:-1;flex:none;align-self:flex-end;width:40px;height:40px;border:1px solid #6fdcff;border-radius:4px;background:#0f3654;color:#fff;font-size:22px;line-height:1;cursor:pointer}
 .deck-list-detail .modal-card-image{width:min(220px,40vw);height:auto}
 @media (max-width:600px){.deck-list-detail{flex-direction:column}}

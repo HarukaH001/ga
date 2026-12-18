@@ -6352,8 +6352,9 @@
     const done=()=>{closeModal();onClose===closeModal||onClose();};
     modal.querySelector("#deck-list-continue").addEventListener("click",done);modal.querySelector(".modal-close").addEventListener("click",done);
     modal.querySelector(".deck-list-modal").addEventListener("click",e=>{
-      const b=e.target.closest("[data-deck-item]"),d=modal.querySelector(".deck-list-detail");if(!b||!d)return;const it=items[b.dataset.deckItem];if(!it)return;
-      d.hidden=false;d.innerHTML=`<img class="modal-card-image" src="${esc(it.img)}" alt="${esc(it.name)}"><div><h3>${esc(it.name)}</h3><p style="white-space:pre-line">${esc(it.text)}</p></div>`;d.scrollIntoView?.({block:"nearest"});
+      const d=modal.querySelector(".deck-list-detail");if(d&&e.target.closest(".deck-list-detail")){d.hidden=true;return;} // tap the open detail (or its ×) to fold it
+      const b=e.target.closest("[data-deck-item]");if(!b||!d)return;const it=items[b.dataset.deckItem];if(!it)return;
+      d.hidden=false;d.innerHTML=`<button type="button" class="deck-list-detail-close" aria-label="${en?"Close":"ปิด"}">×</button><img class="modal-card-image" src="${esc(it.img)}" alt="${esc(it.name)}"><div><h3>${esc(it.name)}</h3><p style="white-space:pre-line">${esc(it.text)}</p></div>`;d.scrollIntoView?.({block:"nearest"});
     });
   }
   function showUnitCard(unit,{inspection=false}={}) {
