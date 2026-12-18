@@ -10,10 +10,13 @@
   let squadError = "", squadBusy = false, seen = 0; // seen: game history length at Claude's last activation
   const playing = () => !!B()?.claudeMatch() && !document.body.classList.contains("title-active");
 
-  const weaponText = w => `${w.name} TL${w.timeline} R${w.range ?? (w.aoe ? "AoE" : "-")} S${w.strength}${w.critical ? " crit:" + w.critical : ""}${w.effect ? " eff:" + w.effect : ""}`;
-  const abilityText = u => [u.command && `Command 1 ${u.command.name} (${u.command.energy ?? 0} Energy): ${u.command.textEn || u.command.text || ""}`,
-    u.command2 && `Command 2 ${u.command2.name} (${u.command2.energy ?? 0} Energy): ${u.command2.textEn || u.command2.text || ""}`,
-    u.ongoing && `Ongoing ${u.ongoing.name}: ${u.ongoing.textEn || u.ongoing.text || ""}`].filter(Boolean);
+  const weaponText = w => `${w.name} TL${w.timeline} R${w.range ?? (w.aoe ? "AoE" : "-")} S${w.strength}${w.textEn ? " - " + w.textEn : `${w.critical ? " crit:" + w.critical : ""}${w.effect ? " eff:" + w.effect : ""}`}`;
+  const ABILITY_SLOTS = [["command", "Command 1"], ["command2", "Command 2"], ["response", "Response"], ["response2", "Response"], ["response3", "Response"], ["ongoing", "Ongoing"], ["ongoing2", "Ongoing"]];
+  const abilityText = u => [...ABILITY_SLOTS.filter(([k]) => u[k]).map(([k, label]) => `${label} ${u[k].name}${/command|response/.test(k) ? ` (${u[k].energy ?? 0} Energy)` : ""}: ${u[k].textEn || u[k].text || ""}`),
+    u.challenge && "Challenge: an adjacent ally can swap in and become the target of an attack"].filter(Boolean);
+  // Printed English card (card-text.js) when we have it: weapons, Criticals, AoE pattern and every ability as printed.
+  const printed = u => globalThis.GA_CARD_TEXT?.[u.originalId || u.id];
+  const AOE_NOTE = "AoE (q,r) on a printed card: flat-top axial from the attacker at (0,0), N=(0,-1), NE=(1,-1), SE=(1,0); the attacker may rotate the pattern in 60 degree steps. The engine lists the real legal AoE placements as attack options.";
 
   function unitView(u, st) {
     return {
@@ -42,8 +45,9 @@
   function catalog() {
     const c = C();
     return {
-      units: c.units.filter(u => !c.isDemo(u)).map(u => ({ id: u.id, name: u.name, hp: u.hp, vp: u.vp, startTL: u.tl, traits: c.traits(u.id), weapons: (u.weapons || []).map(weaponText), abilities: abilityText(u) })),
-      tactics: c.tactics.filter(t => !c.isDemo(t)).map(t => { const r = c.requirement(t); return `${t.id}: ${t.name} [${t.timing}] needs ${r.kind === "universal" ? "nothing" : r.kind + " " + r.label} - ${(t.textEn || t.text || "").slice(0, 220)}`; }),
+      aoeNote: AOE_NOTE,
+      units: c.units.filter(u => !c.isDemo(u)).map(u => printed(u) ? { id: u.id, card: printed(u) } : { id: u.id, name: u.name, hp: u.hp, vp: u.vp, startTL: u.tl, traits: c.traits(u.id), weapons: (u.weapons || []).map(weaponText), abilities: abilityText(u) }),
+      tactics: c.tactics.filter(t => !c.isDemo(t)).map(t => { const r = c.requirement(t); return `${t.id}: ${t.name} [${t.timing}${t.trigger ? " " + t.trigger : ""}] needs ${r.kind === "universal" ? "nothing" : r.kind + " " + r.label} - ${t.textEn || t.text || ""}`; }),
     };
   }
 
@@ -76,7 +80,7 @@
       energyTokens: (st.energy || []).map(x => [x.q, x.r]),
       upgradeTokens: (st.upgrades || []).map(x => [x.q, x.r, x.type].filter(v => v !== undefined)),
       objectives: (st.objectives || []).map(o => ({ id: o.id, q: o.q, r: o.r, owner: o.owner ?? o.team ?? null, carrierId: o.carrierId || undefined })),
-      yourHand: (st.hands?.[me] || []).map(id => { const c = B().getTactic(id, me); return `${id}: ${c?.name} [${c?.timing || ""}]`; }),
+      yourHand: (st.hands?.[me] || []).map(id => { const c = B().getTactic(id, me); return `${id}: ${c?.name} [${c?.timing || ""}${c?.trigger ? " " + c.trigger : ""}] - ${c?.textEn || c?.text || ""}`; }),
       // Who acts next: lowest Timeline first (ties alternate, last actor goes last).
       activationOrder: st.units.filter(u => u.zone !== "out").sort((a, b) => a.nextAt - b.nextAt).map(u => `${u.name} (${u.team === me ? "yours" : "enemy"}) TL${u.nextAt}`),
       opponentHandSize: (st.hands?.[foe] || []).length,
@@ -86,7 +90,7 @@
       // Both sides' moves, rolls and results since Claude's last activation, for its plan review.
       sinceYourLastActivation: (st.history || []).slice(seen > (st.history || []).length ? 0 : seen).slice(-40),
       // Same for the whole game: the server puts it in the cached system prompt.
-      fixed: { map: mapView(), unitCards: Object.fromEntries(st.units.map(u => [u.id, { weapons: (u.weapons || []).map(weaponText), abilities: abilityText(u) }])) },
+      fixed: { map: mapView(), aoeNote: AOE_NOTE, unitCards: Object.fromEntries(st.units.map(u => [u.id, printed(u) ? { card: printed(u) } : { weapons: (u.weapons || []).map(weaponText), abilities: abilityText(u) }])) },
     };
   }
 
