@@ -50,7 +50,7 @@
   let aiTeam = null;
   // VS CLAUDE: Claude plays the AI side. It decides each activation through GA_CLAUDE
   // (claude-ai.js); the built-in AI still carries out the clicks and fills any gap.
-  let claudeMatch = false, claudePlan = null, claudeWaiting = false, claudeAttackList = [], ccClock = false, ccEnforce = false;
+  let claudeMatch = false, claudeForecast = null, claudeForecastStreak = 0, claudePlan = null, claudeWaiting = false, claudeAttackList = [], ccClock = false, ccEnforce = false;
   let matchFactions = { fed:"fed", zeon:"zeon" };
   let selectedScenarioId = D.map?.id || "sleeping-leviathan";
   let aiThinkingTimer = null;
@@ -2169,7 +2169,7 @@
 
   function returnToTitle() {
     gameEpoch+=1;
-    claudeMatch=false;ccClock=false;ccEnforce=false;claudePlan=null;claudeWaiting=false;document.body.classList.remove("claude-thinking");
+    claudeMatch=false;ccClock=false;ccEnforce=false;claudePlan=null;claudeForecast=null;claudeForecastStreak=0;claudeWaiting=false;document.body.classList.remove("claude-thinking");
     if(aiThinkingTimer){clearTimeout(aiThinkingTimer);aiThinkingTimer=null;}
     aiBusy=false;
     aiPerforming=false;
@@ -5659,11 +5659,20 @@
     scheduleAiCallback(()=>{
       const unit=modeUnit();
       if(!unit||!isAiTeam(unit.team)||!mode)return;
-      const preferred=aiPreferredTargetKey&&mode.targets?.has(aiPreferredTargetKey)?aiPreferredTargetKey:null;
       let choice=null;
       // VS CLAUDE: free moves (Zaku Bazooka Dash, Crimson Dash, Alaya-Vijnana, Iron-Blooded Tenacity...)
       // are Claude's call too; the built-in bot left Char's Zaku next to Barbatos after a Bazooka shot.
       if(claudeWaiting)return; // a second queued resolve must not let the bot move while Claude is still choosing
+      // The activation answer already gave this unit's end hex (freeMoves): no extra prompt per moving unit.
+      if(mode.type==="move"&&claudeActive(unit.team)&&!mode.claudeAsked){
+        const fm=claudePlan?.action?.freeMoves,key=fm&&typeof fm==="object"?[unit.id,unit.name].find(k=>k in fm):undefined;
+        if(key!==undefined){
+          const h=fm[key];delete fm[key];
+          if(Array.isArray(h)&&mode.targets.has(E.key(+h[0],+h[1]))){aiPreferredTargetKey=null;aiClickHex(+h[0],+h[1]);return;}
+          if((h===null||Array.isArray(h)&&+h[0]===unit.q&&+h[1]===unit.r)&&mode.allowStay){aiPreferredTargetKey=null;addLog(`AI · ${unit.name} เลือกคงตำแหน่งสำหรับ ${mode.label||"Move"}`);aiPerforming=true;try{completeMove(unit.q,unit.r);}finally{aiPerforming=false;}return;}
+        }
+      }
+      const preferred=aiPreferredTargetKey&&mode.targets?.has(aiPreferredTargetKey)?aiPreferredTargetKey:null;
       if(!preferred&&mode.type==="move"&&mode.label!=="Critical Rescue"&&claudeActive(unit.team)&&!mode.claudeAsked){
         const m=mode;let options;
         try{options=claudeRepositionOptions(unit,m);}catch(e){console.warn("AI reposition options failed",e);options={step:"free move",unit:unit.name,move:m.label||"Move",at:[unit.q,unit.r],stay:m.allowStay?"allowed":"not allowed",hexes:[...m.targets]};}
@@ -6122,6 +6131,67 @@
     return {step:"free move",unit:unit.name,hp:unit.hp,move:m.label||"Move",at:[unit.q,unit.r],
       stay:m.allowStay?`allowed: ${note(unit.q,unit.r)}`:"not allowed",hexes:[...m.targets].map(k=>note(...E.fromKey(k))),lookahead:claudeLookahead(unit)};
   }
+  // Cards that move several units ("Each allied ... unit Moves 1"): each unit's end hexes go in the activation
+  // prompt, so one answer (freeMoves) moves them all instead of one prompt per unit (user 2026-12-19).
+  // shortcut: matches the printed English wording; a card worded otherwise still asks once per unit.
+  function claudeFreeMoveHexes(cards,unit) {
+    const out={};
+    for(const c of cards){
+      const t=String(c?.textEn||""),m=/each allied(?: (.+?))? units? (?:may )?moves? (?:up to )?(\d+)/i.exec(t);
+      if(!m)continue;
+      const trait=m[1]?.toLowerCase(),ignore=/ignoring/i.test(t),hexes={};
+      for(const u of state.units.filter(u=>u.team===unit.team&&u.zone==="board"&&u.weapons&&(!trait||dxTraits(u).some(x=>String(x).toLowerCase()===trait)))){
+        const reach=claudeEnemyReach(u),at=`${u.id} (${u.name}${u.id===unit.id?", active: counted from its hex AFTER your Advance":""})`;
+        hexes[at]=u.id===unit.id?`Move ${m[2]} from your Advance hex`:[`stay ${claudeHexNote(u.q,u.r)}${claudeHexStakes(u,u.q,u.r,reach)}`,
+          ...[...E.reachable(state,u,+m[2],ignore?{ignoreEngagement:true,ignoreElevation:true,ignoreWater:true}:{}).keys()].map(k=>{const [q,r]=E.fromKey(k);return claudeHexNote(q,r)+claudeHexStakes(u,q,r,reach);})];
+      }
+      out[c.id]=hexes;
+    }
+    return Object.keys(out).length?out:undefined;
+  }
+  // Forecast (user 2026-12-19): the activation answer may guess what the enemies acting before the AI's next
+  // activation will do and plan that activation too. If the human does what it guessed, the engine plays the
+  // plan without a prompt. exact = every enemy that acted ended on the guessed hex and hit the guessed unit;
+  // close = each within 1 hex, same targets, same engagement with the planned hex; off = anything else.
+  // Always asks again on: Phase change, a unit defeated or deployed, any enemy HP change, an enemy Tactic,
+  // an Objective or Garrison change, a new status on the active unit, an unguessed enemy acting, an illegal
+  // planned hex, or two forecast activations in a row.
+  function claudeSnap() {
+    return {phase:state.phase,foeCards:[...(state.usedTactics||[])].filter(k=>!k.startsWith(`${aiTeam}:`)).length,
+      flags:JSON.stringify((state.objectives||[]).map(o=>[o.id,o.owner??o.team??null,o.carrierId||null])),garrisons:(state.garrisons||[]).map(g=>`${g.id}:${g.hp}`).join(),
+      units:Object.fromEntries(state.units.map(u=>[u.id,{zone:u.zone,q:u.q,r:u.r,hp:u.hp,nextAt:u.nextAt,statuses:Object.keys(u.statuses||{}).filter(k=>u.statuses[k]).sort().join()}]))};
+  }
+  function claudeForecastCheck(unit,f) {
+    if(!f?.snap)return {tier:"off",why:["no forecast"]};
+    const s0=f.snap,s1=claudeSnap(),why=[],hard=[],find=id=>state.units.find(u=>u.id===id||u.name===id);
+    if(find(f.unit)?.id!==unit.id)hard.push(`forecast was for ${f.unit}, ${unit.name} acts`);
+    if(s1.phase!==s0.phase)hard.push("new Phase");
+    if(claudeForecastStreak>=2)hard.push("2 forecast activations in a row: time to review");
+    if(s1.foeCards!==s0.foeCards)hard.push("the enemy played a Tactics card");
+    if(s1.flags!==s0.flags||s1.garrisons!==s0.garrisons)hard.push("an Objective or Garrison changed");
+    const expect={};for(const [k,v] of Object.entries(f.expect||{})){const e=find(k);if(e)expect[e.id]=v||{};}
+    const hits=new Set(),hitNow=new Set();let tier="exact";
+    for(const u of state.units){
+      const a=s0.units[u.id],b=s1.units[u.id];if(!a)continue;
+      if(a.zone!==b.zone){hard.push(`${u.name} ${b.zone==="board"?"deployed":"defeated"}`);continue;}
+      if(u.team===unit.team){if(b.hp<a.hp)hitNow.add(u.id);if(u.id===unit.id&&b.statuses!==a.statuses)hard.push(`${u.name} statuses changed`);continue;}
+      if(b.hp!==a.hp)hard.push(`${u.name} HP changed`);
+      const acted=b.nextAt!==a.nextAt||b.q!==a.q||b.r!==a.r,x=expect[u.id];
+      if(!acted)continue;
+      if(!x){hard.push(`${u.name} acted, not in the forecast`);continue;}
+      const hit=x.hits&&find(x.hits);if(hit)hits.add(hit.id);
+      const to=Array.isArray(x.to)?{q:+x.to[0],r:+x.to[1]}:{q:a.q,r:a.r},d=E.distance(to,u);
+      if(d>1){tier="off";why.push(`${u.name} ended at ${u.q},${u.r}, guessed ${to.q},${to.r}`);}
+      else if(d===1){if(tier==="exact")tier="close";
+        const m=Array.isArray(f.move)?{q:+f.move[0],r:+f.move[1]}:unit;if((E.distance(m,to)===1)!==(E.distance(m,u)===1)){tier="off";why.push(`${u.name} is ${E.distance(m,u)===1?"now":"no longer"} next to your planned hex`);}}
+    }
+    if([...hits].sort().join()!==[...hitNow].sort().join()){tier="off";why.push(`your units hit: ${[...hitNow].map(id=>find(id)?.name).join(", ")||"none"}, guessed ${[...hits].map(id=>find(id)?.name).join(", ")||"none"}`);}
+    if(!hard.length&&tier!=="off"&&Array.isArray(f.move)){
+      const allowance=D.rules.advance.distance+(unit.upgrades.speed||0)+(unit.movementBonus||0);
+      if(unit.statuses.slow||!E.reachable(state,unit,allowance).has(E.key(+f.move[0],+f.move[1])))hard.push(`planned hex ${f.move} not reachable`);
+    }
+    return hard.length?{tier:"off",why:[...hard,...why]}:{tier,why};
+  }
   // One prompt plans the whole activation: Advance hex, Tactic, Command and Primary Action.
   // Attack ids (A0, A1...) are unique across all hexes; claudePrimary matches them again after the move.
   function claudeMoveOptions(unit) {
@@ -6137,11 +6207,11 @@
       try{best=pick(claudeAttacks(unit)).map(label);}finally{Object.assign(unit,at);}
       return `${claudeHexNote(q,r)}${claudeHexStakes(unit,q,r,reach)}${best.length?` | attacks: ${best.join(" / ")}`:" | no attack from here"}`;
     });
-    const {tacticsUsableNow,commandsUsableNow,canRescue}=claudeActionOptions(unit);
+    const {tacticsUsableNow,commandsUsableNow,canRescue,freeMoveHexes}=claudeActionOptions(unit);
     claudeAttackList=list;
     return {step:"activation",unit:unit.name,hp:unit.hp,at:[unit.q,unit.r],ifYouStay:claudeHexStakes(unit,unit.q,unit.r,reach).slice(3),mustLeaveBase:onBase(unit),allowance,attacksFromCurrentHex,advanceHexes,
       dash:`after the move: "dash q,r" up to ${D.rules.dash.distance+dashBonus(unit)} hexes from the new hex (+${D.rules.dash.timeline} TL)`,
-      canRescueFromCurrentHex:canRescue,tacticsUsableNow,commandsUsableNow,lookahead:claudeLookahead(unit)};
+      canRescueFromCurrentHex:canRescue,tacticsUsableNow,commandsUsableNow,freeMoveHexes,lookahead:claudeLookahead(unit)};
   }
   // Enemy HP: if it changes before the planned Primary Action, a roll this activation changed the plan.
   const claudeHp=unit=>state.units.filter(u=>u.team!==unit.team).map(u=>`${u.id}:${u.zone}:${u.hp}`).join();
@@ -6153,10 +6223,18 @@
       attacks:claudeAttackList.map(claudeAttackText),
       dashHexes:(reach=>[...E.reachable(state,unit,dashAllowance).keys()].map(k=>{const [q,r]=E.fromKey(k);return claudeHexNote(q,r)+claudeHexStakes(unit,q,r,reach);}))(claudeEnemyReach(unit)),
       canRescue:state.garrisons.some(g=>g.team===unit.team&&E.distance(unit,g)<=1),
-      tacticsUsableNow:tactics.map(c=>`${c.id}: ${c.name} - ${c.textEn||c.text}`),
+      tacticsUsableNow:tactics.map(c=>`${c.id}: ${c.name} - ${c.textEn||c.text}`),freeMoveHexes:claudeFreeMoveHexes(tactics,unit),
       commandsUsableNow:[1,2].filter(slot=>canUseCommandAbility(unit,slot===2?unit.command2:unit.command)).map(slot=>{const a=slot===2?unit.command2:unit.command;return `${slot}: ${a.name} (${a.energy||0} Energy) - ${a.textEn||a.text}`;}),lookahead:claudeLookahead(unit)};
   }
   function claudePrimary(unit,choice) {
+    // Forecast plans name the attack ("attack Beam Rifle -> vidar"): attack ids only exist inside one prompt.
+    const named=/^attack\s+(.+?)\s*->\s*(.+)$/i.exec(choice);
+    if(named){
+      const w=named[1].toLowerCase(),t=named[2].trim().toLowerCase();
+      const now=claudeAttacks(unit).find(x=>[x.weapon.id,x.weapon.name].some(n=>String(n).toLowerCase()===w)&&[x.target?.id,x.target?.name].some(n=>String(n||"").toLowerCase()===t)&&!x.tactic);
+      if(!now)return false;
+      aiRunAttack(unit,now);return true;
+    }
     const a=/^A(\d+)$/i.exec(choice);
     if(a){
       const want=claudeAttackList[Number(a[1])];
@@ -6188,6 +6266,12 @@
   }
 
   function aiFinishTurn(unit) {
+    // Keep the forecast only if this activation went as planned (no replan after a roll, attack target as assumed).
+    if(claudeForecast&&!claudeForecast.snap){
+      const tgt=state.units.find(u=>u.id===claudeForecast.targetId),dead=tgt&&tgt.zone!=="board";
+      if(claudePlan?.replanned||claudeForecast.ifTarget==="killed"&&!dead||claudeForecast.ifTarget==="alive"&&dead)claudeForecast=null;
+      else claudeForecast.snap=claudeSnap();
+    }
     claudePlan=null;
     if(!unit||unit.id!==state.activeUnitId){aiBusy=false;return;}
     if(!state.activation.actionUsed){handleAction("energize");}
@@ -6204,9 +6288,21 @@
     const afterAdvance=()=>aiWaitForSettled(unit,()=>{if(unit.rwsType)aiUseAbility(unit,()=>aiWaitForSettled(unit,()=>aiUseTactic(unit,primary)));else aiUseTactic(unit,()=>aiWaitForSettled(unit,()=>aiUseAbility(unit,primary)));});
     if(claudeActive(unit.team)){
       claudePlan={};
-      const advance=()=>claudeAsk("move",claudeMoveOptions(unit),answer=>{
+      const f=claudeForecast,check=f&&claudeForecastCheck(unit,f);claudeForecast=null;
+      if(check&&check.tier!=="off"){
+        claudeForecastStreak++;
+        addLog(`AI · ${unit.name} เล่นตามแผนที่เดาไว้ (${check.tier==="exact"?"ตรงเป๊ะ":"ใกล้เคียง"}) ไม่ต้องถาม AI ใหม่${f.note?` · ${f.note}`:""}`);
+        claudePlan={move:Array.isArray(f.move)?f.move:null,action:{tactic:f.tactic||null,command:f.command||null,primary:f.primary||"energize",freeMoves:f.freeMoves},hp:claudeHp(unit),fromForecast:true};
+        aiAdvance(unit,()=>aiWaitForSettled(unit,afterAdvance));
+        return;
+      }
+      claudeForecastStreak=0;
+      const missed=f?.snap&&check?`your forecast did not hold: ${check.why.join("; ")}`:undefined;
+      const advance=()=>claudeAsk("move",{...claudeMoveOptions(unit),forecastMissed:missed},answer=>{
         if(answer&&"move" in answer)claudePlan.move=answer.move;
         if(answer){claudePlan.action=answer;claudePlan.hp=claudeHp(unit);}
+        const fc=answer?.forecast;
+        if(fc&&typeof fc==="object"&&fc.unit){const id=/^A(\d+)$/i.exec(String(answer.primary||""));claudeForecast={...fc,targetId:id?claudeAttackList[+id[1]]?.target?.id:undefined};}
         aiAdvance(unit,()=>aiWaitForSettled(unit,answer?afterAdvance:askAction));
       });
       const askAction=()=>claudeAsk("action",claudeActionOptions(unit),plan=>{if(plan)claudePlan.action=plan;afterAdvance();});
