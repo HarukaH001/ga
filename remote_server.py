@@ -867,7 +867,10 @@ def ask(kind, payload, state, budget=ASK_BUDGET):
             player["decisions"] = []
         state = dict(state or {})
         fixed = state.pop("fixed", None)
-        system = PROMPTS[kind] + playbook_text() + (f"\n\nGame setup, fixed for this game (JSON):\n{json.dumps(fixed, ensure_ascii=False, separators=(',', ':'))}" if fixed else "")
+        setup = playbook_text() + (f"\n\nGame setup, fixed for this game (JSON):\n{json.dumps(fixed, ensure_ascii=False, separators=(',', ':'))}" if fixed else "")
+        # Rules, playbook and game setup first, the step's own text last: every kind shares one cacheable prefix (user 2026-12-19).
+        p = PROMPTS[kind]
+        system = RULES + setup + "\n\n" + p[len(RULES):].lstrip() if p.startswith(RULES) else p + setup
         prompt = (f"Your plan from earlier activations: {player['plan'] or '(none yet)'}\nYour last note: {player['note'] or '(none)'}\n\n"
                   + (f"yourRecentGames:\n{recent_games()}\n\n" if kind in ("squad", "pool") else "") +
                   f"Game state (JSON):\n{json.dumps(state, ensure_ascii=False, separators=(',', ':'))}\n\n"
