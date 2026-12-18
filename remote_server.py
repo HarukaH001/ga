@@ -1036,6 +1036,49 @@ def fallbacks():
     return out
 
 
+AI_NOW = os.path.expanduser("~/.config/ga-ai-now.json")  # who is thinking now + each provider's last result, shared by both pods
+
+
+def ai_now(**change):
+    """Read (no args) or update the shared {active, last} record for the in-game status strip. Never breaks a decision."""
+    try:
+        with open(AI_NOW) as f:
+            d = json.load(f)
+    except (OSError, ValueError):
+        d = {}
+    if change:
+        if "active" in change:
+            d["active"] = change["active"]
+        if "result" in change:
+            p, ok, why = change["result"]
+            d.setdefault("last", {})[p] = {"ok": ok, "at": time.time(), "why": why[:160]}
+        try:
+            with open(AI_NOW + ".tmp", "w") as f:
+                json.dump(d, f)
+            os.replace(AI_NOW + ".tmp", AI_NOW)
+        except OSError:
+            pass
+    return d
+
+
+def chain_status():
+    """The escalation chain as ask() would walk it, each with a dot: green ok, yellow slow (timed out, waits 15 min), red down or failed in the last 15 min."""
+    now, d = time.monotonic(), ai_now()
+    uses = [u for u in fallbacks() if token(u["provider"])]
+    uses.sort(key=lambda u: SLOW.get(u["provider"], 0) > now)
+    if not any(u["provider"] == "ollama" for u in uses):  # the Mac sleeps: still shown, red, where it would stand
+        uses.insert(1 if uses else 0, {"provider": "ollama", "model": PROVIDERS["ollama"][1], "down": True})
+    act, last, out = d.get("active") or {}, d.get("last") or {}, []
+    for u in uses:
+        l = last.get(u["provider"]) or {}
+        failed = l.get("ok") is False and time.time() - l.get("at", 0) < SLOW_FOR
+        state = "down" if u.get("down") else "slow" if SLOW.get(u["provider"], 0) > now else "failed" if failed else "ok"
+        out.append({"provider": u["provider"], "model": u["model"], "state": state, "why": l.get("why", "") if state != "ok" else "",
+                    "active": act.get("provider") == u["provider"] and time.time() - act.get("since", 0) < ASYNC_BUDGET + 60})
+    thinking = act and time.time() - act.get("since", 0) < ASYNC_BUDGET + 60
+    return out, ({**act, "seconds": int(time.time() - act["since"])} if thinking else None)
+
+
 ASK_CLAUDE = ("\n\nIf this decision is too hard for you to judge well (many interacting threats, Responses or kill races), "
               'you may reply ONLY {"askClaude": "<why, one short line>"} and a stronger model answers it instead. Use this rarely.')
 
@@ -1084,6 +1127,7 @@ def ask(kind, payload, state, budget=ASK_BUDGET):
                 errors.append(f"{use['provider']} {use['model']}: skipped, out of time ({budget} s budget)")
                 continue
             t0 = time.monotonic()
+            ai_now(active={"provider": use["provider"], "model": use["model"], "since": time.time(), "kind": kind})
             try:
                 out, err = run_claude(prompt + (ASK_CLAUDE if use["provider"] == "ollama" and not helped else ""), token(use["provider"]), system, timeout=left, use=use)
                 ans = first_json(out)
@@ -1096,16 +1140,21 @@ def ask(kind, payload, state, budget=ASK_BUDGET):
                     if helper and token(helper["provider"]):
                         uses.insert(n + 1, helper)
                     raise ValueError("asked Claude: " + helped)
+                ai_now(result=(use["provider"], True, ""))
                 break
             except Exception as e:
+                if not str(e).startswith("asked Claude"):
+                    ai_now(result=(use["provider"], False, f"{e} {err}".strip()))
                 if "timed out" in str(out + err):
                     SLOW[use["provider"]] = time.monotonic() + SLOW_FOR
                 errors.append(f"{use['provider']} {use['model']} after {time.monotonic() - t0:.0f} s: {type(e).__name__}: {e}"[:200] + " | " + (out + err)[-200:])
         else:
+            ai_now(active=None)
             player["error"] = " || ".join(errors)[:900]
             with open(DECISION_LOG, "a") as f:
                 f.write(time.strftime("%Y-%m-%d %H:%M:%S ") + f"{kind} ERROR: " + player["error"] + "\n")
             return {"error": player["error"]}
+        ai_now(active=None)
         player["note"] = str(ans.get("note") or player["note"])[:300]
         player["plan"] = str(ans.get("plan") or player["plan"])[:800]
         player["error"] = ""
@@ -1402,7 +1451,8 @@ class Handler(SimpleHTTPRequestHandler):
                 "guestAllow": allow,
                 "efforts": cur_efforts,
             }
-            return self.send_json({"hasToken": bool(token()), "keys": keys, "owner": owner, **cur, **player, **extra})
+            chain, thinking = chain_status()
+            return self.send_json({"hasToken": bool(token()), "keys": keys, "owner": owner, **cur, **player, **extra, "chain": chain, "thinking": thinking})
         if url.path == "/api/history":
             return self.send_json(match_history.listing(me=access.current().get("id")))
         if url.path == "/api/sync":

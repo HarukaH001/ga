@@ -512,13 +512,28 @@
   document.body.appendChild(usageBadge);
   setInterval(async () => {
     if (document.hidden) return; // no network wake-ups while the phone is locked or the tab is in the background
-    const g = playing() ? (await status())?.game : null;
-    usageBadge.hidden = !g?.calls;
+    const st = playing() ? await status() : null, g = st?.game;
+    usageBadge.hidden = !st || !(g?.calls || st.chain?.length);
     document.body.classList.toggle("ga-usage-bar", !usageBadge.hidden); // reserves the strip so it never covers game buttons
-    if (g?.calls) usageBadge.textContent = `${g.model || "AI"}: ${g.calls} calls · ${(g.total / 1e6).toFixed(2)}M tokens (in ${((g.input + g.cacheWrite) / 1e6).toFixed(2)}M, cached ${(g.cacheRead / 1e6).toFixed(2)}M, out ${(g.output / 1e3).toFixed(1)}k)${g.cost ? ` · ≈ $${g.cost.toFixed(2)}` : ""}`;
+    if (usageBadge.hidden) return;
+    // Escalation chain in one line (user 2026-12-19): dot per brand, the one thinking now marked 💭 with its seconds; then this game's usage.
+    const chain = (st.chain || []).map(c => `<span class="ai-chain-item${c.active ? " on" : ""}" title="${ccEsc(`${c.provider} ${c.model} · ${c.state}${c.why ? ": " + c.why : ""}`)}"><i class="ai-dot ${c.state}"></i><b>${ccEsc(shortModel(c))}</b>${c.active && st.thinking ? ` 💭 ${st.thinking.seconds} s` : ""}</span>`).join("<em>›</em>");
+    const used = g?.calls ? `${g.calls} calls · ${(g.total / 1e6).toFixed(2)}M${g.cost ? ` · $${g.cost.toFixed(2)}` : ""}` : "";
+    usageBadge.title = g?.calls ? `${g.model || "AI"}: in ${((g.input + g.cacheWrite) / 1e6).toFixed(2)}M, cached ${(g.cacheRead / 1e6).toFixed(2)}M, out ${(g.output / 1e3).toFixed(1)}k` : "";
+    usageBadge.classList.toggle("thinking", !!st.thinking);
+    usageBadge.innerHTML = `<span class="ai-chain">${chain}</span>${used ? `<span class="ai-used">${ccEsc(used)}</span>` : ""}`;
   }, 5000);
+  // Short label for the status strip: haiku -> Haiku, anthropic/claude-sonnet-5-5 -> sonnet-5-5, qwen3.5:9b -> qwen3.5:9b.
+  const shortModel = c => c.provider === "claude-code" ? c.model[0].toUpperCase() + c.model.slice(1) : c.model.split("/").pop().replace(/^claude-/, "");
   const style = document.createElement("style");
   style.textContent = `
+    .remote-seat-usage{display:flex;gap:10px;justify-content:center;align-items:center}
+    .ai-chain{display:inline-flex;gap:4px;align-items:center;min-width:0;overflow:hidden}.ai-chain em{font-style:normal;color:#56738c}
+    .ai-chain-item{display:inline-flex;align-items:center;gap:3px;color:#8fa9bf}.ai-chain-item b{font-weight:500}
+    .ai-chain-item.on{color:#fff}.ai-chain-item.on b{font-weight:700}
+    .ai-dot{width:8px;height:8px;border-radius:50%;flex:none;background:#3fbf5f}.ai-dot.slow{background:#e0b030}.ai-dot.failed,.ai-dot.down{background:#e04838}
+    .ai-used{flex:none;color:#d9b76a}
+    @media (max-width:520px){.ai-chain-item:not(.on) b{display:none}.remote-seat-usage.thinking .ai-used{display:none}}
     .remote-seat-status{position:fixed;top:12px;left:50%;transform:translateX(-50%);z-index:9999;padding:6px 14px;border-radius:14px;background:#d9b76a;color:#111;font:600 13px system-ui;display:none}
     body.claude-thinking .remote-seat-status{display:block}
     .remote-seat-warn{position:fixed;top:48px;left:50%;transform:translateX(-50%);z-index:9999;max-width:min(92vw,560px);padding:6px 14px;border-radius:10px;background:#b8322a;color:#fff;font:600 13px system-ui;text-align:center}

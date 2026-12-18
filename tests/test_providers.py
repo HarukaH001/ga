@@ -30,6 +30,7 @@ rs.AA_FILE = os.path.join(tmp, "aa.json")
 rs.fetch_aa = lambda: {"claude-haiku-5-5": {"low": [17.2, 227], "xhigh": [31.2, 240]}, "claude-sonnet-4-5": {"high": [40, 60]}, "claude-sonnet-5-5": {"high": [50, 70]}}  # no network
 rs.game_tokens = lambda: rs.GAME_TOKENS_M  # not the machine's real match history
 rs.USAGE_LEDGER = os.path.join(tmp, "usage.jsonl")
+rs.AI_NOW = os.path.join(tmp, "ai-now.json")
 rs.AI_STATE, rs.DECISION_LOG, rs.PLAYBOOK, rs.USAGE_LOG, rs.JOBS_DIR = (os.path.join(tmp, f) for f in ("ai-state.json", "decisions.log", "playbook.md", "usage.log", "jobs"))  # never the real ~/.config
 
 srv = ThreadingHTTPServer(("127.0.0.1", 0), rs.Handler)
@@ -313,8 +314,17 @@ rs.SLOW["openrouter-play"] = time.monotonic() + 999  # play picks the Mac first
 ans = rs.ask("move", {}, {})
 assert ans["choice"] == 2 and "ollama asked anthropic" in ans["fallback"], ans  # Qwen asked, Haiku answered
 assert ol_calls[-1][1]["output_config"] == {"effort": "xhigh"} and "askClaude" not in ol_calls[-1][1]["messages"][0]["content"], ol_calls[-1][1]
+ch, thinking = rs.chain_status()
+assert ch[0]["provider"] == "ollama" and ch[-1]["provider"] == "openrouter-play" and ch[-1]["state"] == "slow" and thinking is None, ch  # same order as ask(): slow goes last
+assert any(c["provider"] == "anthropic" and c["state"] == "ok" for c in ch), ch
+rs.ai_now(active={"provider": "ollama", "model": "qwen3.5:9b", "since": time.time() - 5})
+ch, thinking = rs.chain_status()
+assert [c["active"] for c in ch if c["provider"] == "ollama"] == [True] and thinking["seconds"] >= 5, (ch, thinking)
+rs.ai_now(active=None)
 rs.ollama_up = lambda: False
 assert all(u["provider"] != "ollama" for u in rs.fallbacks())  # Mac asleep: straight to the next brand
+assert [c["state"] for c in rs.chain_status()[0] if c["provider"] == "ollama"] == ["down"]  # still shown, red
+assert "chain" in api("GET", "/api/claude/status")[1]
 rs.SLOW.clear()
 assert api("POST", "/api/claude/settings", {"provider": "ollama", "model": "qwen3.5:9b", "effort": "medium"})[0] == 200
 assert rs.fallbacks()[0]["provider"] != "ollama"  # picked, but the Mac sleeps: the next brand plays
