@@ -342,3 +342,11 @@ assert all(u["provider"] != "ollama" for u in rs.fallbacks()) and not rs.guest_a
 access.set_current({})
 rs.ollama_up = lambda: False
 print("ollama ok")
+assert rs.efforts_for_model("claude-code", "sonnet") == ["low", "medium", "high", "xhigh", "max"]  # Claude Code takes every effort
+assert "medium" in rs.aa_scores()["claude-opus-5-5"]  # "medium, default fallback" read as medium
+rs.save_settings(guestDefault={"provider": "claude-code", "model": "haiku", "effort": "max"})
+access.set_current({"role": "guest", "id": "g2"})
+assert rs.settings()["effort"] == "high", rs.settings()  # guests never above high
+access.set_current({})
+assert all(u["effort"] == "high" for u in rs.fallbacks()[1:] if "haiku" in u["model"])  # Claude fallback = Haiku high
+print("claude code efforts ok")

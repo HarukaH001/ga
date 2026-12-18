@@ -126,6 +126,8 @@ def settings():
         use = pick if guest_allowed(pick.get("provider"), pick.get("model")) else d
         chosen_effort = pick.get("effort") if pick.get("effort") is not None else d.get("effort")
         eff = resolve_effort_choice(use["provider"], use["model"], chosen_effort)
+        if eff in ("xhigh", "max"):  # guests never above high (user 2026-12-19)
+            eff = resolve_effort_choice(use["provider"], use["model"], "high")
         return {"provider": use["provider"], "model": use["model"], "effort": eff}
     saved = saved_settings()
     provider = saved.get("provider") if (saved.get("provider") in PROVIDERS and saved.get("provider") != "openrouter") else "claude-code"
@@ -420,6 +422,7 @@ EFFORT_ORDER = ("none", "minimal", "low", "medium", "high", "xhigh", "max")
 NATIVE_EFFORTS = {"anthropic": {"low", "medium", "high", "xhigh", "max"}, "openai": {"none", "minimal", "low", "medium", "high", "xhigh"},
                   "gemini": {"minimal", "low", "medium", "high"}}
 DEFAULT_EFFORTS = ["low", "medium", "high"]  # no OpenRouter key / model not in its catalog: what this game always sent
+CLAUDE_CODE_EFFORTS = ["low", "medium", "high", "xhigh", "max"]  # `claude --effort` takes all five (the fallback already used max)
 
 
 def or_efforts(m):
@@ -463,7 +466,7 @@ def native_catalog(provider, ids, or_entries):
     for mid in ids:
         e = by_norm.get(_norm_id(mid))
         if e is None:
-            out.append({"id": mid, "efforts": list(DEFAULT_EFFORTS), "weightedCost": None})
+            out.append({"id": mid, "efforts": list(CLAUDE_CODE_EFFORTS if provider == "claude-code" else DEFAULT_EFFORTS), "weightedCost": None})
         else:
             out.append({"id": mid, "efforts": [x for x in e["efforts"] if x in NATIVE_EFFORTS.get(provider, set(EFFORT_ORDER))],
                         "weightedCost": e["weightedCost"], "price": e.get("price")})
@@ -640,7 +643,9 @@ def aa_scores():
                 json.dump(cache, f)
         except OSError:
             pass
-    return {**(aa_defaults().get("models") or {}), **(cache.get("models") or {})}  # a fresh fetch wins per model
+    models = {**(aa_defaults().get("models") or {}), **(cache.get("models") or {})}  # a fresh fetch wins per model
+    # AA labels some efforts "medium, default fallback": keep the effort word, or the PLAY note never matches the chosen effort
+    return {m: {k.split(",")[0].strip(): v for k, v in e.items()} for m, e in models.items()}
 
 
 def aa_slug(provider, mid, aa):
@@ -673,7 +678,7 @@ def catalog_entry(provider, model):
 
 def efforts_for_model(provider, model):
     if provider_bypasses_openrouter(provider):
-        return list(DEFAULT_EFFORTS)
+        return list(CLAUDE_CODE_EFFORTS)
     entry = catalog_entry(provider, model)
     return list(entry.get("efforts") or []) if entry is not None else list(DEFAULT_EFFORTS)
 
@@ -1035,9 +1040,9 @@ def fallbacks():
         if p in [u["provider"] for u in out] or p in ("openrouter", "ollama") or not is_provider_enabled(p, keys):
             continue
         ids = [e["id"] for e in current_model_catalog().get(p) or []]
-        if p in ("claude-code", "anthropic"):  # Claude fallback = Haiku at max effort (user 2026-12-19)
+        if p in ("claude-code", "anthropic"):  # Claude fallback = Haiku at high effort (user 2026-12-19)
             haiku = [i for i in ids if "haiku" in i]
-            out.append({"provider": p, "model": "haiku" if p == "claude-code" else haiku[-1] if haiku else "claude-haiku-5-5", "effort": "max"})
+            out.append({"provider": p, "model": "haiku" if p == "claude-code" else haiku[-1] if haiku else "claude-haiku-5-5", "effort": "high"})
             continue
         model = m if m in ids or not ids else ids[-1]  # its default model, else the newest listed
         out.append({"provider": p, "model": model, "effort": resolve_effort_choice(p, model, "medium")})
