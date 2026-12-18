@@ -45,4 +45,11 @@ foe.originalId='unicorn-gundam';assert.match(c.claudeResponseStakes(me,3).enemie
  assert.match(st,/free Move 2 \(\+1 Strength\)/);assert.match(st,/limiter-release \(\+3 Strength, not played yet\)/);assert.match(st,/Push you.*LETHAL/);
  assert.deepEqual({q:foe.q,r:foe.r,ts:foe.tempStrength||0},{q:3,r:6,ts:0},'enemy restored');assert(foe.weapons.every(w=>!w.tacticStrengthBonus),'weapons restored');
  state.hands.zeon=hand;c.deckList=()=>[];delete foe.command;delete foe.command2;foe.energy=0;void v;}
+// Game 2026-12-18 21:16: an AoE prices each target at its own full damage, flags clumped allies, and Full Power (no Move) counts.
+{const mate=state.units.find(u=>u.team===me.team&&u!==me);Object.assign(mate,{q:4,r:3,zone:'board'});
+ Object.assign(foe,{command:{name:'Full Power',energy:1,textEn:'This unit gains [Strength +3] this activation.'},energy:1});
+ const fr=c.claudeEnemyReach(me);assert.equal(fr[0].freeStrength,3);assert.equal(fr[0].strengthName,'Full Power');
+ const realA=c.A;c.A={attacksFrom:()=>[{weapon:{name:'Twin Buster Rifle'},target:mate,aoeTargets:[mate.id,me.id],expectedDamage:20,killChance:.9,perTarget:{[mate.id]:{dmg:10,kill:.9},[me.id]:{dmg:10,kill:.5}}}]};
+ const st=c.claudeHexStakes(me,3,5,fr);c.A=realA;mate.zone='reserve';delete foe.command;foe.energy=0;
+ assert.match(st,/Twin Buster Rifle ~10\.0 dmg, kill 50%/,'full per-target damage and kill');assert.match(st,/with Full Power \(\+3 Strength\)/);assert.match(st,/also hits your .* for full damage/);}
 console.log('✓ Claude lookahead lists next-activation threats, Objective reach and hex danger');

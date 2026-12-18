@@ -283,7 +283,7 @@ found('EX02 Permet Burst consumes Aerial Energy for allied attack and changes a 
 found('EX02 native Challenge changes the declared target before roll',()=>{const c=witchHarness(),a=c.unit('aerial',3,3),p=c.unit('pharact',3,4),e=c.unit('zaku-line',3,5);let targets=[p],done=false;c.exOfferChallenge(e,targets,()=>done=true);assert(done);assert.equal(targets[0],a);assert.equal(a.r,4);assert.equal(p.r,3)});
 
 // RWS draft is UI-only; confirmation is the single commit point.
-function rwsPreviewHarness(){const c=witchHarness();c.load('exSelectHex','exPickHex','exConfirmRwsMove','exAdjustRwsMove','exCancelRwsMove');return c;}
+function rwsPreviewHarness(){const c=witchHarness();c.claudeCommandHexKey=null;c.load('exSelectHex','exPickHex','exConfirmRwsMove','exAdjustRwsMove','exCancelRwsMove');return c;}
 found('EX02 Direct Deploy: preview, change and cancel do not deploy, spend or trigger damage',()=>{
  const c=rwsPreviewHarness(),d=c.unit('darilbalde',3,3),r=E.ownRws(c.state,d);let spends=0,drones=0;c.exDroneResponse=()=>drones++;
  assert(c.exDirect(d,{name:'Direct'},()=>spends++));let choices=[...c.mode.targets].map(k=>c.state.board[k]);assert(choices.length>=2);
@@ -304,6 +304,11 @@ found('EX02 Bit Assault: cancel before first confirmation, reselect later destin
 });
 found('EX02 AI Direct still commits automatically, without entering a human preview',()=>{
  const c=rwsPreviewHarness(),a=c.unit('aerial',3,3),r=E.ownRws(c.state,a);c.isAiTeam=()=>true;let spends=0;assert(c.exDirect(a,{name:'Direct'},()=>spends++));assert.equal(r.zone,'board');assert.equal(spends,1);assert.equal(c.mode,null);
+});
+found('AI Direct uses the hex the AI model picked (game 2026-12-18 21:16: it asked 9,6, bot put 8,6)',()=>{
+ const c=rwsPreviewHarness(),a=c.unit('aerial',3,3),r=E.ownRws(c.state,a);c.isAiTeam=()=>true;
+ const cells=E.rwsDestinations(c.state,a,r),want=cells.at(-1);c.claudeCommandHexKey=E.key(want.q,want.r);
+ assert(c.exDirect(a,{name:'Direct'},()=>{}));assert.deepEqual([r.q,r.r],[want.q,want.r]);assert.equal(c.claudeCommandHexKey,null,'used once');
 });
 
 // RWS feedback and same-attack snapshots (including a primary RWS that returns to Supply).
