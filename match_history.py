@@ -140,8 +140,9 @@ def guess_players(users):
 def listing(limit=200, me=None):
     """Everyone's games, newest first. me: the viewer's player id, so their own games get mine=True (pids stay on the server)."""
     with db() as con:
-        rows = con.execute("SELECT id,saved,mode,ai_mode,model,scenario,winner,fed_name,zeon_name,fed_player,zeon_player,fed_vp,zeon_vp,pid,player_name FROM games ORDER BY saved DESC LIMIT ?", (limit,)).fetchall()
-    return [{"id": r["id"], "playerName": r["player_name"], "mine": bool(me) and r["pid"] == me, "saved": r["saved"], "mode": r["mode"], "aiMode": r["ai_mode"], "model": r["model"], "scenarioName": r["scenario"], "winner": r["winner"],
+        rows = con.execute("SELECT id,saved,mode,ai_mode,model,scenario,winner,fed_name,zeon_name,fed_player,zeon_player,fed_vp,zeon_vp,pid,player_name, "
+                           "json_extract(record,'$.usage.total') AS tokens, json_extract(record,'$.usage.cost') AS cost FROM games ORDER BY saved DESC LIMIT ?", (limit,)).fetchall()
+    return [{"id": r["id"], "playerName": r["player_name"], "tokens": r["tokens"], "cost": r["cost"], "mine": bool(me) and r["pid"] == me, "saved": r["saved"], "mode": r["mode"], "aiMode": r["ai_mode"], "model": r["model"], "scenarioName": r["scenario"], "winner": r["winner"],
              "vp": {"fed": r["fed_vp"], "zeon": r["zeon_vp"]},
              "sides": {"fed": {"name": r["fed_name"], "player": r["fed_player"]}, "zeon": {"name": r["zeon_name"], "player": r["zeon_player"]}}} for r in rows]
 
@@ -213,6 +214,11 @@ if __name__ == "__main__":
         assert get(a)["vp"]["fed"] == 5 and get("nope") is None
         ls = listing()
         assert [g["id"] for g in ls] == [a, "20261215-101010"] and ls[1]["vp"]["zeon"] == 7
+        u = save({"mode": "claude"}, {"usage": {"total": 1234, "cost": 0.05}})
+        assert listing()[0]["tokens"] == 1234 and listing()[0]["cost"] == 0.05 and listing()[1]["tokens"] is None
+        with db() as con:
+            con.execute("DELETE FROM games WHERE id=?", (u,))
+        ls = listing()
         assert ls[0]["playerName"] == "Ami" and not ls[0]["mine"] and listing(me="p1")[0]["mine"] and not listing(me="p1")[1]["mine"]
         with db() as con:
             assert con.execute("SELECT game_id FROM events").fetchone()[0] == a

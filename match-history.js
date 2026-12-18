@@ -171,6 +171,9 @@
   const who = (p, g) => p === "human" && g && !g.mine ? (g.playerName || "ผู้เล่น") : ({ human: "คุณ", claude: "AI", bot: "BOT" }[p] || "");
 
   // Everyone's games: player name, "only me" filter, search by player name, copy the human side's team.
+  // AI usage of one game (record.usage from the server: total tokens, USD cost; 0 cost = provider gave none)
+  const fmtTok = n => n >= 1e6 ? (n / 1e6).toFixed(2) + "M" : n >= 1e3 ? (n / 1e3).toFixed(1) + "k" : String(n);
+  const usageText = (tokens, cost) => tokens ? `${fmtTok(tokens)} tokens${cost ? ` · $${cost < 0.01 ? cost.toFixed(4) : cost.toFixed(2)}` : ""}` : "";
   const filter = { mine: false, q: "" };
   let lastList = [];
   const humanSides = g => SIDES.filter(s => g.sides[s].player === "human");
@@ -191,7 +194,7 @@
       const q = filter.q.trim().toLowerCase();
       const shown = list.filter(g => (!filter.mine || g.mine) && (!q || String(g.playerName || "").toLowerCase().includes(q)));
       box.innerHTML = shown.length ? `<ul class="mh-list">${shown.map(g => { const by = g.mine ? "คุณ" : g.playerName || "ไม่ทราบชื่อ", h = humanSides(g); return `<li><button type="button" data-game="${esc(g.id)}">
-      <small>${esc(g.saved)} · <b class="mh-by">${esc(by)}</b> · ${esc(MODES[g.mode] || g.mode)}${g.model ? ` · ${esc(g.model)}` : ""} · ${esc(g.scenarioName || "")}</small>
+      <small>${esc(g.saved)} · <b class="mh-by">${esc(by)}</b> · ${esc(MODES[g.mode] || g.mode)}${g.model ? ` · ${esc(g.model)}` : ""} · ${esc(g.scenarioName || "")}${g.tokens ? ` · <b class="mh-cost">${esc(usageText(g.tokens, g.cost))}</b>` : ""}</small>
       <span class="${g.winner === "fed" ? "mh-win" : ""}">${esc(g.sides.fed.name)} <i>${who(g.sides.fed.player, g)}</i> <b>${g.vp.fed ?? "?"}</b></span>
       <span class="${g.winner === "zeon" ? "mh-win" : ""}"><b>${g.vp.zeon ?? "?"}</b> ${esc(g.sides.zeon.name)} <i>${who(g.sides.zeon.player, g)}</i></span></button>
       ${h.length && !g.legacy ? `<div class="mh-copy"><select aria-label="ช่องทีม">${slotOptions()}</select>${h.map(s => `<button type="button" data-copy-game="${esc(g.id)}" data-side="${s}">คัดลอกทีม ${esc(g.sides[s].name)}</button>`).join("")}<small class="mh-msg" aria-live="polite"></small></div>` : ""}</li>`; }).join("")}</ul>`
@@ -253,6 +256,7 @@
     };
     const legacy = g.result || {};
     dialog.innerHTML = `<header><button type="button" data-mh="back">‹ ประวัติ</button><h2>${esc(g.saved)} · ${esc(MODES[g.mode] || g.mode)} · ${esc(g.scenarioName || legacy.map || "")}</h2><button type="button" data-mh="close" aria-label="ปิด">×</button></header>
+      ${g.usage?.total ? `<p class="mh-usage">AI: ${esc(g.model || "")} · ${esc(usageText(g.usage.total, g.usage.cost))} · ${g.usage.calls || 0} calls (input ${fmtTok(g.usage.input || 0)}, cache ${fmtTok((g.usage.cacheRead || 0) + (g.usage.cacheWrite || 0))}, output ${fmtTok(g.usage.output || 0)})</p>` : ""}
       ${full ? `<div class="mh-actions"><button type="button" class="primary-btn" data-mh="rematch">${g.mode === "cc" ? "REMATCH สู้ซ้ำ (เลือกด่าน + ทีมจาก pool ใหม่)" : "REMATCH สู้ซ้ำ (ทีมเดิม แผนที่เดิม)"}</button><a class="action-btn" href="/api/history/${esc(g.id)}" target="_blank" rel="noopener">JSON</a></div>
         <div class="mh-sides">${side("fed")}${side("zeon")}</div>`
         : `<p>เกมเก่า (เก็บก่อนมีระบบนี้): คุณ ${esc(legacy.humanSquad)} ${legacy.humanVP} VP · AI ${esc(legacy.claudeSquad)} ${legacy.claudeVP} VP</p>`}
@@ -274,7 +278,7 @@
     .mh-dialog button{background:#13283a;color:#e6f2ff;border:1px solid #3aa0d8;border-radius:4px;padding:4px 10px;cursor:pointer}
     .mh-list{list-style:none;padding:0;margin:0;display:grid;gap:4px}
     .mh-filter{display:flex;gap:10px;align-items:center;margin:6px 0}.mh-filter input[type=search]{flex:1;background:#0d1a26;color:#e6f2ff;border:1px solid #3aa0d8;border-radius:4px;padding:4px 8px}
-    .mh-list li>.mh-copy{margin:2px 0 6px}.mh-by{color:#d9b76a;font-weight:600}
+    .mh-list li>.mh-copy{margin:2px 0 6px}.mh-by{color:#d9b76a;font-weight:600}.mh-cost{color:#9fd4ff;font-weight:500}.mh-usage{font-size:.8rem;color:#9fd4ff;margin:4px 0}
     .mh-list button[data-game]{width:100%;display:grid;grid-template-columns:1fr 1fr;text-align:left;gap:2px 10px}
     .mh-list small{grid-column:1/-1;color:#8fa9bf}.mh-list i{color:#8fa9bf;font-style:normal;font-size:.8em}
     .mh-win{color:#ffd76a}.mh-list span:last-child{text-align:right}
