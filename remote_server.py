@@ -695,7 +695,7 @@ def run_api(provider, model, effort, prompt, key, system, timeout):
                 {"role": "system", "content": system},
                 {"role": "user", "content": prompt},
             ],
-            "max_tokens": 16000,
+            "max_tokens": 32000,  # GLM via OpenRouter hit 16000 on reasoning alone (finish_reason=length, user 2026-12-19)
         }
         if effort:
             body["reasoning"] = {"effort": effort}
