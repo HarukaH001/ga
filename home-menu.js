@@ -11,13 +11,16 @@
   const BYPASS_OR = new Set(["claude-code"]);
   const play = $("#play-dialog"), settings = $("#settings-dialog");
   if (!play || !settings) return;
-  let pref = { opponent: "bot", mode: "standard", bot: "normal", agent: "", effort: null, map: "random", mapTiming: "after", p1: null, p2: null, aiPool: "new", enforce: true };
+  let pref = { opponent: "bot", mode: "standard", bot: "normal", agent: "", effort: null, map: "random", mapTiming: "after", p1: null, p2: null, aiPool: "new", enforce: true, mapPool: ["sleeping-leviathan", "azure-fang"] };
   try { pref = { ...pref, ...JSON.parse(localStorage.getItem(PREF) || "{}") }; } catch { /* defaults */ }
   let st = null; // /api/claude/status; null on a static host (no AI there)
   const save = () => { try { localStorage.setItem(PREF, JSON.stringify(pref)); } catch { /* private mode */ } };
   const loadStyle = () => { try { return JSON.parse(localStorage.getItem(AI()?.STYLE_KEY) || "{}"); } catch { return {}; } };
   const refresh = async () => { st = AI() ? await AI().status() : null; };
   const scenarios = () => [...document.querySelectorAll("#scenario-select [data-scenario]")].map(b => [b.dataset.scenario, esc(b.querySelector("strong")?.textContent || b.dataset.scenario), esc(b.querySelector("small")?.textContent || "")]);
+  // 🎲 picks only from the ticked scenarios (default: the two original maps); an empty or stale pool falls back to every map.
+  const mapPool = () => { const all = scenarios().map(([v]) => v), p = (pref.mapPool || []).filter(v => all.includes(v)); return p.length ? p : all; };
+  const randomMap = () => { const p = mapPool(); return p[Math.floor(Math.random() * p.length)]; };
   const poolSlots = () => (globalThis.GA_CUSTOM_UI?.slots() || []).map((t, i) => [t, i]).filter(([t]) => t && !globalThis.GA_CUSTOM.validate(t) && globalThis.GA_CUSTOM.isPool(t));
   // Standard modes: the scenario picked in PLAY is clicked for the player when the map step comes up after team selection.
   let pendingMap = null;
@@ -98,7 +101,8 @@
     html += `<h3>ด่าน · Scenario</h3>${row("เปิดด่านเมื่อไร", tiles("mapTiming", [["before", "MAP FIRST", "รู้ด่านก่อนทุกอย่าง"],
       ...(pref.mode === "cc" ? [["pool", "POOL → MAP", "ล็อก pool แล้วเปิดด่าน ค่อยจัดทีมจาก pool"]] : []),
       ["after", "BLIND PICK", "ล็อกทีมก่อน แล้วค่อยเปิดด่าน"]], pref.mapTiming))}
-      ${pref.mapTiming === "before" ? row("ด่าน", tiles("map", [...scenarios(), ["random", "🎲 สุ่ม", "RANDOM"]], pref.map)) : ""}`;
+      ${pref.mapTiming === "before" ? row("ด่าน", tiles("map", [...scenarios(), ["random", "🎲 สุ่ม", "RANDOM"]], pref.map)) : ""}
+      ${row("🎲 สุ่มจาก", `<div class="home-map-pool">${scenarios().map(([v, l]) => `<label class="home-check"><input type="checkbox" data-map-pool value="${esc(v)}" ${mapPool().includes(v) ? "checked" : ""}> ${l}</label>`).join("")}</div>`)}`;
     html += `<p class="home-msg" aria-live="polite"></p><div class="home-actions"><button type="button" class="action-btn" data-team>TEAM · จัดทีม</button><button type="button" class="primary-btn" data-go>เลือกทีม ›</button></div>`;
     let n = 0;
     play.innerHTML = html.replace(/<h3>(?:\d+\. )?/g, () => `<h3>${++n}. `); // sections numbered top to bottom
@@ -127,12 +131,19 @@
     else { pref[group] = tile.dataset.v; save(); }
     renderPlay();
   });
-  play.addEventListener("change", e => { if (e.target.matches("[data-enforce]")) { pref.enforce = e.target.checked; save(); } });
+  play.addEventListener("change", e => {
+    if (e.target.matches("[data-enforce]")) { pref.enforce = e.target.checked; save(); }
+    if (e.target.matches("[data-map-pool]")) {
+      const ticked = [...play.querySelectorAll("[data-map-pool]:checked")].map(c => c.value);
+      if (!ticked.length) { e.target.checked = true; return; } // keep at least one map in the pool
+      pref.mapPool = ticked; save();
+    }
+  });
   play.addEventListener("input", e => { if (e.target.matches("[data-custom]")) localStorage.setItem(AI().STYLE_KEY, JSON.stringify({ style: "custom", custom: e.target.value })); });
 
   async function go() {
     const msg = play.querySelector(".home-msg"), maps = scenarios().map(([v]) => v);
-    const map = pref.mapTiming === "pool" ? "@pool" : pref.mapTiming !== "before" ? "" : pref.map === "random" || !maps.includes(pref.map) ? maps[Math.floor(Math.random() * maps.length)] : pref.map;
+    const map = pref.mapTiming === "pool" ? "@pool" : pref.mapTiming !== "before" ? "" : pref.map === "random" || !maps.includes(pref.map) ? randomMap() : pref.map;
     if (pref.mode === "cc" && (pref.p1 === null || pref.p2 === null)) { msg.textContent = "สร้างทีม 4/12 ใน TEAM ก่อน"; return; }
     const cc = { map, slot: Number(pref.p1), p1: Number(pref.p1), p2: Number(pref.p2), enforce: pref.enforce, keepAi: pref.aiPool === "keep" };
     pendingMap = pref.mode === "cc" || !map || map === "@pool" ? null : map;
@@ -222,12 +233,12 @@
   });
 
   // The scenario's name while it is preset for the next team step (claude-ai.js tells the AI squad builder).
-  globalThis.GA_HOME = { plannedMap: () => pendingMap && scenarios().find(([v]) => v === pendingMap)?.[1] || "" };
+  globalThis.GA_HOME = { plannedMap: () => pendingMap && scenarios().find(([v]) => v === pendingMap)?.[1] || "", mapPool };
   $("#title-play")?.addEventListener("click", async () => {
     pendingMap = null; await refresh(); renderPlay(); play.showModal(); });
   const showVolume = () => settings.querySelectorAll("[data-volume]").forEach(r => { r.value = Math.round((B()?.volume()[r.dataset.volume] ?? 1) * 100); r.nextElementSibling.value = `${r.value}%`; });
   settings.addEventListener("input", e => { const r = e.target.closest("[data-volume]"); if (r) { B().setVolume(r.dataset.volume, r.value / 100); r.nextElementSibling.value = `${r.value}%`; } });
   // Random map on the game's own scenario screen (used when the scenario is chosen after the teams).
-  $("#scenario-select-random")?.addEventListener("click", () => { const o = [...document.querySelectorAll("#scenario-select [data-scenario]")]; o[Math.floor(Math.random() * o.length)]?.click(); });
+  $("#scenario-select-random")?.addEventListener("click", () => document.querySelector(`#scenario-select [data-scenario="${randomMap()}"]`)?.click());
   $("#title-settings")?.addEventListener("click", async () => { showVolume(); await refresh(); renderAgent(); settings.showModal(); });
 })();
