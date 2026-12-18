@@ -506,23 +506,89 @@ def model_lists(refresh=False):
         os.makedirs(os.path.dirname(MODELS_FILE), exist_ok=True)
         with open(MODELS_FILE, "w") as f:
             json.dump(cache, f)
+    tokens, aa = game_tokens(), aa_scores()
+    for p in catalog:  # score, speed and est. price per game for the PLAY note
+        catalog[p] = [{**e, "aa": aa.get(aa_slug(p, e["id"], aa)), "gameCost": None if p == "claude-code" else game_cost(e, tokens)} for e in catalog[p]]
     for p in out:  # user rule 2026-12-18: $5 must buy at least 10 games, so pricier models aren't offered; Claude Code is a flat subscription
         if p != "claude-code":  # the catalog keeps them, for prices and efforts of a model already picked
-            out[p] = [e["id"] for e in catalog[p] if (game_cost(e) or 0) <= MAX_GAME_USD]
+            out[p] = [e["id"] for e in catalog[p] if (e["gameCost"] or 0) <= MAX_GAME_USD]
     model_lists._last_catalog = catalog
     return out
 
 
-GAME_TOKENS_M = (.6, .4)  # a typical AI game, in millions of (input, output) tokens: ~35 calls x ~17k in / ~11k out (match history 2026-12)
+GAME_TOKENS_M = (.6, .4)  # fallback until match history has 3 AI games with usage: millions of (input, output) tokens per game
 MAX_GAME_USD = .50
 
 
-def game_cost(entry):
+def game_tokens():
+    """Typical (input, output) millions of tokens per game, measured from match history."""
+    try:
+        return match_history.typical_game_tokens() or GAME_TOKENS_M
+    except Exception:
+        return GAME_TOKENS_M
+
+
+def game_cost(entry, tokens=GAME_TOKENS_M):
     """Estimated USD of one whole game on this catalog entry; None when its price is unknown (kept, can't judge)."""
     price = entry.get("price")
     if not price:
         price = next(([pin, pout] for pat, pin, pout in PRICES if re.search(pat, entry["id"], re.I)), None)
-    return price and price[0] * GAME_TOKENS_M[0] + price[1] * GAME_TOKENS_M[1]
+    return price and round(price[0] * tokens[0] + price[1] * tokens[1], 3)
+
+
+AA_FILE = os.path.expanduser("~/.config/ga-aa.json")
+
+
+def fetch_aa():
+    """Artificial Analysis leaderboard -> {slug: {effort: [intelligence index, output tokens/s]}}.
+    shortcut: reads the data its public page embeds (its API needs a sign-up key); if the page changes this returns {} and notes show no score."""
+    req = urllib.request.Request("https://artificialanalysis.ai/leaderboards/models", headers={"User-Agent": "Mozilla/5.0"})
+    with urllib.request.urlopen(req, timeout=30) as r:
+        page = r.read().decode("utf-8", "replace").replace('\\"', '"')
+    out, dec = {}, json.JSONDecoder()
+    for m in re.finditer(r'\{"id":"[0-9a-f-]{36}","release":\{"slug":"', page):
+        try:
+            o = dec.raw_decode(page, m.start())[0]
+        except ValueError:
+            continue
+        ii, tps = o.get("intelligenceIndex"), o.get("outputSpeed")
+        if ii is None and tps is None:
+            continue
+        effort = (o.get("suffix") or "default").lower()
+        out.setdefault(o["release"]["slug"], {})[effort] = [ii if ii is None else round(ii, 1), tps if tps is None else round(tps)]
+    return out
+
+
+def aa_scores():
+    """fetch_aa(), cached a day in AA_FILE; a failed fetch keeps the old data and waits a day too."""
+    try:
+        with open(AA_FILE) as f:
+            cache = json.load(f)
+    except (OSError, ValueError):
+        cache = {}
+    if time.time() - cache.get("at", 0) > 86400:
+        try:
+            cache["models"] = fetch_aa() or cache.get("models") or {}
+        except (OSError, ValueError):
+            pass
+        cache["at"] = time.time()
+        try:
+            os.makedirs(os.path.dirname(AA_FILE), exist_ok=True)
+            with open(AA_FILE, "w") as f:
+                json.dump(cache, f)
+        except OSError:
+            pass
+    return cache.get("models") or {}
+
+
+def aa_slug(provider, mid, aa):
+    """Our model id -> Artificial Analysis slug: qwen/qwen4-35b-a3b -> qwen4-35b-a3b, claude-haiku-5.5 -> claude-haiku-5-5;
+    Claude Code's aliases (haiku/sonnet/opus) -> the newest claude-<alias>-N-N it lists."""
+    s = mid.split("/")[-1].lower().replace(".", "-")
+    if provider == "claude-code":
+        cands = [k for k in aa if re.fullmatch(rf"claude-{re.escape(s)}-\d+(-\d+)?", k)]
+        return max(cands, key=lambda k: [int(x) for x in re.findall(r"\d+", k)], default=None)
+    return s if s in aa else None
 
 
 def current_model_catalog():
