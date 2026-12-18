@@ -537,12 +537,21 @@ def game_cost(entry, tokens=GAME_TOKENS_M):
 
 
 AA_FILE = os.path.expanduser("~/.config/ga-aa.json")
+AA_DEFAULTS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "aa-defaults.json")  # user 2026-12-19: known mappings ship as the default
+
+
+def aa_defaults():
+    try:
+        with open(AA_DEFAULTS) as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return {}
 
 
 def fetch_aa():
     """Artificial Analysis leaderboard -> {slug: {effort: [intelligence index, output tokens/s]}}.
     shortcut: reads the data its public page embeds (its API needs a sign-up key); if the page changes this returns {} and notes show no score."""
-    req = urllib.request.Request("https://artificialanalysis.ai/leaderboards/models", headers={"User-Agent": "Mozilla/5.0"})
+    req = urllib.request.Request("https://artificialanalysis.ai/leaderboards/models?deprecation=all", headers={"User-Agent": "Mozilla/5.0"})
     with urllib.request.urlopen(req, timeout=30) as r:
         page = r.read().decode("utf-8", "replace").replace('\\"', '"')
     out, dec = {}, json.JSONDecoder()
@@ -566,11 +575,12 @@ def aa_scores():
             cache = json.load(f)
     except (OSError, ValueError):
         cache = {}
-    if time.time() - cache.get("at", 0) > 86400:
+    if time.time() - cache.get("at", 0) > (86400 if cache.get("models") else 3600):  # nothing yet: retry hourly, not daily
         try:
             cache["models"] = fetch_aa() or cache.get("models") or {}
-        except (OSError, ValueError):
-            pass
+            cache.pop("error", None)
+        except (OSError, ValueError) as e:
+            cache["error"] = str(e)[:200]
         cache["at"] = time.time()
         try:
             os.makedirs(os.path.dirname(AA_FILE), exist_ok=True)
@@ -578,17 +588,21 @@ def aa_scores():
                 json.dump(cache, f)
         except OSError:
             pass
-    return cache.get("models") or {}
+    return {**(aa_defaults().get("models") or {}), **(cache.get("models") or {})}  # a fresh fetch wins per model
 
 
 def aa_slug(provider, mid, aa):
     """Our model id -> Artificial Analysis slug: qwen/qwen4-35b-a3b -> qwen4-35b-a3b, claude-haiku-5.5 -> claude-haiku-5-5;
     Claude Code's aliases (haiku/sonnet/opus) -> the newest claude-<alias>-N-N it lists."""
     s = mid.split("/")[-1].lower().replace(".", "-")
+    s = (aa_defaults().get("alias") or {}).get(s, s)
     if provider == "claude-code":
         cands = [k for k in aa if re.fullmatch(rf"claude-{re.escape(s)}-\d+(-\d+)?", k)]
         return max(cands, key=lambda k: [int(x) for x in re.findall(r"\d+", k)], default=None)
-    return s if s in aa else None
+    if s in aa:
+        return s
+    loose = lambda k: re.sub(r"-(0|next|preview)(?=-|$)", "", k)  # mistral-5-0-flash ~ mistral-5-flash, qwen3-8-flash-next ~ qwen3-8-flash
+    return next((k for k in aa if loose(k) == loose(s)), None)
 
 
 def current_model_catalog():

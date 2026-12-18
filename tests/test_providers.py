@@ -163,7 +163,7 @@ assert cat["anthropic"]["claude-sonnet-5-5"] == ["low", "medium", "high", "xhigh
 assert s["models"]["anthropic"] == ["claude-haiku-5-5"], s["models"]
 haiku = next(e for e in s["modelCatalog"]["anthropic"] if e["id"] == "claude-haiku-5-5")
 assert haiku["aa"]["xhigh"] == [31.2, 240] and haiku["gameCost"] == round(.1 * .6 + .5 * .4, 3), haiku  # score/speed + est. price for the PLAY note
-assert rs.aa_slug("claude-code", "sonnet", rs.aa_scores()) == "claude-sonnet-5-5" and rs.aa_slug("openrouter-play", "qwen/none", {}) is None  # Sonnet at $2/$10 ~ $5 a game: over the $0.50 cap, not offered
+assert rs.aa_slug("claude-code", "sonnet", rs.aa_scores()) == "claude-sonnet-5-5" and rs.aa_slug("openrouter-play", "qwen/none", {}) is None and rs.aa_slug("openrouter-play", "mistralai/mistral-5-flash", {"mistral-5-0-flash": {}}) == "mistral-5-0-flash"  # Sonnet at $2/$10 ~ $5 a game: over the $0.50 cap, not offered
 assert rs.or_efforts(OR[2]) == ["minimal", "low", "medium", "high", "xhigh"]
 assert rs.resolve_effort_choice("gemini", "gemini-3.8-pro", "low") is None  # non-thinking: no effort sent
 assert api("POST", "/api/claude/settings", {"provider": "openrouter", "model": "openrouter/auto"})[0] == 400

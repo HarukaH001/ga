@@ -41,7 +41,7 @@
   function modelNote(p, m, effort) {
     const e = st?.modelCatalog?.[p]?.find(x => x.id === m);
     if (!e) return "";
-    const aa = e.aa || {}, key = aa[effort] ? effort : Object.keys(aa).sort((a, b) => (aa[b][0] ?? -1) - (aa[a][0] ?? -1))[0];
+    const aa = e.aa || {}, key = aa[effort]?.[0] != null ? effort : Object.keys(aa).sort((a, b) => (aa[b][0] ?? -1) - (aa[a][0] ?? -1))[0];
     const [score, tps] = aa[key] || [];
     return [score != null ? `คะแนน AA ${score}${key === effort ? "" : ` (${key})`}` : "ยังไม่มีคะแนน AA",
       p === "claude-code" ? "เหมาจ่าย" : e.gameCost != null ? `~$${e.gameCost.toFixed(2)}/เกม` : "ไม่รู้ราคา",
