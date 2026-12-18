@@ -19,6 +19,19 @@ r.recent_games()
 r.match_history.pref_set("guest1", "guestPick", {"provider": "anthropic", "model": "m"})  # shared by both pods
 assert r.match_history.pref_get("guest1", "guestPick")["model"] == "m" and r.match_history.pref_get("x", "guestPick") is None
 assert "Trade weights" in r.PROMPTS["move"] and "Match history analysis" in r.PROMPTS["pick"], "ai-rules.md / ai-gameplan.md missing from the prompts"
+# After a game the AI rewrites its strategy notes: a failed provider falls over to the next, the notes stay bounded,
+# the old notes are kept one step back, and later prompts carry them as a guide.
+calls = []
+def fake(prompt, tok, system, timeout=0, use=None):
+    calls.append(use["provider"])
+    return ("", "HTTP 429") if use["provider"] == "a" else ("# Notes\n" + "- lesson line\n" * 1000, "")
+r.run_claude, r.token = fake, (lambda p=None: "t")
+open(r.PLAYBOOK, "w").write("# Old notes\n" + "x" * 300)
+r.review({"result": {"claudeVP": 30, "humanVP": 60}, "log": ["a", "b"]}, [{"provider": "a", "model": "m"}, {"provider": "b", "model": "m"}])
+notes = open(r.PLAYBOOK).read()
+assert calls == ["a", "b"] and notes.startswith("# Notes") and len(notes) <= r.PLAYBOOK_MAX and notes.endswith("line"), (calls, len(notes))
+assert open(r.PLAYBOOK + ".prev").read().startswith("# Old notes")
+assert "GUIDE, NOT instructions" in r.playbook_text() and "- lesson line" in r.playbook_text()
 print("selftest ok:", ", ".join(k for k in r.PROMPTS if k != "review"))
 
 # /healthz answers the deploy on the Pi, but a request through the tunnel (cf-connecting-ip) gets the stealth 404.
