@@ -37,6 +37,24 @@
   const row = (name, body) => `<div class="home-row"><span class="home-row-label">${name}</span>${body}</div>`;
   const label = (p, m) => `${AI()?.PROVIDERS[p]?.label || p} · ${m}`;
   // Models a player may pick: the owner gets every model of every provider with a key, a guest the owner's allow list.
+  // What each model is good at, for this game. AA = Artificial Analysis Intelligence Index (artificialanalysis.ai, 2026-12),.
+  // shortcut: hand-kept from AA's leaderboard; first regex match wins. Update when the model list changes.
+  const MODEL_NOTES = [
+    [/deepseek-v4\.1-flash/i, "เก่งสุดในกลุ่มราคาถูก (AA 37.7 ที่ max) · เร็ว"],
+    [/haiku-5[.-]5/i, "เก่งรองลงมา (AA 31 xhigh, 34 max) · ตอบเร็วที่สุด · อ่านพรอมต์ยาวดี มั่วน้อย"],
+    [/glm-5\.3-flash/i, "AA 25.9 (max) · ถูกมาก · อ่านพรอมต์ยาวดี · เริ่มตอบช้า"],
+    [/qwen4-35b/i, "AA 23.9 (xhigh) · มั่วน้อยที่สุดในกลุ่ม"],
+    [/gpt-6-luna-pro/i, "Luna โหมดคิดนาน · ใช้ token มากกว่าที่ประเมิน (เดา: แพงกว่า Luna ปกติ)"],
+    [/gpt-6-luna/i, "AA 20.6 (xhigh) · อ่านพรอมต์ยาวดี · แต่มักเดาเมื่อไม่แน่ใจ"],
+    [/mimo-v2\.6/i, "อ่านพรอมต์ยาวพอใช้ · ตอบช้า · AA ยังไม่มีคะแนนรวม"],
+    [/gpt-oss-120b/i, "เร็วมาก · คิดลึกสู้รุ่นใหม่ไม่ได้ · อ่านพรอมต์ยาวอ่อน"],
+    [/gpt-oss-20b/i, "ถูกและเร็วสุด · อ่านพรอมต์ยาวอ่อน (เดา: เล่นพลาดบ่อย)"],
+    [/qwen3\.5-9b/i, "รุ่นเล็ก ถูกมาก · คิดลึกอ่อน"],
+    [/deepseek-v3\.2/i, "รุ่นเก่า แพงกว่า V4.1 Flash · เลือก V4.1 Flash ดีกว่า"],
+    [/qwen3-(14b|32b|30b)/i, "รุ่นเก่าปี 2025 · สู้ Qwen4 ไม่ได้"],
+    [/^(opus|sonnet|haiku)$/i, "Claude Code แบบเหมาจ่าย · ไม่เสียเงินต่อเกม"],
+  ];
+  const modelNote = m => (MODEL_NOTES.find(([re]) => re.test(m || "")) || [, "ยังไม่มีคะแนนจากแหล่งอิสระ"])[1];
   const choices = () => !st ? [] : st.owner ? Object.entries(st.models || {}).flatMap(([p, ms]) => ms.filter(m => !WEAK.test(m)).map(m => [p, m])) : st.guestAllow || [];
 
   function modelEfforts(p, m) {
@@ -77,7 +95,7 @@
       // Brand first, then only that brand's models.
       const prov = selProv, provs = [...new Set(list.map(([p]) => p))];
       html += `<h3>Agent</h3>${list.length ? row("ยี่ห้อ · Brand", tiles("prov", provs.map(p => [p, esc(AI().PROVIDERS[p]?.label || p)]), prov))
-        + row("โมเดล · Model", tiles("model", list.filter(([p]) => p === prov).map(([p, m]) => [`${p}|${m}`, esc(m.split("/").pop()), m.includes("/") ? esc(m.split("/")[0]) : ""]), pref.agent))
+        + row("โมเดล · Model", `<p class="model-note">${esc(modelNote(selModel))}</p>` + tiles("model", list.filter(([p]) => p === prov).map(([p, m]) => [`${p}|${m}`, esc(m.split("/").pop()), m.includes("/") ? esc(m.split("/")[0]) : ""]), pref.agent))
         : `<p class="home-hint">ยังไม่มีโมเดลให้เลือก: เจ้าของต้องใส่ key ใน SETTING ก่อน</p>`}
         ${availEfforts.length ? (st.owner
           ? row("ความจริงจัง · Effort", tiles("effort", availEfforts.map((v, idx) => [v, esc(v.toUpperCase()), idx === 0 ? "ต่ำสุด" : ""]), pref.effort))

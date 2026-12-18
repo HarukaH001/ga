@@ -3262,6 +3262,7 @@ body.peek-board #dice-roll-overlay.show { visibility:hidden !important; pointer-
 .home-row .home-tiles { grid-template-columns: repeat(auto-fit, minmax(84px, 1fr)); }
 .home-tile { overflow-wrap: anywhere; }
 /* Model names are long ("qwen/qwen3-30b-a3b"): name on top, vendor below, two per row on a phone. */
+.model-note { margin: 0 0 6px; color: #dfbc72; font-size: .78rem; line-height: 1.35; }
 .home-tiles[data-pick="model"] { grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); }
 .home-tiles[data-pick="model"] .home-tile { padding: 8px 6px; font-size: .82rem; }
 .home-tiles[data-pick="model"] .home-tile[aria-pressed="true"] { padding: 7px 5px; }
