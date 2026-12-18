@@ -626,11 +626,139 @@
     return `<g class="dx-mine" aria-label="Space Mine"><title>Space Mine · ${teamName(here[0].team)}</title><circle cx="${cx+12}" cy="${cy-12}" r="7" style="fill:${sideColor(here[0].team)}"></circle><text x="${cx+12}" y="${cy-9}" text-anchor="middle">${here.length>1?here.length:"✹"}</text></g>`;
   }
 
+  // ---- Operation Gravedigger: Interaction Points and Fusion Charges (DX01 scenario 04). ----
+  // "When a unit ends its movement on an Interaction Point, remove it and collect two Fusion Charge tokens."
+  function gdCharges(){return state.fusionCharges||(state.fusionCharges=[]);}
+  function gdChargeCells(unit){return Object.values(state.board).filter(h=>E.distance(unit,h)<=3&&E.emptyHex(state,h.q,h.r)&&!gdCharges().some(c=>c.q===h.q&&c.r===h.r)&&!dxMines().some(m=>m.q===h.q&&m.r===h.r)&&!(state.interactionPoints||[]).some(p=>p.q===h.q&&p.r===h.r));}
+  // COMMAND: "Place up to 2 Fusion Charges on empty hexes within [Range 3]."
+  function gdPlaceCharges(unit){
+    const back=message=>{if(message)addLog(`Fusion Charges: ${message}`);menuOpen=true;menuView="main";renderAll();};
+    if(!(unit.fusionCharges>0))return back("ไม่มี Fusion Charge บนการ์ด");
+    if(!gdChargeCells(unit).length)return back("ไม่มีช่องว่างภายใน Range 3");
+    const place=count=>exSelectHex(unit,gdChargeCells(unit),`Fusion Charges: เลือกช่องวาง (${count}/2)`,h=>{
+      if(count===1){clearAdvanceUndo(unit);state.activation.commandUsed.fusion=true;}
+      gdCharges().push({id:`fusion-${unit.id}-${state.activationSerial}-${count}`,team:unit.team,ownerId:unit.id,q:h.q,r:h.r});unit.fusionCharges--;
+      addLog(`Fusion Charges: ${unit.name} วาง Fusion Charge ที่ ${h.q},${h.r} (เหลือ ${unit.fusionCharges})`);renderAll();
+      if(count<2&&unit.fusionCharges>0&&gdChargeCells(unit).length)exChoose(unit.team,[{name:"วางอีก 1 อัน"}],"Fusion Charges",()=>place(count+1),()=>back(),x=>x.name,()=>1,"พอแล้ว");else back();
+    },count===1?()=>back():()=>back(),h=>dxMineScore(unit.team,h));
+    place(1);
+  }
+  // "After an enemy unit ends a movement on or adjacent to an allied Fusion Charge: Detonate that Fusion Charge—the unit that
+  // placed it deals [Damage 1] to each enemy on or adjacent to it and applies [Fracture] to those enemies. Then remove it from the game."
+  function gdDetonateCharges(unit,done){
+    const charges=gdCharges().filter(c=>c.team!==unit.team&&E.distance(c,unit)<=1);
+    if(!charges.length){done();return;}
+    clearAdvanceUndo(unit);
+    const entries=[];
+    for(const charge of charges){
+      gdCharges().splice(gdCharges().indexOf(charge),1);
+      const source=state.units.find(u=>u.id===charge.ownerId)||{team:charge.team,name:"Fusion Charge"};
+      for(const target of E.livingEnemies(state,{team:charge.team}).filter(t=>E.distance(t,charge)<=1)){applyDebuff(target,"fracture");entries.push({source,target,amount:1,label:"Fusion Charge",sourceType:"ability"});}
+    }
+    addLog(`Fusion Charge ระเบิด ${charges.length} อัน: Damage 1 + Fracture`);renderAll();
+    damageUnitsResolved(entries,()=>{renderAll();done();});
+  }
+  function gdMarkup(q,r,cx,cy){
+    let out="";
+    if((state.interactionPoints||[]).some(p=>p.q===q&&p.r===r))out+=`<g class="gd-interaction" aria-label="Interaction Point"><title>Interaction Point · จบการเคลื่อนที่ที่นี่เพื่อเก็บ Fusion Charge 2 อัน</title><circle cx="${cx}" cy="${cy}" r="11"></circle><text x="${cx}" y="${cy+4}" text-anchor="middle">⚡</text></g>`;
+    const here=gdCharges().filter(c=>c.q===q&&c.r===r);
+    if(here.length)out+=`<g class="dx-mine gd-charge" aria-label="Fusion Charge"><title>Fusion Charge · ${teamName(here[0].team)}</title><circle cx="${cx-12}" cy="${cy-12}" r="7" style="fill:${sideColor(here[0].team)}"></circle><text x="${cx-12}" y="${cy-9}" text-anchor="middle">⚡</text></g>`;
+    return out;
+  }
+
+  // ---- Shattered Vortex (OP01 event scenario 01): Singularity pulses, Data Cores, Stabilization Node bonus. ----
+  const VORTEX_PULSES={
+    5:{n:1,name:"Spatial Disruption",options:[{id:"speed-up",name:"ทุก Unit Speed +1"},{id:"speed-down",name:"ทุก Unit Speed -1"}]},
+    10:{n:2,name:"Perception Breakdown",options:[{id:"objective-damage",name:"จบ Activation บน/ติด Objective: Damage 2"},{id:"objective-disarm",name:"จบ Activation บน/ติด Objective: Disarm"}]},
+    15:{n:3,name:"System Collapse",options:[{id:"destroy-upgrade",name:"ทำลาย Upgrade 1 ชิ้นของทุก Unit ศัตรู"},{id:"drain-energy",name:"ทุก Unit เสีย Energy 1"}]},
+    20:{n:4,name:"Catastrophic Release",options:[{id:"blast-near",name:"Unit ภายใน Range 2 ของ Singularity รับ Damage 6"},{id:"blast-far",name:"Unit ที่ Range 3+ จาก Singularity รับ Damage 6"}]}
+  };
+  const VORTEX_CORE_VP=[0,0,3,6,10];
+  function vortexScenario(){return state?.scenarioId==="shattered-vortex";}
+  function vortex(){return state.vortex||(state.vortex={done:[],effect:null,affected:{fed:true,zeon:true},immune:{fed:false,zeon:false},nodeBonusUsed:{fed:false,zeon:false},cores:{fed:0,zeon:0}});}
+  function vortexAffects(team){return vortex().affected[team]!==false;}
+  function vortexSpeed(unit){const v=state.vortex;if(!vortexScenario()||!v||!vortexAffects(unit.team))return 0;return v.effect==="speed-up"?1:v.effect==="speed-down"?-1:0;}
+  function vortexSingularity(){return state.objectives.find(o=>o.number===1);}
+  // "The first time a player controls all four Stabilization Nodes simultaneously, they gain 8 VP immediately and may bypass the next pulse."
+  function vortexCheckNodes(){
+    if(!vortexScenario())return;
+    for(const team of ["fed","zeon"]){
+      const v=vortex();if(v.nodeBonusUsed[team])continue;
+      if(state.objectives.filter(o=>o.number>1).every(o=>o.owner===team)){v.nodeBonusUsed[team]=true;v.immune[team]=true;state.vp[team]+=8;addLog(`Stabilization Nodes ครบ 4: ${teamMeta(team).short} +8 VP และไม่โดน Singularity Pulse ครั้งถัดไป`);}
+    }
+  }
+  // "Perception Breakdown": checked at the end of each unit's activation.
+  function vortexEndActivation(unit){
+    const effect=state.vortex?.effect;
+    if(!vortexScenario()||unit.zone!=="board"||!vortexAffects(unit.team)||!["objective-damage","objective-disarm"].includes(effect))return;
+    if(!state.objectives.some(o=>E.distance(unit,o)<=1))return;
+    if(effect==="objective-disarm"){applyDebuff(unit,"disarm");addLog(`Perception Breakdown: ${unit.name} ติด Disarm`);}
+    else damageUnit(null,unit,2,"Perception Breakdown");
+  }
+  function vortexAiPick(team,pulse){
+    const mine=state.units.filter(u=>u.team===team),theirs=state.units.filter(u=>u.team!==team);
+    const board=list=>list.filter(u=>u.zone==="board"),sing=vortexSingularity();
+    const sum=(list,f)=>list.reduce((a,u)=>a+f(u),0),ups=u=>Object.values(u.upgrades||{}).reduce((a,b)=>a+b,0);
+    if(pulse.n===1)return "speed-up";
+    if(pulse.n===2)return "objective-damage";
+    if(pulse.n===3)return sum(theirs,ups)>=sum(theirs,u=>u.energy>0?1:0)-sum(mine,u=>u.energy>0?1:0)?"destroy-upgrade":"drain-energy";
+    const hurt=(id,list)=>sum(board(list).filter(u=>id==="blast-near"?E.distance(u,sing)<=2:E.distance(u,sing)>=3),u=>u.hp<=6?u.vp+3:3);
+    const net=id=>hurt(id,theirs)-hurt(id,mine);
+    return net("blast-near")>=net("blast-far")?"blast-near":"blast-far";
+  }
+  function vortexNotice(title,text,done){
+    if(isAiTeam("fed")&&isAiTeam("zeon")){done();return;}
+    const modal=ensureModal();
+    modal.innerHTML=`<div class="modal-card"><span class="eyebrow">SINGULARITY PULSE</span><h2>${title}</h2><p>${text}</p><div class="modal-actions"><button class="primary-btn" data-vortex-ok>CONTINUE</button></div></div>`;
+    modal.classList.add("show");lockResolutionModal(modal);
+    modal.querySelector("[data-vortex-ok]").onclick=()=>{closeModal();done();};
+  }
+  // "At the end of rounds 5 and 10 of each Phase, the Singularity emits an energy pulse." Returns false when no pulse is due.
+  function vortexPulse(done){
+    const tick=state.currentTick,pulse=VORTEX_PULSES[tick],v=vortex();
+    if(!vortexScenario()||!pulse||v.done.includes(tick))return false;
+    v.done.push(tick);
+    v.effect=null; // "Each effect lasts until the next Singularity pulse and then ends."
+    v.affected={fed:!v.immune.fed,zeon:!v.immune.zeon};v.immune={fed:false,zeon:false};
+    const controller=vortexSingularity()?.owner||null;
+    if(controller){
+      const before=VORTEX_CORE_VP[Math.min(4,v.cores[controller])];v.cores[controller]++;
+      const gain=VORTEX_CORE_VP[Math.min(4,v.cores[controller])]-before;state.vp[controller]+=gain;
+      addLog(`Data Core: ${teamMeta(controller).short} เก็บได้ (${v.cores[controller]} อัน)${gain?` +${gain} VP`:""}`);
+    }
+    const apply=option=>{
+      v.effect=option.id;
+      const skipped=["fed","zeon"].filter(t=>!v.affected[t]).map(t=>teamMeta(t).short);
+      addLog(`Singularity Pulse ${pulse.n} · ${pulse.name}: ${option.name}${skipped.length?` (ไม่โดน: ${skipped.join(", ")})`:""}`);
+      const finish=()=>{renderAll();vortexNotice(`PULSE ${pulse.n} · ${pulse.name}`,`${controller?`${teamName(controller)} ควบคุม Singularity และเลือก`:"ไม่มีใครควบคุม Singularity: สุ่มได้"}: ${option.name}${skipped.length?`<br>ไม่โดนผล: ${skipped.join(", ")}`:""}`,done);};
+      const targets=state.units.filter(u=>vortexAffects(u.team));
+      if(option.id==="drain-energy"){targets.forEach(u=>{if(u.energy>0)u.energy--;});finish();return;}
+      if(option.id==="blast-near"||option.id==="blast-far"){
+        const sing=vortexSingularity();
+        targets.filter(u=>u.zone==="board"&&(option.id==="blast-near"?E.distance(u,sing)<=2:E.distance(u,sing)>=3)).forEach(u=>damageUnit(null,u,6,pulse.name));
+        finish();return;
+      }
+      if(option.id==="destroy-upgrade"){
+        // "Each player chooses and destroys 1 Upgrade on each enemy unit."
+        const queue=targets.filter(u=>Object.values(u.upgrades||{}).some(n=>n>0));
+        const next=()=>{
+          const unit=queue.shift();if(!unit){finish();return;}
+          const chooser=unit.team==="fed"?"zeon":"fed",types=["strength","speed","shield"].filter(t=>(unit.upgrades[t]||0)>0).map(t=>({id:t,name:t.toUpperCase()}));
+          exChoose(chooser,types,`SYSTEM COLLAPSE · ทำลาย Upgrade ของ ${unit.name}`,t=>{unit.upgrades[t.id]--;if(t.id==="shield"&&(unit.inactiveShields||0)>unit.upgrades.shield)unit.inactiveShields=unit.upgrades.shield;addLog(`System Collapse: ${unit.name} เสีย ${t.name} Upgrade 1`);next();},null,x=>x.name,x=>({strength:3,speed:2,shield:1})[x.id]);
+        };next();return;
+      }
+      finish();
+    };
+    if(!controller){apply(pulse.options[Math.floor(Math.random()*2)]);return true;}
+    exChoose(controller,pulse.options,`SINGULARITY PULSE ${pulse.n} · ${pulse.name} · ${teamName(controller)} เลือกผล`,apply,null,o=>o.name,o=>o.id===vortexAiPick(controller,pulse)?1:0);
+    return true;
+  }
+
   // ---- Movement Responses. Push and Pull also end a movement (FAQ Q.41). ----
   function dxMovementResponses(unit,done){
     if(!unit?.weapons||unit.entityType){done();return;}
     const guard=step=>next=>{if(unit.zone!=="board"){if(finishDefeatedActiveActivation(unit,"Response"))return;done();return;}step(next);};
-    dxRun([dxDetonateMines,dxReactiveFire,dxCowardlyReflex,dxZakuAmbush].map(step=>guard(next=>step(unit,next))),()=>{if(unit.zone!=="board"&&finishDefeatedActiveActivation(unit,"Response"))return;done();});
+    dxRun([gdDetonateCharges,dxDetonateMines,dxReactiveFire,dxCowardlyReflex,dxZakuAmbush].map(step=>guard(next=>step(unit,next))),()=>{if(unit.zone!=="board"&&finishDefeatedActiveActivation(unit,"Response"))return;done();});
   }
   function dxDetonateMines(unit,done){
     const mines=dxMines().filter(m=>m.team!==unit.team&&E.distance(m,unit)<=1);
@@ -1882,7 +2010,7 @@
     unit.tempStrength=0;
     unit.tempDamage=0;
     unit.tempAccuracy=0;
-    unit.movementBonus=0;unit.temporaryHover=false;unit.lastMovePath=null;
+    unit.movementBonus=vortexSpeed(unit);unit.temporaryHover=false;unit.lastMovePath=null; // Spatial Disruption ±1 Speed lasts until the next pulse
     unit.critFloorOverride=null;
     unit.heroBeamSaberBonus=0;
     unit.destroyUpgradeAfterAttack=false;
@@ -2164,9 +2292,17 @@
       const modal=ensureModal();modal.innerHTML=`<div class="modal-card"><span class="eyebrow">INITIATIVE ROLL · D10</span><h2>${result.winner==="fed"?"PLAYER 1":"PLAYER 2"} STARTS</h2><p>PLAYER 1 (${teamName("fed")}) ${roll.fed} · PLAYER 2 (${teamName("zeon")}) ${roll.zeon}</p><p>${result.rolls.length>1?`Tie rolls: ${text}`:""}</p><div class="modal-actions"><button class="primary-btn" id="initiative-continue">CONTINUE</button></div></div>`;modal.classList.add("show");lockResolutionModal(modal);modal.querySelector("#initiative-continue").onclick=()=>{closeModal();startActivation(true);};return;
     }
     let deployed = false;
+    // Shattered Vortex: two Bases per side; the player picks which one this unit deploys from.
+    const bases=E.teamBases(unit.team);
+    if(unit.zone==="reserve"&&bases.length>1&&state.deployBase?.unitId!==unit.id){
+      const foes=state.units.filter(u=>u.zone==="board"&&u.team!==unit.team),aims=[...foes,...state.objectives.filter(o=>o.owner!==unit.team)];
+      exChoose(unit.team,bases,`DEPLOY · ${unit.name} · เลือก Base`,base=>{state.deployBase={unitId:unit.id,base};startActivation(first);},null,b=>`Base ${b.q<D.map.cols/2?"ซ้าย":"ขวา"} (${b.q},${b.r})`,b=>aims.length?-Math.min(...aims.map(t=>E.distance(b,t))):Math.random());
+      return;
+    }
     if (unit.zone === "reserve") {
       const shieldsBefore=unit.upgrades?.shield||0;
-      E.beginDeploy(state, unit);
+      E.beginDeploy(state, unit, state.deployBase?.unitId===unit.id?state.deployBase.base:undefined);
+      state.deployBase=null;
       deployed = true;
       if((unit?.originalId||unit?.id)==="mazinger-z"&&(unit.upgrades?.shield||0)>shieldsBefore){
         addLog("Super Alloy Z: Mazinger Z ได้รับ Shield Upgrade 1 จากการ Deploy");
@@ -2233,6 +2369,7 @@
 
   function advanceTimeline() {
     if(transitionBusy)return;
+    if(vortexPulse(()=>advanceTimeline()))return;
     state.resolvedThisTick.clear();
     if(state.currentTick===10){
       runPhaseTransition(false);
@@ -2269,6 +2406,8 @@
       else if(result.action==="neutralized")addLog(`${unit.name} ชนะ Contest ${result.friendly}-${result.enemy}: ล้าง Objective ของศัตรูให้เป็นกลาง`);
       else if(result.action==="blocked")addLog(`${unit.name} Contest Objective ไม่สำเร็จ (${result.friendly}-${result.enemy})`);
     });
+    vortexCheckNodes();
+    vortexEndActivation(unit);
     clearActivationTemporaryEffects(unit);
     state.resolvedThisTick.add(unit.id);
     state.lastActivatedTeam=unit.team;
@@ -2585,6 +2724,8 @@
       const hex=state.board[E.key(q,r)];
       const cls=["hex",`elevation-${hex.elevation}`,`map-${D.map.id}`];
       if(hex.terrain==="water")cls.push("terrain-water");
+      if(hex.terrain==="impassable")cls.push("terrain-impassable");
+      if(hex.terrain==="minovsky")cls.push("terrain-minovsky");
       if ((mode?.type === "move" || mode?.type === "ex-hex"||mode?.type==="uni-path") && mode.targets.has(E.key(q,r))) cls.push("reachable");
       if(mode?.type==="uni-path"&&mode.path.some(h=>h.q===q&&h.r===r))cls.push("uni-path-trail");
       if(mode?.type==="uni-path"&&mode.affected?.some(h=>h.q===q&&h.r===r))cls.push("uni-path-affected");
@@ -2607,12 +2748,13 @@
         ${remoteFields.filter(remote=>E.distance(remote,{q,r})===1).map(remote=>`<polygon class="rws-field rws-field-${remote.rwsType}" points="${hexPoints(cx,cy,size-5)}"/>`).join("")}
         <text class="elevation-label" x="${cx-18}" y="${cy-14}">L${hex.elevation}</text>
         ${hex.terrain==="water"?`<text class="water-mark" x="${cx}" y="${cy+4}" text-anchor="middle">≈</text>`:""}
+        ${hex.terrain==="impassable"?`<text class="impassable-mark" x="${cx}" y="${cy+7}" text-anchor="middle"><title>Impassable Terrain · ผ่านได้เฉพาะ Hover และห้ามจบการเคลื่อนที่</title>✕</text>`:""}${hex.terrain==="minovsky"?`<text class="minovsky-mark" x="${cx+14}" y="${cy-14}" text-anchor="middle"><title>Minovsky Particles · โจมตีที่ไม่ติดกัน Accuracy -2</title>M</text>`:""}
         ${f ? `<g transform="${featureTransform}">${f.icon
           ? `<image class="feature-token ${f.type} ${mode?.type === "char-kick" && isTargetable(q,r) ? "char-kick-victim" : ""} ${losGarrison?"los-inspectable":""} ${losGarrisonBlocked?"los-blocked-target":""} ${losGarrisonEngaged?"los-engagement-target":""}" href="${f.icon}" x="${cx-14}" y="${cy-14}" width="28" height="28" preserveAspectRatio="xMidYMid meet"></image>${f.hp!==undefined?`<circle class="token-counter-bg ${f.team}" cx="${cx+11}" cy="${cy+10}" r="7"></circle><text class="token-counter" x="${cx+11}" y="${cy+10}">${f.hp}</text>`:""}`
           : `<g class="objective-flag ${f.team}" aria-label="Objective ${f.team === "neutral" ? "ยังไม่มีผู้ครอบครอง" : `ครอบครองโดย ${teamName(f.team)}`}"><title>Objective · ${E.objectiveVp(f.objective)} VP เมื่อจบ Phase</title><path class="objective-pole" d="M ${cx-7} ${cy+13} V ${cy-12}"></path><path class="objective-cloth" d="M ${cx-6} ${cy-11} L ${cx+11} ${cy-6} L ${cx-6} ${cy+1} Z"></path><path class="objective-base" d="M ${cx-13} ${cy+13} H ${cx-1}"></path><text class="obj-number" x="${cx+1}" y="${cy-5}">${f.objective.number??""}</text><g class="obj-vp"><rect x="${cx-18}" y="${cy+14}" width="36" height="12" rx="3"/><text x="${cx}" y="${cy+23}">${E.objectiveVp(f.objective)} VP</text></g></g>`}</g>` : ""}
         ${f?.type==="garrison"?rwsStatusBadge(f,cx,cy,14):""}
         ${E.supplyScenario(state)&&groundObjectives.length&&(f?.type!=="objective"||groundObjectives.length>1)?`<g class="ground-objective-tag"><rect x="${cx-24}" y="${cy+10}" width="${Math.max(23,groundObjectives.length*11+12)}" height="12" rx="3"/><text x="${cx-19}" y="${cy+19}">⚑ ${groundObjectives.map(o=>o.number).join("/")}</text></g>`:""}
-        ${dxMineMarkup(q,r,cx,cy)}
+        ${dxMineMarkup(q,r,cx,cy)}${gdMarkup(q,r,cx,cy)}
       </g>`;
     }
     let units = "";
@@ -2870,6 +3012,7 @@
       item("Rescue","GARRISON · TL2","rescue",a.actionUsed||!hasOwnGarrisonInRange(unit)),
       unit.command?item(unit.command.name,attackPrepCommandExpired(unit,unit.command)?"NO ATTACK LEFT":commandEnergyLabel(unit,unit.command),"ability",!canUseCommandAbilityFromMenu(unit,unit.command)||annihilateUnavailable):"",
       unit.command2?item(unit.command2.name,attackPrepCommandExpired(unit,unit.command2)?"NO ATTACK LEFT":commandEnergyLabel(unit,unit.command2),"ability2",!canUseCommandAbilityFromMenu(unit,unit.command2)):"",
+      unit.fusionCharges>0?item("Fusion Charges",`COMMAND · ${unit.fusionCharges} LEFT`,"fusion-charges",!!a.commandUsed?.fusion||!gdChargeCells(unit).length):"",
       item("Tactic",`${state.hands[unit.team].filter(id=>!isUsed(id,unit.team)).length} CARDS`,"tactics"),
       item("Unit Card","INFO","info"),
       item("Wait",deploying?"LEAVE BASE FIRST":a.actionUsed?"END":"PRIMARY ACTION REQUIRED","end",deploying||!a.actionUsed,"danger")
@@ -3291,6 +3434,7 @@
       if(action===movementDraft.movementType){openMovementDraft(unit);return;}
       commitMovementDraft(()=>handleAction(action));return;
     }
+    if(action==="fusion-charges"){gdPlaceCharges(unit);return;}
     if(action==="drop-objective"){clearAdvanceUndo(unit);if(E.dropObjective(state,unit))state.activation.droppedObjective=true;menuOpen=true;renderAll();return;}
     if(action==="pickup-objective"){clearAdvanceUndo(unit);E.pickupObjective(state,unit);menuOpen=true;renderAll();return;}
     if (action==="advance") {
@@ -5838,7 +5982,7 @@
   }
   function claudeHexNote(q,r) {
     const f=featureAt(q,r),hex=state.board[E.key(q,r)];
-    return `${q},${r}${hex?.elevation?` elev${hex.elevation}`:""}${hex?.terrain==="water"?" water":""}${f&&!["base","garrison"].includes(f.type)?` ${f.type}`:""}`;
+    return `${q},${r}${hex?.elevation?` elev${hex.elevation}`:""}${hex?.terrain&&hex.terrain!=="ground"?` ${hex.terrain}`:""}${f&&!["base","garrison"].includes(f.type)?` ${f.type}`:""}${(state.interactionPoints||[]).some(p=>p.q===q&&p.r===r)?" interaction-point(+2 Fusion Charges)":""}`;
   }
   function claudeAttackText(a,i) {
     const t=a.target,name=t.weapons?t.name:t.entityType==="rws"?`RWS ${t.name}`:"Garrison";
@@ -5886,7 +6030,11 @@
       return `${o.id} (${E.objectiveVp(o)} VP) at ${o.q},${o.r}, held by ${holder}${o.carrierId?` (carried by ${state.units.find(u=>u.id===o.carrierId)?.name})`:""}: ${reach.join(" · ")||"nobody close"}`;
     });
     return {now:`Timeline tick ${state.currentTick}; Phase ${state.phase} ends after tick ${phaseEnd} and Objectives score then`,
-      objectiveRule:supply?"Azure Fang: pick up by ending on the hex; Dash, Push, Pull or defeat drops it; 5 VP per carried crate at Phase end":"Sleeping Leviathan: contest by ending an activation on or next to it; held Objectives score at Phase end",
+      objectiveRule:supply?"Azure Fang: pick up by ending on the hex; Dash, Push, Pull or defeat drops it; 5 VP per carried crate at Phase end":({
+        "operation-lockdown":"Operation Lockdown: contest by ending an activation on or next to it; Objective 1 = 8 VP, 2-4 = 5 VP at Phase end. Impassable hexes: only Hover passes, nobody ends there",
+        "operation-gravedigger":"Operation Gravedigger: contest by ending an activation on or next to it; Objective 1 = 5 VP, 2-3 = 8 VP at Phase end. Minovsky Particles: -2 Accuracy for non-adjacent attacks into or out of them. End a move on an Interaction Point for 2 Fusion Charges (Command: place up to 2 within Range 3; an enemy ending a move on/next to one takes Damage 1 + Fracture)",
+        "shattered-vortex":"Shattered Vortex: contest by ending an activation on or next to it; contesting an enemy Objective takes it straight over; 5 VP each at Phase end. Holding all 4 Nodes (Objectives 2-5) once: +8 VP. Singularity (Objective 1) pulses at end of ticks 5/10/15/20: its holder picks the effect and earns Data Cores (2=3 VP, 3=6, 4=10)"
+      })[state.scenarioId]||"Sleeping Leviathan: contest by ending an activation on or next to it; held Objectives score at Phase end",
       nextActivations,objectives};
   }
   // What ending a move on a hex means, in numbers: the Objectives it contests, and each enemy's best

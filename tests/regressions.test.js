@@ -34,7 +34,7 @@ function harness(factions={fed:'white-devil',zeon:'zeon'}){
  };
  vm.createContext(c);
  c.load=(...names)=>{for(const name of names){const start=src.indexOf('  function '+name+'(');assert(start>=0,name);let end=src.indexOf('\n  function ',start+1);const asyncEnd=src.indexOf('\n  async function ',start+1);if(asyncEnd>=0&&asyncEnd<end)end=asyncEnd;vm.runInContext(src.slice(start,end),c);}};
- c.load("uniCombatBlocked","uniScopedOptions","uniType","uniInRange","uniTargets","uniReacquisition","uniOfferSynchrony","exPermet","exOfferChallenge","exLockdown","offerBeforeAttackRollTacticsCore","offerWeaponAfterRollEffectCore","onBase","exUnitId","paIs","paTossAway","paInspiringPresence","paCoordinatedPayload","paFormativeReady","paSystematicReady","paInterference","paAfterCombat","paSayla","paProtectiveShot","paCommandIssue","paUseTactic","dxIs","dxTraits","dxEF","dxZeon","dxOnBoard","dxAllies","dxOpponent","dxBlocked","dxSurrogate","dxRun","dxBack","dxDraw","dxPayTimeline","dxJudgement","dxCollisionBonus","dxColonySuppression","dxMines","dxMineSupply","dxMineVictims","dxMineCells","dxMineScore","dxDetonate","dxMineMarkup","dxMovementResponses","dxDetonateMines","dxReactiveFire","dxCowardlyReflex","dxZakuAmbush","dxResetChallenge","dxBoldStand","dxBeforeRoll","dxAfterRoll","dxAfterCombat","dxThreePronged","dxDefeatResponse","dxVernier","dxConsumeNextAttack","dxClearActivation","dxCommand","dxUseCommand","dxMovableGarrisonCells","dxMoveGarrison","dxContest","dxAddReinforcement","dxThreeMan","dxCommandIssue","dxUseTactic");
+ c.load("uniCombatBlocked","uniScopedOptions","uniType","uniInRange","uniTargets","uniReacquisition","uniOfferSynchrony","exPermet","exOfferChallenge","exLockdown","offerBeforeAttackRollTacticsCore","offerWeaponAfterRollEffectCore","onBase","exUnitId","paIs","paTossAway","paInspiringPresence","paCoordinatedPayload","paFormativeReady","paSystematicReady","paInterference","paAfterCombat","paSayla","paProtectiveShot","paCommandIssue","paUseTactic","dxIs","dxTraits","dxEF","dxZeon","dxOnBoard","dxAllies","dxOpponent","dxBlocked","dxSurrogate","dxRun","dxBack","dxDraw","dxPayTimeline","dxJudgement","dxCollisionBonus","dxColonySuppression","dxMines","dxMineSupply","dxMineVictims","dxMineCells","dxMineScore","dxDetonate","dxMineMarkup","gdCharges","vortexScenario","vortex","vortexAffects","vortexSpeed","vortexSingularity","vortexCheckNodes","vortexEndActivation","gdDetonateCharges","dxMovementResponses","dxDetonateMines","dxReactiveFire","dxCowardlyReflex","dxZakuAmbush","dxResetChallenge","dxBoldStand","dxBeforeRoll","dxAfterRoll","dxAfterCombat","dxThreePronged","dxDefeatResponse","dxVernier","dxConsumeNextAttack","dxClearActivation","dxCommand","dxUseCommand","dxMovableGarrisonCells","dxMoveGarrison","dxContest","dxAddReinforcement","dxThreeMan","dxCommandIssue","dxUseTactic");
  c.unit=(id,q,r,hp)=>{const u=state.units.find(u=>u.id===id);assert(u,id);Object.assign(u,{q,r,zone:'board',hp:hp??u.maxHp});return u;};return c;
 }
 function found(name,run){try{run();console.log('✓ '+name);}catch(e){console.error('✗ '+name+'\n'+e.stack);process.exitCode=1;}}
@@ -571,7 +571,7 @@ found('All 138 unit, tactic and RWS card paths and their unit/RWS icons resolve 
  for(const side of ['red','blue'])for(const kind of ['base','garrison'])assert(fs.existsSync(base+`assets/tokens/${kind}-${side}.png`));
  for(const kind of ['shield','speed','strength','fracture','slow','disarm','energy','mystery'])assert(fs.existsSync(base+`assets/tokens/${kind}.png`));
 });
-found('Every supported ordered team matchup initializes on both maps with valid decks, unique unit ids and side-owned RWS',()=>{
+found('Every supported ordered team matchup initializes on every map with valid decks, unique unit ids and side-owned RWS',()=>{
  const original=D.map;let count=0;
  try{for(const map of Object.values(D.maps)){D.map=map;for(const fed of Object.keys(D.teams))for(const zeon of Object.keys(D.teams)){
   if(fed===zeon&&!['witch','unicorn','pa01'].includes(fed))continue;
@@ -579,7 +579,7 @@ found('Every supported ordered team matchup initializes on both maps with valid 
   for(const side of ['fed','zeon']){const faction=s.factions[side],deck=st01FullDeck(s,side);assert.equal(deck.length,E.tacticDeckSize(faction));assert.equal(new Set(deck).size,deck.length);assert(deck.every(id=>E.tacticCardIds(faction).includes(id)));assert.equal(s.hands[side].length,3);assert.equal(s.units.filter(u=>u.team===side).length,3);}
   for(const rws of s.rws)assert(s.units.some(u=>u.id===rws.ownerId&&u.team===rws.team));
   assert(s.garrisons.every(g=>E.inBounds(g.q,g.r)));assert(s.objectives.every(o=>E.inBounds(o.q,o.r)));
- }}}finally{D.map=original;}assert.equal(count,150);
+ }}}finally{D.map=original;}assert.equal(count,75*Object.keys(D.maps).length);
 });
 
 // Beta15.3: scenario-specific objectives, action timing, and download archive.
