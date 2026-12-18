@@ -931,6 +931,8 @@ class Handler(SimpleHTTPRequestHandler):
         self.send_header("referrer-policy", "strict-origin")
         if urlparse(self.path).path in ("/", "/index.html"):  # never show a cached game page after logout
             self.send_header("cache-control", "no-store")
+        else:  # scripts/styles: revalidate every load, so a deploy never mixes a new page with stale cached JS (cheap 304s)
+            self.send_header("cache-control", "no-cache")
         if self.cookie_out:
             secure = "; Secure" if self.headers.get("x-forwarded-proto") == "https" else ""
             age = 0 if self.cookie_out == "-" else access.COOKIE_AGE
