@@ -1579,6 +1579,7 @@ class Handler(SimpleHTTPRequestHandler):
             return self.send_json({"ok": True, "tested": use["model"], "effort": use["effort"]})
         if path == "/api/claude/review":
             uses = [u for u in fallbacks() if token(u["provider"])]  # here: the thread does not know who is signed in
+            uses.sort(key=lambda u: u["provider"] == "ollama")  # rewriting the notes from a whole game log is too long for Qwen on the Mac: last
             threading.Thread(target=review, args=(data, uses), daemon=True).start()
             return self.send_json({"ok": True})
         if path == "/api/history":
