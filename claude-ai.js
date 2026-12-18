@@ -156,6 +156,19 @@
     return null;
   }
 
+  // First legal 3/9 from a 4/12 pool (3 of 4 units, 9 of 12 cards), or null.
+  function legalPick(pool) {
+    const n = pool.units.length, deck = pool.deck;
+    for (let skip = n - 1; skip >= 0; skip--) {
+      const units = pool.units.filter((_, i) => i !== skip);
+      for (let a = 0; a < deck.length; a++) for (let b = a + 1; b < deck.length; b++) for (let c = b + 1; c < deck.length; c++) {
+        const s = { units, deck: deck.filter((_, i) => i !== a && i !== b && i !== c) };
+        if (!pickIssue(pool, s)) return s;
+      }
+    }
+    return null;
+  }
+
   // rematch: Claude keeps its 4/12 pool (one pool for every round); you pick scenario, pool slot and 3/9 again.
   // Scenario chosen after both secret picks are locked (map "" = "after" in PLAY): pick one or random.
   // POOL → MAP ("@pool"): the same, after both 4/12 pools are locked and before the 3/9 picks.
@@ -234,7 +247,7 @@
     if (!pick) return;
     ccNotice("<h2>Waiting for the AI's secret pick…</h2>");
     document.body.classList.add("claude-thinking");
-    const claudePick = await claudePickP;
+    const claudePick = await claudePickP || legalPick(claudePool); // 3 illegal answers: play a legal 3/9 from its pool, don't end the match
     document.body.classList.remove("claude-thinking");
     if (!claudePick) { ccNotice(`<h2>AI could not pick a legal 3/9.</h2><p>${ccEsc(failReason)}</p><form method='dialog'><button class='primary-btn'>OK</button></form>`); return; }
     const issue = registerSquad("custom-cc-human", { name: pool.name, ...pick }, "Your Squad") || registerSquad("custom-claude", { name: claudePool.name || "AI", ...claudePick }, "AI");
