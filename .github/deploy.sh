@@ -22,8 +22,8 @@ Description=Gundam Assemble pod on port %i (blue-green, behind ga-lb)
 WorkingDirectory=%h/ga-slots/%i
 ExecStart=/usr/bin/python3 %h/ga-slots/%i/remote_server.py %i
 Restart=always
-# SIGTERM = graceful: no new requests, finish those in flight (an AI call has a 90 s budget)
-TimeoutStopSec=150
+# SIGTERM = graceful: no new requests, finish those in flight (an AI call: 90 s, an async one up to 600 s)
+TimeoutStopSec=660
 [Install]
 WantedBy=default.target
 UNIT

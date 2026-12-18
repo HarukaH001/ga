@@ -8,7 +8,7 @@ A merge to `main` runs `.github/workflows/deploy.yml` on the Pi:
 
 1. `.github/selftest.py` runs on the new commit in a scratch copy (every AI prompt kind, `/healthz`, API versions). Fail = nothing changes.
 2. `.github/deploy.sh deploy <sha>` checks the commit out in the idle pod's worktree, starts it and waits for `/healthz`. If it never answers, the live pod keeps serving.
-3. nginx is reloaded to send **every** request to the new pod at once, and the old pod gets SIGTERM right away: it accepts nothing new and exits when its requests in flight (AI calls included, 90 s budget) are done. systemd allows 150 s.
+3. nginx is reloaded to send **every** request to the new pod at once, and the old pod gets SIGTERM right away: it accepts nothing new and exits when its requests in flight (AI calls included: 90 s, async ones up to 600 s) are done. systemd allows 660 s.
 
 Both pods share `~/.config` (sign-ins, keys, match history SQLite, AI plan in `ga-ai-state.json`), so a switch is invisible.
 Not shared: a guest's model pick in PLAY (memory only) falls back to the guest default after a switch.

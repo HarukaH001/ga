@@ -26,7 +26,7 @@ LISTS = {"anthropic": ["claude-haiku-5-5", "claude-sonnet-5-5"], "openai": ["gpt
 rs.fetch_models = lambda p, k: LISTS.get(p, ["haiku", "sonnet", "opus"])  # no network: the models endpoints are stubbed
 rs.MODELS_FILE = os.path.join(tmp, "models.json")
 rs.USAGE_LEDGER = os.path.join(tmp, "usage.jsonl")
-rs.AI_STATE, rs.DECISION_LOG, rs.PLAYBOOK, rs.USAGE_LOG = (os.path.join(tmp, f) for f in ("ai-state.json", "decisions.log", "playbook.md", "usage.log"))  # never the real ~/.config
+rs.AI_STATE, rs.DECISION_LOG, rs.PLAYBOOK, rs.USAGE_LOG, rs.JOBS_DIR = (os.path.join(tmp, f) for f in ("ai-state.json", "decisions.log", "playbook.md", "usage.log", "jobs"))  # never the real ~/.config
 
 srv = ThreadingHTTPServer(("127.0.0.1", 0), rs.Handler)
 threading.Thread(target=srv.serve_forever, daemon=True).start()
@@ -245,3 +245,23 @@ assert rs.run_claude("hi", pkey) == ("ok", "") and or_calls[-1][1]["reasoning"] 
 assert rs.player["game"]["cost"] == 0.002, rs.player["game"]
 assert api("POST", "/api/claude/settings", {"provider": "openrouter", "model": "deepseek/deepseek-v4-pro"})[0] == 400  # the catalog key still never plays
 print("openrouter play ok")
+# Async ask (slow models): a job id at once, pending while it thinks, then the answer; only its owner may read it.
+import time
+gate = threading.Event()
+def slow_post(url, body, headers, timeout):
+    gate.wait(5)
+    return {"choices": [{"message": {"content": '{"choice": 1, "note": "slow"}'}}], "usage": {"prompt_tokens": 5, "completion_tokens": 1}}
+rs.post_json = slow_post
+st, j = api("POST", "/api/claude/ask", {"kind": "move", "payload": {}, "state": {}, "async": True})
+assert st == 200 and len(j["job"]) == 16, j
+assert api("POST", "/api/claude/job", {"job": j["job"]})[1]["pending"] is True
+assert "error" in api("POST", "/api/claude/job", {"job": j["job"]}, guest)[1]  # another player's job
+assert "error" in api("POST", "/api/claude/job", {"job": "../../etc"})[1]
+gate.set()
+for _ in range(50):
+    r = api("POST", "/api/claude/job", {"job": j["job"]})[1]
+    if not r.get("pending"):
+        break
+    time.sleep(0.1)
+assert r == {"choice": 1, "note": "slow"}, r
+print("async job ok")
