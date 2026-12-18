@@ -314,6 +314,12 @@ rs.SLOW["openrouter-play"] = time.monotonic() + 999  # play picks the Mac first
 ans = rs.ask("move", {}, {})
 assert ans["choice"] == 2 and "ollama asked anthropic" in ans["fallback"], ans  # Qwen asked, Haiku answered
 assert ol_calls[-1][1]["output_config"] == {"effort": "xhigh"} and "askClaude" not in ol_calls[-1][1]["messages"][0]["content"], ol_calls[-1][1]
+real = rs.post_json
+rs.post_json = lambda url, body, h, t: {"message": {"content": "", "thinking": "hmm" * 99}, "done_reason": "length", "prompt_eval_count": 900, "eval_count": 4096} if url.endswith("/api/chat") else real(url, body, h, t)
+ans = rs.ask("pool", {}, {})
+assert ans["note"] == "haiku" and "ollama asked anthropic" in ans["fallback"] and "thought too long" in ans["fallback"], ans  # endless thinking goes to Haiku
+rs.post_json = real
+assert ol_calls[-1][1]["output_config"] == {"effort": "xhigh"}
 ch, thinking = rs.chain_status()
 assert ch[0]["provider"] == "ollama" and ch[-1]["provider"] == "openrouter-play" and ch[-1]["state"] == "slow" and thinking is None, ch  # same order as ask(): slow goes last
 assert any(c["provider"] == "anthropic" and c["state"] == "ok" for c in ch), ch
