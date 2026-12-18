@@ -126,6 +126,8 @@ def settings():
         use = pick if guest_allowed(pick.get("provider"), pick.get("model")) else d
         chosen_effort = pick.get("effort") if pick.get("effort") is not None else d.get("effort")
         eff = resolve_effort_choice(use["provider"], use["model"], chosen_effort)
+        if eff in ("xhigh", "max"):  # guests never above high (user 2026-12-19)
+            eff = resolve_effort_choice(use["provider"], use["model"], "high")
         return {"provider": use["provider"], "model": use["model"], "effort": eff}
     saved = saved_settings()
     provider = saved.get("provider") if (saved.get("provider") in PROVIDERS and saved.get("provider") != "openrouter") else "claude-code"
@@ -1038,9 +1040,9 @@ def fallbacks():
         if p in [u["provider"] for u in out] or p in ("openrouter", "ollama") or not is_provider_enabled(p, keys):
             continue
         ids = [e["id"] for e in current_model_catalog().get(p) or []]
-        if p in ("claude-code", "anthropic"):  # Claude fallback = Haiku at max effort (user 2026-12-19)
+        if p in ("claude-code", "anthropic"):  # Claude fallback = Haiku at high effort (user 2026-12-19)
             haiku = [i for i in ids if "haiku" in i]
-            out.append({"provider": p, "model": "haiku" if p == "claude-code" else haiku[-1] if haiku else "claude-haiku-5-5", "effort": "max"})
+            out.append({"provider": p, "model": "haiku" if p == "claude-code" else haiku[-1] if haiku else "claude-haiku-5-5", "effort": "high"})
             continue
         model = m if m in ids or not ids else ids[-1]  # its default model, else the newest listed
         out.append({"provider": p, "model": model, "effort": resolve_effort_choice(p, model, "medium")})
