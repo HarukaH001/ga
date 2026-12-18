@@ -2150,6 +2150,7 @@
   function startActivation(first = false) {
     state.uniCombatScopes=[];
     if (state.status !== "playing") return;
+    dealPendingPhaseTwoTactics();  // guarantee: no activation in a new Phase starts before that Phase's draw
     const unit = E.chooseNextUnit(state);
     if (!unit) return advanceTimeline();
     // Challenger Cup with time-out enforced: a player at 0:00 starts no new activation (OPRG 6.9).
@@ -2286,9 +2287,10 @@
     const teams=["fed","zeon"];
     const before={fed:state.hands.fed.length,zeon:state.hands.zeon.length};
     for(const team of teams){
-      if(state.tacticCycles[team]!==1) continue;
+      // tacticCycles = the last Phase this side drew for; idempotent, so every activation start can re-check it.
+      if((state.tacticCycles[team]||1)>=state.phase) continue;
       E.dealTacticHand(state,team);
-      state.tacticCycles[team]=2;
+      state.tacticCycles[team]=state.phase;
     }
     const fedDrawn=state.hands.fed.length-before.fed;
     const zeonDrawn=state.hands.zeon.length-before.zeon;
@@ -3009,14 +3011,17 @@
     const deckSize=E.tacticDeckSize(factionForSide(handTeam));
     $("#hand-title").textContent=`${teamName(handTeam)} · ${matchMode==="ai"?"YOUR ":""}HAND ${state.hands[handTeam].length} / ${deckSize}`;
     const hand=state.hands[handTeam].map(id=>getTactic(id,handTeam));
-    morph($("#tactic-hand"),hand.map(card=>{
+    const handHtml=hand.map(card=>{
       const used=isUsed(card.id,handTeam);
       const humanCommandTurn=unit.team===handTeam&&!isAiTeam(unit.team);
       const legal=!used && humanCommandTurn && !tacticPlayIssue(card,unit,handTeam);
       const stateLabel=used?"USED · VIEW":legal?"VIEW · CONFIRM":card.timing==="RESPONSE"?"VIEW · RESPONSE":"VIEW · UNAVAILABLE";
       return `<button class="tactic-card ${used?"used":legal?"legal":""}" data-card="${card.id}" aria-label="${card.name}"><img src="${globalThis.GA_I18N?.cardPath(card.card)||card.card}" alt="การ์ดจริง ${card.name}"><span class="card-state">${stateLabel}</span></button>`;
-    }).join(""));
+    }).join("");
+    morph($("#tactic-hand"),handHtml);
     const handEl=$("#tactic-hand");
+    // Self-heal: if the patched hand ever differs from state, rebuild it from scratch.
+    if(handEl.querySelectorAll&&[...handEl.querySelectorAll(".tactic-card")].map(b=>b.dataset.card).join()!==hand.map(c=>c.id).join()){handEl.innerHTML=handHtml;handEl._gaNodes=new Set(handEl.childNodes);}
     if(!handEl._gaClick&&handEl.addEventListener){handEl._gaClick=true;handEl.addEventListener("click",event=>{const card=event.target.closest("[data-card]");if(card)handleTactic(card.dataset.card);});}
   }
 
