@@ -403,7 +403,7 @@ def fetch_openrouter_catalog(or_key):
         except (TypeError, ValueError):
             continue
         if mid and not mid.startswith("~") and p_in > 0 and p_out > 0:
-            entries.append({"id": mid, "efforts": or_efforts(m), "weightedCost": p_in + 3 * p_out})
+            entries.append({"id": mid, "efforts": or_efforts(m), "weightedCost": p_in + 3 * p_out, "price": [p_in * 1e6, p_out * 1e6, p_in * 1e6]})
     return sorted(entries, key=lambda x: (x["weightedCost"], x["id"]))
 
 
@@ -423,7 +423,7 @@ def native_catalog(provider, ids, or_entries):
             out.append({"id": mid, "efforts": list(DEFAULT_EFFORTS), "weightedCost": None})
         else:
             out.append({"id": mid, "efforts": [x for x in e["efforts"] if x in NATIVE_EFFORTS.get(provider, set(EFFORT_ORDER))],
-                        "weightedCost": e["weightedCost"]})
+                        "weightedCost": e["weightedCost"], "price": e.get("price")})
     return out
 
 
@@ -483,7 +483,7 @@ def model_lists(refresh=False):
         if not keys.get(env):
             continue
         hit = cache.get(p) or {}
-        stale = refresh or hit.get("v") != 3 or time.time() - hit.get("at", 0) > 86400 or not hit.get("catalog" if p in ("openrouter", "deepinfra", "openrouter-play") else "models")  # v3: size-aware families (v2: efforts from reasoning.supported_efforts)
+        stale = refresh or hit.get("v") != 4 or time.time() - hit.get("at", 0) > 86400 or not hit.get("catalog" if p in ("openrouter", "deepinfra", "openrouter-play") else "models")  # v4: OpenRouter prices; v3: size-aware families (v2: efforts from reasoning.supported_efforts)
         if stale:
             try:
                 hit = ({"catalog": fetch_openrouter_catalog(keys[env])} if p == "openrouter" else
@@ -492,7 +492,7 @@ def model_lists(refresh=False):
                        {"models": fetch_models(p, keys[env])})
             except (OSError, ValueError, KeyError):
                 pass  # keep the old list and retry tomorrow, not on every status poll
-            cache[p], changed = {**hit, "at": time.time(), "v": 3}, True
+            cache[p], changed = {**hit, "at": time.time(), "v": 4}, True
         if p in ("deepinfra", "openrouter-play"):  # their own catalogs already have efforts and prices
             catalog[p] = hit.get("catalog") or []
             out[p] = [e["id"] for e in catalog[p]]
@@ -506,8 +506,23 @@ def model_lists(refresh=False):
         os.makedirs(os.path.dirname(MODELS_FILE), exist_ok=True)
         with open(MODELS_FILE, "w") as f:
             json.dump(cache, f)
+    for p in out:  # user rule 2026-12-18: $5 must buy at least 10 games, so pricier models aren't offered; Claude Code is a flat subscription
+        if p != "claude-code":  # the catalog keeps them, for prices and efforts of a model already picked
+            out[p] = [e["id"] for e in catalog[p] if (game_cost(e) or 0) <= MAX_GAME_USD]
     model_lists._last_catalog = catalog
     return out
+
+
+GAME_TOKENS_M = (.6, .4)  # a typical AI game, in millions of (input, output) tokens: ~35 calls x ~17k in / ~11k out (match history 2026-12)
+MAX_GAME_USD = .50
+
+
+def game_cost(entry):
+    """Estimated USD of one whole game on this catalog entry; None when its price is unknown (kept, can't judge)."""
+    price = entry.get("price")
+    if not price:
+        price = next(([pin, pout] for pat, pin, pout in PRICES if re.search(pat, entry["id"], re.I)), None)
+    return price and price[0] * GAME_TOKENS_M[0] + price[1] * GAME_TOKENS_M[1]
 
 
 def current_model_catalog():

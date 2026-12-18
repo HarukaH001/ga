@@ -145,7 +145,8 @@ print("remove key ok")
 OR = [{"id": "google/gemini-3.8-flash", "pricing": {"prompt": "1e-7", "completion": "4e-7"}, "reasoning": {"supported_efforts": ["high", "medium", "low", "minimal"]}},
       {"id": "google/gemini-3.8-pro", "pricing": {"prompt": "1e-7", "completion": "4e-7"}},
       {"id": "openai/gpt-6.2-sol", "pricing": {"prompt": "1e-6", "completion": "8e-6"}, "reasoning": {"supported_efforts": None, "mandatory": True}},
-      {"id": "anthropic/claude-sonnet-5.5", "pricing": {"prompt": "2e-6", "completion": "1e-5"}, "reasoning": {"supported_efforts": ["max", "xhigh", "high", "medium", "low"]}}]
+      {"id": "anthropic/claude-sonnet-5.5", "pricing": {"prompt": "2e-6", "completion": "1e-5"}, "reasoning": {"supported_efforts": ["max", "xhigh", "high", "medium", "low"]}},
+      {"id": "anthropic/claude-haiku-5.5", "pricing": {"prompt": "1e-7", "completion": "5e-7"}, "reasoning": {"supported_efforts": ["high", "low"]}}]
 rs._http_get_json = lambda url, h: {"data": OR}
 LISTS["gemini"] = ["gemini-3.8-flash", "gemini-3.8-pro"]
 st, res = api("POST", "/api/claude/token", {"provider": "openrouter", "token": "sk-or-v1-" + "d" * 40})
@@ -156,6 +157,7 @@ cat = {p: {e["id"]: e["efforts"] for e in es} for p, es in s["modelCatalog"].ite
 assert "openrouter" not in s["models"] and not any("/" in m for ms in s["models"].values() for m in ms), s["models"]
 assert cat["gemini"] == {"gemini-3.8-flash": ["minimal", "low", "medium", "high"], "gemini-3.8-pro": []}, cat
 assert cat["anthropic"]["claude-sonnet-5-5"] == ["low", "medium", "high", "xhigh", "max"], cat
+assert s["models"]["anthropic"] == ["claude-haiku-5-5"], s["models"]  # Sonnet at $2/$10 ~ $5 a game: over the $0.50 cap, not offered
 assert rs.or_efforts(OR[2]) == ["minimal", "low", "medium", "high", "xhigh"]
 assert rs.resolve_effort_choice("gemini", "gemini-3.8-pro", "low") is None  # non-thinking: no effort sent
 assert api("POST", "/api/claude/settings", {"provider": "openrouter", "model": "openrouter/auto"})[0] == 400
@@ -207,7 +209,7 @@ st, res = api("POST", "/api/claude/token", {"provider": "deepinfra", "token": dk
 assert st == 200 and res["ok"], res
 assert di_calls[0][0] == "https://api.deepinfra.com/v1/openai/chat/completions" and di_calls[0][2]["Authorization"] == "Bearer " + dkey
 s = api("GET", "/api/claude/status")[1]
-assert s["keys"]["deepinfra"] and s["models"]["deepinfra"] == ["Qwen/Qwen3-14B", "zai-org/GLM-5.3", "anthropic/claude-sonnet-5-5"], s["models"]
+assert s["keys"]["deepinfra"] and s["models"]["deepinfra"] == ["Qwen/Qwen3-14B"], s["models"]  # GLM ~$2, Sonnet ~$5 a game: hidden
 assert api("POST", "/api/claude/settings", {"provider": "deepinfra", "model": "anthropic/claude-sonnet-5-5", "effort": "medium"})[0] == 200
 rs.player["game"] = {}
 assert rs.run_claude("hi", dkey) == ("ok", "") and di_calls[-1][1]["reasoning_effort"] == "medium" and di_calls[-1][1]["model"] == "anthropic/claude-sonnet-5-5"
@@ -219,7 +221,7 @@ assert rs.run_claude("hi", dkey, use={"provider": "deepinfra", "model": "zai-org
 assert abs(rs.player["game"]["cost"] - (1000 * .9 + 100 * 4.0) / 1e6) < 1e-9, rs.player["game"]  # no estimated_cost: from the catalog price
 print("deepinfra ok")
 # OpenRouter (play): its own key, apart from the read-only catalog key; big-brand thinking models only, newest per family, no "none" effort.
-ORP = [{"id": "deepseek/deepseek-v4-pro", "pricing": {"prompt": "1.3e-6", "completion": "1.4e-6"}, "reasoning": {"supported_efforts": ["none", "high", "xhigh"]}},
+ORP = [{"id": "deepseek/deepseek-v4-pro", "pricing": {"prompt": "1.3e-7", "completion": "1.4e-7"}, "reasoning": {"supported_efforts": ["none", "high", "xhigh"]}},
        {"id": "z-ai/glm-5.2", "pricing": {"prompt": "1e-6", "completion": "3e-6"}, "reasoning": {"supported_efforts": ["low", "high"]}},
        {"id": "z-ai/glm-5.4", "pricing": {"prompt": "1e-6", "completion": "4e-6"}, "reasoning": {"supported_efforts": ["low", "high"]}},
        {"id": "openai/gpt-5.4-mini", "pricing": {"prompt": "1e-7", "completion": "4e-7"}, "reasoning": {"supported_efforts": ["low"]}},
@@ -240,7 +242,7 @@ assert st == 200 and res["ok"] and or_calls[0][0] == "https://openrouter.ai/api/
 env = open(os.environ["GA_TOKEN_FILE"]).read()
 assert "OPENROUTER_PLAY_API_KEY=" + pkey in env and "OPENROUTER_API_KEY=sk-or-v1-dddd" in env, env  # the catalog key is untouched
 s = api("GET", "/api/claude/status")[1]
-assert s["keys"]["openrouter-play"] and s["keys"]["openrouter"] and s["models"]["openrouter-play"] == ["deepseek/deepseek-v4-pro", "z-ai/glm-5.4"], s["models"]
+assert s["keys"]["openrouter-play"] and s["keys"]["openrouter"] and s["models"]["openrouter-play"] == ["deepseek/deepseek-v4-pro"], s["models"]  # GLM 5.4 at $1/$4 ~ $2.20 a game: hidden
 assert api("POST", "/api/claude/settings", {"provider": "openrouter-play", "model": "deepseek/deepseek-v4-pro", "effort": "high"})[0] == 200
 rs.player["game"] = {}
 assert rs.run_claude("hi", pkey) == ("ok", "") and or_calls[-1][1]["reasoning"] == {"effort": "high"} and or_calls[-1][1]["model"] == "deepseek/deepseek-v4-pro"
