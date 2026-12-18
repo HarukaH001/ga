@@ -244,6 +244,8 @@ body.modal-open { overflow: hidden; overscroll-behavior: none; }
 .hex.elevation-2 polygon { fill: #281f27; stroke: #b76d42; stroke-width: 2; }
 /* DX01 / OP01 scenarios: Impassable Terrain, Minovsky Particles, Interaction Points and Fusion Charges. */
 .map-operation-gravedigger.hex polygon,.map-shattered-vortex.hex polygon { fill:#141a3a; stroke:rgba(130,170,255,.38); }
+.map-operation-gravedigger.elevation-1 polygon,.map-shattered-vortex.elevation-1 polygon { fill:#2f8fc4; stroke:#9fe3ff; }
+.map-operation-gravedigger.elevation-2 polygon,.map-shattered-vortex.elevation-2 polygon { fill:#1d4f9a; stroke:#b9d4ff; stroke-width:2; }
 .map-operation-lockdown.elevation-0 polygon { fill:#80868e; stroke:rgba(225,230,236,.45); }
 .map-operation-lockdown.elevation-1 polygon { fill:#4c5159; stroke:#a9b0b9; }
 .map-operation-lockdown.elevation-2 polygon { fill:#1e2125; stroke:#d0d6de; stroke-width:2; }
