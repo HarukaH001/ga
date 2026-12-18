@@ -52,4 +52,11 @@ foe.originalId='unicorn-gundam';assert.match(c.claudeResponseStakes(me,3).enemie
  const realA=c.A;c.A={attacksFrom:()=>[{weapon:{name:'Twin Buster Rifle'},target:mate,aoeTargets:[mate.id,me.id],expectedDamage:20,killChance:.9,perTarget:{[mate.id]:{dmg:10,kill:.9},[me.id]:{dmg:10,kill:.5}}}]};
  const st=c.claudeHexStakes(me,3,5,fr);c.A=realA;mate.zone='reserve';delete foe.command;foe.energy=0;
  assert.match(st,/Twin Buster Rifle ~10\.0 dmg, kill 50%/,'full per-target damage and kill');assert.match(st,/with Full Power \(\+3 Strength\)/);assert.match(st,/also hits your .* for full damage/);}
+// Game 2026-12-19 04:18: a Pull from range 2 drops the AI's carried crate, even at kill 0%.
+{const sid=state.scenarioId;state.scenarioId='azure-fang';const crate={id:'obj-2',q:me.q,r:me.r,owner:me.team,carrierId:me.id,vp:5};state.objectives.push(crate);
+ const realA=c.A,rod={name:'Heat Rod',preAttack:'pull1'};c.A={attacksFrom:()=>[{weapon:rod,target:me,expectedDamage:2,killChance:0}]};
+ const st=c.claudeHexStakes(me,3,4,c.claudeEnemyReach(me));
+ c.A={attacksFrom:()=>[{weapon:{name:'Beam Sword'},target:me,expectedDamage:2,killChance:0}]};const plain=c.claudeHexStakes(me,3,4,c.claudeEnemyReach(me));
+ c.A=realA;state.objectives.pop();state.scenarioId=sid;
+ assert.match(st,/Heat Rod Pull makes you DROP your carried crate \(-5 VP/,'pull on a carrier flagged');assert(!/DROP/.test(plain),'no pull, no drop note');}
 console.log('✓ Claude lookahead lists next-activation threats, Objective reach and hex danger');
