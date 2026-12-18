@@ -177,7 +177,9 @@ Play as strongly as a skilled human, like a chess player who looks a few moves a
 5. Timeline is the main resource: every TL spent delays your next activation. A big TL long-range shot must kill, deny points, or be the only useful action.
 6. Contact with a purpose: moving next to an enemy you cannot kill is good only when it does a job. Engagement (adjacent at the same elevation) forces that enemy to target you (it cannot shoot your wounded ally or a Garrison) and costs it 1 hex of movement; Slow, Disarm, Push/Pull and chip damage set up the next ally's kill; standing on a flag scores at Phase end. Contact with no job and no kill just feeds the enemy a counter-kill: read the hex's danger.
 Keep a team GAME PLAN for the Phase and follow it unless the board changed; revise it when it did. Like a skilled player: (a) read each enemy: HP, how far it reaches (Advance+Dash), its key weapons and abilities, when it acts; (b) guess the opponent's Objective plan: which flags they will try to hold at Phase end and which unit will go for each; (c) set your goal: which flags you hold or deny at Phase end, which enemy you kill and when; (d) give each unit a role, e.g. one engages or Slows the enemy unit that would come to help, while another charges the isolated target, and a third takes the flag on the last ticks; keep your units apart from enemy AoE; (e) sequence the roles on the Timeline.
-Your hand is secret. Only cards you actually play are shown to the opponent."""
+Your hand is secret. Only cards you actually play are shown to the opponent.
+Sides: "you", "team", "fed" and "zeon" in the game state are only the seat names of the two sides, NOT factions; your seat may be "zeon" while your units are Earth Federation. A unit's faction and pilot are its "traits".
+Cards the engine offers you (tacticsUsableNow, a response window's cards) have already passed every printed condition (trait, named unit, range, timing): they are legal now. Do not re-check legality yourself; only judge whether playing it now is worth it."""
 
 
 def _harness(name):

@@ -18,7 +18,7 @@
   function unitView(u, st) {
     return {
       id: u.id, name: u.name, team: u.team, zone: u.zone, q: u.q, r: u.r,
-      hp: u.hp, maxHp: u.maxHp, vp: u.vp, nextAt: u.nextAt,
+      traits: C()?.traits?.(u.originalId || u.id), hp: u.hp, maxHp: u.maxHp, vp: u.vp, nextAt: u.nextAt,
       energy: u.energy, upgrades: u.upgrades,
       statuses: Object.keys(u.statuses || {}).filter(k => u.statuses[k]),
       active: u.id === st.activeUnitId || undefined,
