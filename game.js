@@ -6273,7 +6273,8 @@
     // Keep the forecast only if this activation went as planned (no replan after a roll, attack target as assumed).
     if(claudeForecast&&!claudeForecast.snap){
       const tgt=state.units.find(u=>u.id===claudeForecast.targetId),dead=tgt&&tgt.zone!=="board";
-      if(claudePlan?.replanned||claudeForecast.ifTarget==="killed"&&!dead||claudeForecast.ifTarget==="alive"&&dead)claudeForecast=null;
+      claudeForecast.branches=claudeForecast.branches.filter(b=>!(b.ifTarget==="killed"&&!dead||b.ifTarget==="alive"&&dead));
+      if(claudePlan?.replanned||!claudeForecast.branches.length)claudeForecast=null;
       else claudeForecast.snap=claudeSnap();
     }
     claudePlan=null;
@@ -6292,8 +6293,9 @@
     const afterAdvance=()=>aiWaitForSettled(unit,()=>{if(unit.rwsType)aiUseAbility(unit,()=>aiWaitForSettled(unit,()=>aiUseTactic(unit,primary)));else aiUseTactic(unit,()=>aiWaitForSettled(unit,()=>aiUseAbility(unit,primary)));});
     if(claudeActive(unit.team)){
       claudePlan={};
-      const f=claudeForecast,check=f&&claudeForecastCheck(unit,f);claudeForecast=null;
-      if(check&&check.tier!=="off"){
+      const tried=claudeForecast?.snap?claudeForecast.branches.map(b=>({b:{...b,snap:claudeForecast.snap},c:claudeForecastCheck(unit,{...b,snap:claudeForecast.snap})})):[];claudeForecast=null;
+      const hit=tried.find(x=>x.c.tier==="exact")||tried.find(x=>x.c.tier==="close"),f=hit?.b,check=hit?.c;
+      if(check){
         claudeForecastStreak++;
         addLog(`AI · ${unit.name} เล่นตามแผนที่เดาไว้ (${check.tier==="exact"?"ตรงเป๊ะ":"ใกล้เคียง"}) ไม่ต้องถาม AI ใหม่${f.note?` · ${f.note}`:""}`);
         claudePlan={move:Array.isArray(f.move)?f.move:null,action:{tactic:f.tactic||null,command:f.command||null,commandHex:f.commandHex||null,primary:f.primary||"energize",freeMoves:f.freeMoves},hp:claudeHp(unit),fromForecast:true};
@@ -6301,12 +6303,13 @@
         return;
       }
       claudeForecastStreak=0;
-      const missed=f?.snap&&check?`your forecast did not hold: ${check.why.join("; ")}`:undefined;
+      const missed=tried.length?`your forecast did not hold: ${tried.map((x,i)=>`branch ${i+1}: ${x.c.why.join("; ")}`).join(" | ")}`:undefined;
       const advance=()=>claudeAsk("move",{...claudeMoveOptions(unit),forecastMissed:missed},answer=>{
         if(answer&&"move" in answer)claudePlan.move=answer.move;
         if(answer){claudePlan.action=answer;claudePlan.hp=claudeHp(unit);}
-        const fc=answer?.forecast;
-        if(fc&&typeof fc==="object"&&fc.unit){const id=/^A(\d+)$/i.exec(String(answer.primary||""));claudeForecast={...fc,targetId:id?claudeAttackList[+id[1]]?.target?.id:undefined};}
+        // forecast: up to 3 branches the AI weighed (user 2026-12-19): a line it ranked lower may be the one the human plays.
+        const fc=answer?.forecast,branches=(Array.isArray(fc)?fc:[fc]).filter(b=>b&&typeof b==="object"&&b.unit).slice(0,3);
+        if(branches.length){const id=/^A(\d+)$/i.exec(String(answer.primary||""));claudeForecast={branches,targetId:id?claudeAttackList[+id[1]]?.target?.id:undefined};}
         aiAdvance(unit,()=>aiWaitForSettled(unit,answer?afterAdvance:askAction));
       });
       const askAction=()=>claudeAsk("action",claudeActionOptions(unit),plan=>{if(plan)claudePlan.action=plan;afterAdvance();});
