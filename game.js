@@ -59,6 +59,8 @@
   let aiPreferredTargetKey = null;
   let aiResponsePending = false;
   let aiEffectPending = false;
+  // True from the AI's attack declaration until the whole attack (post-combat Responses such as Counter Attack included) resolves.
+  let aiAttackResolving = false;
   let attackTargetingBusy = false;
   let targetingFxTimer = null;
   let targetingFxFrame = null;
@@ -2036,7 +2038,7 @@
     aiBusy=false;
     aiPreferredTargetKey=null;
     aiResponsePending=false;
-    aiEffectPending=false;
+    aiEffectPending=false;aiAttackResolving=false;
     state.justDeployedUnitId=null;
     closeModal();
     addLog(`${unit.name} ถูกทำลายระหว่าง Activation (${source}) — ยุติ Activation ทันที`);
@@ -2173,7 +2175,7 @@
     aiPerforming=false;
     aiPreferredTargetKey=null;
     aiResponsePending=false;
-    aiEffectPending=false;
+    aiEffectPending=false;aiAttackResolving=false;
     if(activationResumeTimer){clearTimeout(activationResumeTimer);activationResumeTimer=null;}
     if(diceAnimationTimer){clearTimeout(diceAnimationTimer);diceAnimationTimer=null;}
     if(diceRollInterval){clearInterval(diceRollInterval);diceRollInterval=null;}
@@ -2228,7 +2230,7 @@
     aiPerforming=false;
     aiPreferredTargetKey=null;
     aiResponsePending=false;
-    aiEffectPending=false;
+    aiEffectPending=false;aiAttackResolving=false;
     if(activationResumeTimer){clearTimeout(activationResumeTimer);activationResumeTimer=null;}
     if(diceAnimationTimer){clearTimeout(diceAnimationTimer);diceAnimationTimer=null;}
     if(diceRollInterval){clearInterval(diceRollInterval);diceRollInterval=null;}
@@ -5715,24 +5717,25 @@
       const actor=modeUnit();
       const aiOwned=!!actor&&isAiTeam(actor.team);
       if(aiOwned&&attempt>AI_WATCHDOG_ATTEMPTS){
-        const onCancel=mode.onCancel;mode=null;menuOpen=false;
+        const onCancel=mode.onCancel;mode=null;menuOpen=false;aiAttackResolving=false;
         addLog("AI ยกเลิกการเลือกเป้าหมายที่ใช้เวลานานผิดปกติ");
         renderAll();
         if(onCancel)onCancel();else next();
         return;
       }
       if(aiOwned)scheduleAiResolveMode(AI_PACE.target);
-      scheduleAiCallback(()=>aiWaitForSettled(unit,next,attempt+(aiOwned?1:0)),AI_PACE.poll);
+      scheduleAiCallback(()=>aiWaitForSettled(unit,next,aiOwned?attempt+1:0),AI_PACE.poll);
       return;
     }
     const modal=$("#game-modal");
     if(modal?.classList.contains("show")){
-      scheduleAiCallback(()=>aiWaitForSettled(unit,next,attempt),AI_PACE.poll);return;
+      // A visible prompt is progress: the watchdog only counts silent stalls.
+      scheduleAiCallback(()=>aiWaitForSettled(unit,next,0),AI_PACE.poll);return;
     }
-    if(diceAnimationTimer||pendingAttack||transitionBusy||aiResponsePending||aiEffectPending||attackTargetingBusy){
+    if(diceAnimationTimer||pendingAttack||transitionBusy||aiResponsePending||aiEffectPending||attackTargetingBusy||aiAttackResolving){
       if(attempt>AI_WATCHDOG_ATTEMPTS){
         addLog("AI ยุติขั้นตอนภายในที่ใช้เวลานานผิดปกติ");
-        clearAttackTargetingFx();mode=null;pendingAttack=null;aiResponsePending=false;aiEffectPending=false;closeModal();renderAll();aiFinishTurn(unit);return;
+        clearAttackTargetingFx();mode=null;pendingAttack=null;aiResponsePending=false;aiEffectPending=false;aiAttackResolving=false;closeModal();renderAll();aiFinishTurn(unit);return;
       }
       scheduleAiCallback(()=>aiWaitForSettled(unit,next,attempt+1),AI_PACE.poll);return;
     }
@@ -5962,7 +5965,8 @@
     const beginChosenAttack=()=>{
       addLog(`AI · ${unit.name} เลือก ${attack.weapon.name}`);renderAll();
       aiPreferredTargetKey=E.key(attack.target.q,attack.target.r);
-      beginAttack(attack.weapon,{rotation:attack.rotation,onDeclare:attack.tactic?()=>markCommand({...attack.tactic,ownerTeam:unit.team}):null});
+      aiAttackResolving=true;
+      if(!beginAttack(attack.weapon,{rotation:attack.rotation,onDeclare:attack.tactic?()=>markCommand({...attack.tactic,ownerTeam:unit.team}):null,onComplete:()=>{aiAttackResolving=false;}}))aiAttackResolving=false;
       scheduleAiResolveMode();
       aiWaitForSettled(unit,()=>aiUseAnnihilateFollowUp(unit));
     };
@@ -6194,7 +6198,7 @@
 
   function runAiTurn(unit) {
     if(aiBusy||!unit||unit.id!==state.activeUnitId||!isAiTeam(unit.team))return;
-    aiBusy=true;
+    aiBusy=true;aiAttackResolving=false;
     menuOpen=false;mode=null;renderAll();
     const primary=()=>aiWaitForSettled(unit,()=>aiTakePrimary(unit));
     const afterAdvance=()=>aiWaitForSettled(unit,()=>{if(unit.rwsType)aiUseAbility(unit,()=>aiWaitForSettled(unit,()=>aiUseTactic(unit,primary)));else aiUseTactic(unit,()=>aiWaitForSettled(unit,()=>aiUseAbility(unit,primary)));});
