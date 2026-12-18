@@ -13,7 +13,7 @@ Static files plus:
   POST /api/claude/token    {sealed | token, provider}: checks it, then saves it (600 env file); {provider, remove: true} deletes it.
   POST /api/logout          forgets this device's session and clears its cookie.
                             Plain `token` only off the tunnel (LAN http); via Cloudflare it must be `sealed`.
-Providers: claude-code (`claude -p` with CLAUDE_CODE_OAUTH_TOKEN), anthropic, openai, gemini, deepinfra, openrouter-play (API keys, plain HTTPS) + openrouter (read-only catalog key).
+Providers: claude-code (`claude -p` with CLAUDE_CODE_OAUTH_TOKEN), anthropic, openai, gemini, deepinfra, openrouter-play (API keys, plain HTTPS), ollama (owner's Mac, OLLAMA_URL, no key; main fallback, may ask Claude Haiku xhigh) + openrouter (read-only catalog key).
   POST /api/claude/newgame  resets Claude's per-game notes (a rematch skips the squad call)
   GET  /api/history[/<id>]  match history (SQLite, see match_history.py)
   POST /api/history         {record}: a finished game -> {id}
@@ -53,6 +53,7 @@ PROVIDERS = {
     "gemini": ("GEMINI_API_KEY", "gemini-3.8-flash"),
     "deepinfra": ("DEEPINFRA_API_KEY", "deepseek-ai/DeepSeek-V4-Pro"),
     "openrouter-play": ("OPENROUTER_PLAY_API_KEY", "deepseek/deepseek-v4-pro"),  # its own key: the catalog key below stays read-only
+    "ollama": ("OLLAMA_URL", "qwen3.5:9b"),  # the owner's Mac on the LAN, no key: its "secret" is the server URL (user 2026-12-19)
     "openrouter": (OPENROUTER_KEY_ENV, "openrouter/auto"),
 }
 API_MODEL = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:/-]{0,119}")
@@ -286,7 +287,7 @@ If a lastSquadError is shown, fix that problem.""",
 }
 
 
-def secrets_file():
+def _secrets_raw():
     try:
         with open(TOKEN_FILE) as f:
             return dict(m.groups() for m in re.finditer(r"^([A-Z_]+)=(\S+)$", f.read(), re.M))
@@ -294,12 +295,50 @@ def secrets_file():
         return {}
 
 
+OLLAMA_URL = os.environ.get("OLLAMA_URL", "http://10.0.4.7:11434")  # fixed LAN IP of the owner's Mac
+OLLAMA_CTX = int(os.environ.get("OLLAMA_CTX", "40960"))  # the context the Mac's Ollama is set to; it cuts longer prompts silently
+
+
+def secrets_file():
+    return {"OLLAMA_URL": OLLAMA_URL, **_secrets_raw()}
+
+
+_ollama_seen = [0.0, False]
+
+
+def ollama_up():
+    """Is the Mac's Ollama answering? Checked at most every 30 s with a 2 s timeout, so a sleeping Mac costs no decision time."""
+    if time.monotonic() - _ollama_seen[0] > 30:
+        try:
+            _http_get_json(secrets_file()["OLLAMA_URL"].rstrip("/") + "/api/version", {}, timeout=2)
+            _ollama_seen[1] = True
+        except (OSError, ValueError):
+            _ollama_seen[1] = False
+        _ollama_seen[0] = time.monotonic()
+    return _ollama_seen[1]
+
+
+def fetch_ollama_catalog(url):
+    """Models pulled on the Mac: free, efforts = think on (medium) / off (none) when the model can think."""
+    out = []
+    for m in _http_get_json(url.rstrip("/") + "/api/tags", {}, timeout=5).get("models", []):
+        mid = m.get("model") or m.get("name")
+        try:
+            caps = post_json(url.rstrip("/") + "/api/show", {"model": mid}, {}, 5).get("capabilities") or []
+        except (OSError, ValueError):
+            caps = []
+        if caps and "completion" not in caps:
+            continue  # embedding models
+        out.append({"id": mid, "efforts": ["medium", "none"] if "thinking" in caps else [], "weightedCost": 0, "price": [0, 0, 0]})
+    return out
+
+
 MODELS_FILE = os.path.expanduser("~/.config/ga-models.json")
 CHEAP = re.compile(r"nano|lite|mini|haiku|flash|small", re.I)  # cheapest tiers first, fallback heuristic
 
 
-def _http_get_json(url, headers):
-    with urllib.request.urlopen(urllib.request.Request(url, headers=headers), timeout=30) as r:
+def _http_get_json(url, headers, timeout=30):
+    with urllib.request.urlopen(urllib.request.Request(url, headers=headers), timeout=timeout) as r:
         return json.load(r)
 
 
@@ -484,6 +523,15 @@ def model_lists(refresh=False):
         if not keys.get(env):
             continue
         hit = cache.get(p) or {}
+        if p == "ollama":  # the Mac's own list: re-read every 5 min while it is awake, kept while it sleeps
+            if (refresh or time.time() - hit.get("at", 0) > 300) and ollama_up():
+                try:
+                    cache[p], changed = {"catalog": fetch_ollama_catalog(keys[env]), "at": time.time(), "v": 4}, True
+                except (OSError, ValueError):
+                    pass
+            catalog[p] = (cache.get(p) or {}).get("catalog") or []
+            out[p] = [e["id"] for e in catalog[p]]
+            continue
         stale = refresh or hit.get("v") != 4 or time.time() - hit.get("at", 0) > 86400 or not hit.get("catalog" if p in ("openrouter", "deepinfra", "openrouter-play") else "models")  # v4: OpenRouter prices; v3: size-aware families (v2: efforts from reasoning.supported_efforts)
         if stale:
             try:
@@ -501,7 +549,7 @@ def model_lists(refresh=False):
             out[p] = latest_only(hit.get("models") or [])
     or_entries = (cache.get("openrouter") or {}).get("catalog") or [] if keys.get(OPENROUTER_KEY_ENV) else []
     for p, ids in out.items():
-        if p not in ("deepinfra", "openrouter-play"):
+        if p not in ("deepinfra", "openrouter-play", "ollama"):
             catalog[p] = native_catalog(p, ids, [] if p == "claude-code" else or_entries)
     if changed:
         os.makedirs(os.path.dirname(MODELS_FILE), exist_ok=True)
@@ -647,7 +695,7 @@ def token(provider=None):
 
 def save_token(provider, tok):
     """Save (or with tok=None remove) a provider's key in the 600 env file."""
-    vals = {k: v for k, v in {**secrets_file(), PROVIDERS[provider][0]: tok}.items() if v}
+    vals = {k: v for k, v in {**_secrets_raw(), PROVIDERS[provider][0]: tok}.items() if v}
     os.makedirs(os.path.dirname(TOKEN_FILE), exist_ok=True)
     fd = os.open(TOKEN_FILE, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
     os.fchmod(fd, 0o600)  # an older file may have looser perms
@@ -730,6 +778,20 @@ def run_api(provider, model, effort, prompt, key, system, timeout):
         t["cost"] = u.get("estimated_cost") if isinstance(u.get("estimated_cost"), (int, float)) else (
             (t["input_tokens"] * price[0] + cached * price[2] + t["output_tokens"] * price[1]) / 1e6 if price else None)
         return str((((res.get("choices") or [{}])[0].get("message") or {}).get("content")) or ""), t
+    if provider == "ollama":  # the Mac's Ollama: key = its URL, free; JSON mode keeps a 9B model's answer parseable
+        if (len(system) + len(prompt)) // 4 > OLLAMA_CTX * .9:
+            raise ValueError(f"prompt too long for the {OLLAMA_CTX}-token context")
+        body = {"model": model, "stream": False, "format": "json", "keep_alive": "30m",
+                "messages": [{"role": "system", "content": system}, {"role": "user", "content": prompt}]}
+        if effort:
+            body["think"] = effort != "none"
+        res = post_json(key.rstrip("/") + "/api/chat", body, {}, timeout)
+        usage = {"input_tokens": res.get("prompt_eval_count") or 0, "output_tokens": res.get("eval_count") or 0, "cost": 0}
+        if usage["input_tokens"] + usage["output_tokens"] >= OLLAMA_CTX * .98:  # Ollama drops what does not fit without an error
+            err = ValueError(f"context full ({usage['input_tokens']}+{usage['output_tokens']} of {OLLAMA_CTX} tokens)")
+            err.usage = usage
+            raise err
+        return str((res.get("message") or {}).get("content") or ""), usage
     if provider == "anthropic":
         body = {"model": model, "max_tokens": 16000, "messages": [{"role": "user", "content": prompt}],
                 "system": [{"type": "text", "text": system, "cache_control": {"type": "ephemeral"}}]}
@@ -932,15 +994,37 @@ def review(data, uses):
         f.write(time.strftime("%Y-%m-%d %H:%M:%S ") + f"review: notes updated by {use['provider']} {use['model']} ({len(out)} chars)\n")
 
 
+def claude_haiku(effort):
+    """Claude Haiku on Claude Code (subscription) if it has a token, else on the Anthropic API; None without either."""
+    for p in ("claude-code", "anthropic"):
+        if is_provider_enabled(p):
+            haiku = [e["id"] for e in current_model_catalog().get(p) or [] if "haiku" in e["id"]]
+            return {"provider": p, "model": "haiku" if p == "claude-code" else haiku[-1] if haiku else "claude-haiku-5-5", "effort": effort}
+    return None
+
+
+def ollama_use():
+    """The Mac's Ollama on its default model (or the first it has), None while the Mac does not answer."""
+    if not ollama_up():
+        return None
+    ids, m = [e["id"] for e in current_model_catalog().get("ollama") or []], PROVIDERS["ollama"][1]
+    model = m if m in ids or not ids else ids[0]
+    return {"provider": "ollama", "model": model, "effort": resolve_effort_choice("ollama", model, "medium")}
+
+
 def fallbacks():
-    """The provider in use, then (owner only) every other enabled provider with a key/token."""
+    """The provider in use, then the Mac's Ollama (free, main fallback, user 2026-12-19), then (owner only) every other enabled provider.
+    A sleeping Mac is left out, so the chain goes straight on to Claude."""
     cur = settings()
+    ol = ollama_use()
+    if cur["provider"] == "ollama" and not ol:
+        cur = None
+    out = [u for u in (cur, ol if not cur or cur["provider"] != "ollama" else None) if u]
     if access.current().get("role") == "guest":
-        return [cur]
+        return out or [settings()]
     keys = secrets_file()
-    out = [cur]
     for p, (env, m) in PROVIDERS.items():
-        if p == cur["provider"] or p == "openrouter" or not is_provider_enabled(p, keys):
+        if p in [u["provider"] for u in out] or p in ("openrouter", "ollama") or not is_provider_enabled(p, keys):
             continue
         ids = [e["id"] for e in current_model_catalog().get(p) or []]
         if p in ("claude-code", "anthropic"):  # Claude fallback = Haiku at max effort (user 2026-12-19)
@@ -950,6 +1034,53 @@ def fallbacks():
         model = m if m in ids or not ids else ids[-1]  # its default model, else the newest listed
         out.append({"provider": p, "model": model, "effort": resolve_effort_choice(p, model, "medium")})
     return out
+
+
+AI_NOW = os.path.expanduser("~/.config/ga-ai-now.json")  # who is thinking now + each provider's last result, shared by both pods
+
+
+def ai_now(**change):
+    """Read (no args) or update the shared {active, last} record for the in-game status strip. Never breaks a decision."""
+    try:
+        with open(AI_NOW) as f:
+            d = json.load(f)
+    except (OSError, ValueError):
+        d = {}
+    if change:
+        if "active" in change:
+            d["active"] = change["active"]
+        if "result" in change:
+            p, ok, why = change["result"]
+            d.setdefault("last", {})[p] = {"ok": ok, "at": time.time(), "why": why[:160]}
+        try:
+            with open(AI_NOW + ".tmp", "w") as f:
+                json.dump(d, f)
+            os.replace(AI_NOW + ".tmp", AI_NOW)
+        except OSError:
+            pass
+    return d
+
+
+def chain_status():
+    """The escalation chain as ask() would walk it, each with a dot: green ok, yellow slow (timed out, waits 15 min), red down or failed in the last 15 min."""
+    now, d = time.monotonic(), ai_now()
+    uses = [u for u in fallbacks() if token(u["provider"])]
+    uses.sort(key=lambda u: SLOW.get(u["provider"], 0) > now)
+    if not any(u["provider"] == "ollama" for u in uses):  # the Mac sleeps: still shown, red, where it would stand
+        uses.insert(1 if uses else 0, {"provider": "ollama", "model": PROVIDERS["ollama"][1], "down": True})
+    act, last, out = d.get("active") or {}, d.get("last") or {}, []
+    for u in uses:
+        l = last.get(u["provider"]) or {}
+        failed = l.get("ok") is False and time.time() - l.get("at", 0) < SLOW_FOR
+        state = "down" if u.get("down") else "slow" if SLOW.get(u["provider"], 0) > now else "failed" if failed else "ok"
+        out.append({"provider": u["provider"], "model": u["model"], "state": state, "why": l.get("why", "") if state != "ok" else "",
+                    "active": act.get("provider") == u["provider"] and time.time() - act.get("since", 0) < ASYNC_BUDGET + 60})
+    thinking = act and time.time() - act.get("since", 0) < ASYNC_BUDGET + 60
+    return out, ({**act, "seconds": int(time.time() - act["since"])} if thinking else None)
+
+
+ASK_CLAUDE = ("\n\nIf this decision is too hard for you to judge well (many interacting threats, Responses or kill races), "
+              'you may reply ONLY {"askClaude": "<why, one short line>"} and a stronger model answers it instead. Use this rarely.')
 
 
 SLOW = {}  # provider -> time until which it is skipped after a timeout. shortcut: per pod, lost on deploy.
@@ -985,7 +1116,7 @@ def ask(kind, payload, state, budget=ASK_BUDGET):
                   + (f"yourRecentGames:\n{recent_games()}\n\n" if kind in ("squad", "pool") else "") +
                   f"Game state (JSON):\n{json.dumps(state, ensure_ascii=False, separators=(',', ':'))}\n\n"
                   f"Decision (JSON):\n{json.dumps(payload, ensure_ascii=False, separators=(',', ':'))}")
-        errors = []
+        errors, helped = [], ""
         for n, use in enumerate(uses):
             out = err = ""
             left = deadline - time.monotonic()
@@ -996,25 +1127,40 @@ def ask(kind, payload, state, budget=ASK_BUDGET):
                 errors.append(f"{use['provider']} {use['model']}: skipped, out of time ({budget} s budget)")
                 continue
             t0 = time.monotonic()
+            ai_now(active={"provider": use["provider"], "model": use["model"], "since": time.time(), "kind": kind})
             try:
-                out, err = run_claude(prompt, token(use["provider"]), system, timeout=left, use=use)
+                out, err = run_claude(prompt + (ASK_CLAUDE if use["provider"] == "ollama" and not helped else ""), token(use["provider"]), system, timeout=left, use=use)
                 ans = first_json(out)
                 if not isinstance(ans, dict):
                     raise ValueError("no JSON in answer")
+                if use["provider"] == "ollama" and ans.get("askClaude") and not helped:
+                    # The local model judged this one too hard: Claude Haiku at xhigh answers the same decision (user 2026-12-19).
+                    helped = str(ans["askClaude"])[:200] or "too hard"
+                    helper = claude_haiku("xhigh")
+                    if helper and token(helper["provider"]):
+                        uses.insert(n + 1, helper)
+                    raise ValueError("asked Claude: " + helped)
+                ai_now(result=(use["provider"], True, ""))
                 break
             except Exception as e:
+                if not str(e).startswith("asked Claude"):
+                    ai_now(result=(use["provider"], False, f"{e} {err}".strip()))
                 if "timed out" in str(out + err):
                     SLOW[use["provider"]] = time.monotonic() + SLOW_FOR
                 errors.append(f"{use['provider']} {use['model']} after {time.monotonic() - t0:.0f} s: {type(e).__name__}: {e}"[:200] + " | " + (out + err)[-200:])
         else:
+            ai_now(active=None)
             player["error"] = " || ".join(errors)[:900]
             with open(DECISION_LOG, "a") as f:
                 f.write(time.strftime("%Y-%m-%d %H:%M:%S ") + f"{kind} ERROR: " + player["error"] + "\n")
             return {"error": player["error"]}
+        ai_now(active=None)
         player["note"] = str(ans.get("note") or player["note"])[:300]
         player["plan"] = str(ans.get("plan") or player["plan"])[:800]
         player["error"] = ""
-        if errors:
+        if helped and len(errors) == 1:
+            ans["fallback"] = f"ollama asked {use['provider']} {use['model']} ({helped})"
+        elif errors:
             ans["fallback"] = f"{uses[0]['provider']} failed, {use['provider']} {use['model']} answered"
         elif skipped and use["provider"] not in skipped:
             ans["fallback"] = f"{', '.join(skipped)} timed out earlier, so it waits 15 min; {use['provider']} {use['model']} answered"
@@ -1305,7 +1451,8 @@ class Handler(SimpleHTTPRequestHandler):
                 "guestAllow": allow,
                 "efforts": cur_efforts,
             }
-            return self.send_json({"hasToken": bool(token()), "keys": keys, "owner": owner, **cur, **player, **extra})
+            chain, thinking = chain_status()
+            return self.send_json({"hasToken": bool(token()), "keys": keys, "owner": owner, **cur, **player, **extra, "chain": chain, "thinking": thinking})
         if url.path == "/api/history":
             return self.send_json(match_history.listing(me=access.current().get("id")))
         if url.path == "/api/sync":
