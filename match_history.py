@@ -20,7 +20,7 @@ SCHEMA = """
 CREATE TABLE IF NOT EXISTS games (
   id TEXT PRIMARY KEY, saved TEXT NOT NULL, mode TEXT, ai_mode TEXT, model TEXT,
   scenario TEXT, winner TEXT, fed_name TEXT, zeon_name TEXT, fed_player TEXT, zeon_player TEXT,
-  fed_vp INTEGER, zeon_vp INTEGER, record TEXT NOT NULL);
+  fed_vp INTEGER, zeon_vp INTEGER, record TEXT NOT NULL, pid TEXT, player_name TEXT);
 CREATE INDEX IF NOT EXISTS games_saved ON games(saved);
 CREATE TABLE IF NOT EXISTS events (
   id INTEGER PRIMARY KEY AUTOINCREMENT, session TEXT, game_id TEXT, at INTEGER NOT NULL,
@@ -44,6 +44,10 @@ def db():
 def init():
     with _lock, db() as con:
         con.executescript(SCHEMA)
+        cols = {r[1] for r in con.execute("PRAGMA table_info(games)")}
+        for c in ("pid", "player_name"):  # who played: added 2026-12-18, older games have none
+            if c not in cols:
+                con.execute(f"ALTER TABLE games ADD COLUMN {c} TEXT")
         for name in sorted(os.listdir(GAMES_DIR)):
             if not name.endswith(".json"):
                 continue
@@ -60,17 +64,18 @@ def init():
                         (gid, saved, "claude", r.get("map"), r.get("humanSquad"), r.get("claudeSquad"), "human", "claude", r.get("humanVP"), r.get("claudeVP"), json.dumps(data, ensure_ascii=False)))
 
 
-def save(record, extra):
-    """Stores a finished game and returns its id. extra: server-side facts (decisions, model)."""
+def save(record, extra, who=None):
+    """Stores a finished game and returns its id. extra: server-side facts (decisions, model). who: the signed-in player {id, name}."""
+    who = who or {}
     gid = time.strftime("%Y%m%d-%H%M%S") + f"-{int(time.time() * 1000) % 1000:03d}"
     data = {**record, **extra, "v": 2, "id": gid, "saved": time.strftime("%Y-%m-%d %H:%M:%S")}
     sides, vp = data.get("sides") or {}, data.get("vp") or {}
     side = lambda s, k: (sides.get(s) or {}).get(k)
     with _lock, db() as con:
-        con.execute("INSERT INTO games VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+        con.execute("INSERT INTO games(id,saved,mode,ai_mode,model,scenario,winner,fed_name,zeon_name,fed_player,zeon_player,fed_vp,zeon_vp,record,pid,player_name) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                     (gid, data["saved"], data.get("mode"), data.get("aiMode"), data.get("model"), data.get("scenarioName"), data.get("winner"),
                      side("fed", "name"), side("zeon", "name"), side("fed", "player"), side("zeon", "player"), vp.get("fed"), vp.get("zeon"),
-                     json.dumps(data, ensure_ascii=False)))
+                     json.dumps(data, ensure_ascii=False), who.get("id"), who.get("name")))
         if data.get("session"):  # tie this game's telemetry to it
             con.execute("UPDATE events SET game_id=? WHERE session=? AND game_id IS NULL", (gid, data["session"]))
     return gid
@@ -82,10 +87,11 @@ def get(gid):
     return json.loads(row["record"]) if row else None
 
 
-def listing(limit=200):
+def listing(limit=200, me=None):
+    """Everyone's games, newest first. me: the viewer's player id, so their own games get mine=True (pids stay on the server)."""
     with db() as con:
-        rows = con.execute("SELECT id,saved,mode,ai_mode,model,scenario,winner,fed_name,zeon_name,fed_player,zeon_player,fed_vp,zeon_vp FROM games ORDER BY saved DESC LIMIT ?", (limit,)).fetchall()
-    return [{"id": r["id"], "saved": r["saved"], "mode": r["mode"], "aiMode": r["ai_mode"], "model": r["model"], "scenarioName": r["scenario"], "winner": r["winner"],
+        rows = con.execute("SELECT id,saved,mode,ai_mode,model,scenario,winner,fed_name,zeon_name,fed_player,zeon_player,fed_vp,zeon_vp,pid,player_name FROM games ORDER BY saved DESC LIMIT ?", (limit,)).fetchall()
+    return [{"id": r["id"], "playerName": r["player_name"], "mine": bool(me) and r["pid"] == me, "saved": r["saved"], "mode": r["mode"], "aiMode": r["ai_mode"], "model": r["model"], "scenarioName": r["scenario"], "winner": r["winner"],
              "vp": {"fed": r["fed_vp"], "zeon": r["zeon_vp"]},
              "sides": {"fed": {"name": r["fed_name"], "player": r["fed_player"]}, "zeon": {"name": r["zeon_name"], "player": r["zeon_player"]}}} for r in rows]
 
@@ -153,10 +159,11 @@ if __name__ == "__main__":
             json.dump({"result": {"claudeVP": 7, "humanVP": 9, "map": "Azure Fang"}, "log": ["x"]}, f)
         init(); init()
         assert add_events([{"session": "s1", "kind": "click", "label": "Attack", "ms": 1200}, {"bad": 1}]) == 1
-        a = save({"mode": "ai", "session": "s1", "vp": {"fed": 5, "zeon": 3}, "sides": {"fed": {"name": "A", "player": "human"}}}, {"model": None})
+        a = save({"mode": "ai", "session": "s1", "vp": {"fed": 5, "zeon": 3}, "sides": {"fed": {"name": "A", "player": "human"}}}, {"model": None}, {"id": "p1", "name": "Ami"})
         assert get(a)["vp"]["fed"] == 5 and get("nope") is None
         ls = listing()
         assert [g["id"] for g in ls] == [a, "20261215-101010"] and ls[1]["vp"]["zeon"] == 7
+        assert ls[0]["playerName"] == "Ami" and not ls[0]["mine"] and listing(me="p1")[0]["mine"] and not listing(me="p1")[1]["mine"]
         with db() as con:
             assert con.execute("SELECT game_id FROM events").fetchone()[0] == a
         assert kv_put("p1", {"ga-custom-slot-v1:0": '{"name":"A"}', "ga-cc-pool-v1": "{}"}) == 1
