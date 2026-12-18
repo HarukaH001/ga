@@ -296,7 +296,8 @@ def _secrets_raw():
 
 
 OLLAMA_URL = os.environ.get("OLLAMA_URL", "http://10.0.4.7:11434")  # fixed LAN IP of the owner's Mac
-OLLAMA_CTX = int(os.environ.get("OLLAMA_CTX", "40960"))  # the context the Mac's Ollama is set to; it cuts longer prompts silently
+OLLAMA_CTX = int(os.environ.get("OLLAMA_CTX", "40960"))
+OLLAMA_MAX_OUT = int(os.environ.get("OLLAMA_MAX_OUT", "4096"))  # thinking + answer, ~3 min at ~21 tok/s; a pool build thought 6+ min (2026-12-19)  # the context the Mac's Ollama is set to; it cuts longer prompts silently
 
 
 def secrets_file():
@@ -781,7 +782,7 @@ def run_api(provider, model, effort, prompt, key, system, timeout):
     if provider == "ollama":  # the Mac's Ollama: key = its URL, free; JSON mode keeps a 9B model's answer parseable
         if (len(system) + len(prompt)) // 4 > OLLAMA_CTX * .9:
             raise ValueError(f"prompt too long for the {OLLAMA_CTX}-token context")
-        body = {"model": model, "stream": False, "format": "json", "keep_alive": "30m",
+        body = {"model": model, "stream": False, "format": "json", "keep_alive": "30m", "options": {"num_predict": OLLAMA_MAX_OUT},
                 "messages": [{"role": "system", "content": system}, {"role": "user", "content": prompt}]}
         if effort:
             body["think"] = effort != "none"
@@ -791,7 +792,12 @@ def run_api(provider, model, effort, prompt, key, system, timeout):
             err = ValueError(f"context full ({usage['input_tokens']}+{usage['output_tokens']} of {OLLAMA_CTX} tokens)")
             err.usage = usage
             raise err
-        return str((res.get("message") or {}).get("content") or ""), usage
+        text = str((res.get("message") or {}).get("content") or "")
+        if res.get("done_reason") == "length" and first_json(text) is None:
+            err = ValueError(f"thinking cut at {OLLAMA_MAX_OUT} tokens")  # ask() hands this decision to Claude Haiku
+            err.usage = usage
+            raise err
+        return text, usage
     if provider == "anthropic":
         body = {"model": model, "max_tokens": 16000, "messages": [{"role": "user", "content": prompt}],
                 "system": [{"type": "text", "text": system, "cache_control": {"type": "ephemeral"}}]}
@@ -1093,6 +1099,12 @@ def ask(kind, payload, state, budget=ASK_BUDGET):
     now = time.monotonic()
     uses.sort(key=lambda u: SLOW.get(u["provider"], 0) > now)  # stable: a recently timed-out provider moves to the end
     skipped = [u["provider"] for u in uses if SLOW.get(u["provider"], 0) > now]
+    ol = next((i for i, u in enumerate(uses) if u["provider"] == "ollama"), None)
+    if kind in ("squad", "pool") and ol is not None:  # building from the whole card list took Qwen 7.6 min: others build it, Qwen only if all fail (user 2026-12-19)
+        helper = claude_haiku("xhigh")
+        uses.append(uses.pop(ol))
+        if helper and token(helper["provider"]):
+            uses.insert(ol, helper)
     if not uses:
         return {"error": "no token or API key saved for " + settings()["provider"]}
     deadline = time.monotonic() + budget
@@ -1143,7 +1155,12 @@ def ask(kind, payload, state, budget=ASK_BUDGET):
                 ai_now(result=(use["provider"], True, ""))
                 break
             except Exception as e:
-                if not str(e).startswith("asked Claude"):
+                if use["provider"] == "ollama" and "thinking cut" in str(out + err) and not helped:  # too long to think through: same as askClaude
+                    helped = "thought too long"
+                    helper = claude_haiku("xhigh")
+                    if helper and token(helper["provider"]):
+                        uses.insert(n + 1, helper)
+                if not str(e).startswith("asked Claude") and "thinking cut" not in str(out + err):  # handing over is not a failure: dot stays green
                     ai_now(result=(use["provider"], False, f"{e} {err}".strip()))
                 if "timed out" in str(out + err):
                     SLOW[use["provider"]] = time.monotonic() + SLOW_FOR
@@ -1562,6 +1579,7 @@ class Handler(SimpleHTTPRequestHandler):
             return self.send_json({"ok": True, "tested": use["model"], "effort": use["effort"]})
         if path == "/api/claude/review":
             uses = [u for u in fallbacks() if token(u["provider"])]  # here: the thread does not know who is signed in
+            uses.sort(key=lambda u: u["provider"] == "ollama")  # rewriting the notes from a whole game log is too long for Qwen on the Mac: last
             threading.Thread(target=review, args=(data, uses), daemon=True).start()
             return self.send_json({"ok": True})
         if path == "/api/history":
