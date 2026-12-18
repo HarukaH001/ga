@@ -4010,6 +4010,7 @@
                 const amount=reducedAttackDamage(attacker,target,Math.max(0,result.damage-(reduction||0)),entry.bitReduction||0);
                 const impact={q:target.q,r:target.r};
                 const applied=E.applyDamage(target,amount,{sourceType:"attack"});
+                if(applied.blocked)addLog(`Shield ป้องกัน Damage ${applied.blocked} (${target.name})`);
                 if(applied.taken>0)damagedEnemies++;
                 addLog(`${weapon.name}: ${target.name} รับ Damage ${applied.taken}${applied.fractured?" (Fracture +3)":""}`);
                 resolveUnitDefeatWithTactics(target,attacker.team,defeated=>{
@@ -4486,7 +4487,7 @@
     if(weapon.critical==="repeatAtTimeline0"&&!attacker.handgunRepeatUsed){
       attacker.handgunRepeatUsed=true;
       addLog("Handguns Critical: โจมตีด้วย Handguns เพิ่มอีก 1 ครั้งที่ Timeline 0");
-      const started=beginAttack(weapon,{free:true,required:true,attackAgainPrompt:true,onComplete});
+      const started=beginAttack(attacker.weapons.find(w=>w.id===weapon.id)||weapon,{free:true,required:true,attackAgainPrompt:true,onComplete}); // new attack (p26 step 9): no carried "this attack" bonuses
       if(!started)onComplete();
       else if(isAiTeam(attacker.team))scheduleAiResolveMode();
       return;
@@ -4498,7 +4499,7 @@
       if(!attacker.progressiveRepeatUsed){
         attacker.progressiveRepeatUsed=true;
         addLog("Progressive Knife Critical: เป้าหมายติด Fracture และโจมตีเพิ่มอีก 1 ครั้งที่ Timeline 0");
-        const started=beginAttack(weapon,{free:true,required:true,attackAgainPrompt:true,onComplete});
+        const started=beginAttack(attacker.weapons.find(w=>w.id===weapon.id)||weapon,{free:true,required:true,attackAgainPrompt:true,onComplete}); // new attack (p26 step 9): no carried "this attack" bonuses
         if(!started)onComplete();else if(isAiTeam(attacker.team))scheduleAiResolveMode();
         return;
       }
@@ -4516,9 +4517,7 @@
       const next=()=>{const t=queue.shift();if(!t){onComplete();return;}exDeal(attacker,t,2,"Beam Saber Critical",next);};next();return;
     }
     if(weapon.critical==="gainSpeed"){grantUpgrade(attacker,"speed",1);addLog("Beam Rifle Critical: Speed Upgrade +1");}
-    if (weapon.critical==="slow") applyDebuff(defender,"slow");
-    if (weapon.critical==="fracture") applyDebuff(defender,"fracture");
-    if (weapon.critical==="disarm") applyDebuff(defender,"disarm");
+    for(const status of ["slow","fracture","disarm"])if(weapon.critical===status&&defender?.statuses){applyDebuff(defender,status);addLog(`${weapon.name} Critical: ${defender.name} ติด ${status[0].toUpperCase()+status.slice(1)}`);}
     if (weapon.critical==="push2") { beginPushDirection(attacker,defender,2,onComplete,"Shoulder Bash Critical"); return; }
     if (weapon.critical==="push1Slow") { applyDebuff(defender,"slow");beginPushDirection(attacker,defender,1,onComplete,`${weapon.name} Critical`);return; }
     if(weapon.critical==="gainEnergy"){attacker.energy+=1;addLog(`${weapon.name} Critical: ${attacker.name} ได้ Energy 1`);}
@@ -5117,6 +5116,8 @@
   }
 
   function commandTacticIssue(card,unit) {
+    // AI plans can name a Response as the activation Tactic (Linked Strike, 2026-12-18); it only plays at its trigger.
+    if(card.timing==="RESPONSE")return "Response ใช้ได้เฉพาะเมื่อ Trigger เกิดขึ้น";
     if(!unit||unit.team!==tacticOwner(card))return "ใช้ได้เฉพาะ Activation ของฝ่ายเจ้าของการ์ด";
     if(card.id==="crimson-execution"&&state.factions?.[unit.team]?.startsWith("custom-")&&exUnitId(unit)!=="red-comet-zaku")return "Fast Encounter only";
     if(card.unitOnly&&exUnitId(unit)!==card.unitOnly)return `ใช้ได้เฉพาะ ${D.units.find(candidate=>candidate.id===card.unitOnly)?.name||"ยูนิตที่กำหนด"}`;
@@ -5892,11 +5893,22 @@
   // What ending a move on a hex means, in numbers: the Objectives it contests, and each enemy's best
   // hit on this unit there at its next activation (free Advance + weapon). The model misjudged hex
   // geometry: it farmed 100%-kill 2 VP Garrisons over flags and walked into counter-kills.
-  // shortcut: ignores enemy Dash-then-attack, Tactics, Challenge and Reserve deploys; upgrade if threats are still misread.
+  // Also counts what the enemy can do around the hit (Mark's game 2026-12-18 lost Aerial twice on "safe"/0% hexes):
+  // free Command moves (Alaya Move 2), Command push + collision, repeat-on-Crit weapons, and the biggest
+  // attacker boost among their not-played open-deck cards while they hold cards.
+  // shortcut: ignores enemy Dash-then-attack, Challenge and Reserve deploys; upgrade if threats are still misread.
   function claudeEnemyReach(unit) {
+    const CLAUDE_ATTACK_BOOSTS={"limiter-release":3,"linked-strike":3,"breaking-blow":2,"formative-strength":2,"systematic-elimination":4};
     return state.units.filter(e=>e.team!==unit.team&&e.zone==="board").map(e=>{
-      const adv=D.rules.advance.distance+(e.upgrades?.speed||0)+(e.movementBonus||0);
-      return {e,hexes:[{q:e.q,r:e.r},...[...E.reachable(state,e,adv).keys()].map(k=>{const [q,r]=E.fromKey(k);return {q,r};})],range:Math.max(1,...e.weapons.map(weaponRange))};
+      const cmds=[e.command,e.command2].filter(a=>a&&(a.energy||0)<=(e.energy||0)),txt=a=>a.textEn||"";
+      const freeMove=Math.max(0,...cmds.map(a=>+(/\bMoves? (\d)/.exec(txt(a))?.[1]||0)));
+      const freeStrength=Math.max(0,...cmds.filter(a=>/\bMoves? \d/.test(txt(a))).map(a=>+(/this unit gains \[Strength \+(\d)\]/.exec(txt(a))?.[1]||0)));
+      const push=cmds.find(a=>/Push \d/.test(txt(a)));
+      const card=(state.hands?.[e.team]||[]).length?deckList(e.team).filter(id=>CLAUDE_ATTACK_BOOSTS[id]&&!isUsed(id,e.team)).sort((a,b)=>CLAUDE_ATTACK_BOOSTS[b]-CLAUDE_ATTACK_BOOSTS[a])[0]:null;
+      const adv=D.rules.advance.distance+(e.upgrades?.speed||0)+(e.movementBonus||0)+freeMove;
+      return {e,hexes:[{q:e.q,r:e.r},...[...E.reachable(state,e,adv).keys()].map(k=>{const [q,r]=E.fromKey(k);return {q,r};})],range:Math.max(1,...e.weapons.map(weaponRange)),
+        freeMove,freeStrength,push,boost:card?{name:getTactic(card,e.team)?.name||card,str:CLAUDE_ATTACK_BOOSTS[card]}:null,
+        repeat:e.weapons.filter(w=>/repeat/i.test(w.critical||"")).map(w=>w.name)};
     });
   }
   function claudeHexStakes(unit,q,r,reach) {
@@ -5904,9 +5916,9 @@
     const flags=state.objectives.filter(o=>E.distance({q,r},o)<=(supply?0:1)).map(o=>`${o.id} (${E.objectiveVp(o)} VP, ${o.owner?(o.owner===unit.team?"yours":"enemy's"):"open"})`);
     try{
       Object.assign(unit,{q,r});
-      for(const {e,hexes,range} of reach){
-        const eat={q:e.q,r:e.r};let best=null;
-        try{
+      for(const {e,hexes,range,freeMove,freeStrength,push,boost,repeat} of reach){
+        const eat={q:e.q,r:e.r},ews=e.weapons,ets=e.tempStrength;let best=null;
+        const scan=()=>{let top=null;
           for(const h of hexes){
             if((h.q===q&&h.r===r)||E.distance(h,{q,r})>range+1)continue;
             Object.assign(e,h);
@@ -5915,15 +5927,25 @@
               if(a.target!==unit&&!(a.aoeTargets||[]).includes(unit.id))continue;
               // AoE: the choice carries the group's total; split it evenly (rough).
               const dmg=aoe?a.expectedDamage/a.aoeTargets.length:a.expectedDamage,kill=a.target===unit?a.killChance:0;
-              if(!best||kill>best.kill||(kill===best.kill&&dmg>best.dmg))best={kill,dmg,w:a.weapon.name};
+              if(!top||kill>top.kill||(kill===top.kill&&dmg>top.dmg))top={kill,dmg,w:a.weapon.name};
             }
           }
-        }finally{Object.assign(e,eat);}
-        if(best){out.push(`${e.name} (acts tick ${e.nextAt}) ${best.w} ~${best.dmg.toFixed(1)} dmg, kill ${Math.round(best.kill*100)}%`);}
+          return top;};
+        let boosted=null;
+        try{
+          e.tempStrength=(ets||0)+freeStrength;best=scan();
+          if(best&&boost){e.weapons=ews.map(w=>({...w,tacticStrengthBonus:(w.tacticStrengthBonus||0)+boost.str}));boosted=scan();}
+        }finally{Object.assign(e,eat);e.weapons=ews;e.tempStrength=ets;}
+        const pushHit=push&&hexes.some(h=>E.distance(h,{q,r})===1&&!(h.q===q&&h.r===r));
+        const extras=[freeMove?`after a free Move ${freeMove}${freeStrength?` (+${freeStrength} Strength)`:""}`:"",best&&repeat.includes(best.w)?`${best.w} attacks AGAIN on a Crit, so real damage can be about double`:"",
+          boosted?`with ${boost.name} (+${boost.str} Strength, not played yet) ~${boosted.dmg.toFixed(1)} dmg, kill ${Math.round(boosted.kill*100)}%`:"",
+          pushHit?`${push.name} can Push you and deal 1 + 2 collision damage${unit.hp<=3?" = LETHAL at your HP":""}`:""].filter(Boolean);
+        if(best)out.push(`${e.name} (acts tick ${e.nextAt}) ${best.w} ~${best.dmg.toFixed(1)} dmg, kill ${Math.round(best.kill*100)}%${extras.length?` [${extras.join("; ")}]`:""}`);
+        else if(pushHit)out.push(`${e.name} (acts tick ${e.nextAt}) no attack, but ${extras.join("; ")}`);
       }
     }finally{Object.assign(unit,at);}
     const engages=(()=>{try{Object.assign(unit,{q,r});return E.engagedEnemies(state,unit).map(e=>e.name);}finally{Object.assign(unit,at);}})();
-    return `${flags.length?` | contests ${flags.join(", ")}`:""}${engages.length?` | engages ${engages.join(", ")}`:""} | ${out.length?`danger (your HP ${unit.hp}): ${out.join("; ")}`:"safe: no enemy can attack you here next activation"}`;
+    return `${flags.length?` | contests ${flags.join(", ")}`:""}${engages.length?` | engages ${engages.join(", ")}`:""} | ${out.length?`danger (your HP ${unit.hp}): ${out.join("; ")}`:"safe: no enemy can attack or push you here next activation"}`;
   }
   // Response timing: what happens to the AI's defender if it passes now. Who can hit it again before it acts,
   // with kill chances at its HP after this hit, and which of them ban Responses (Unicorn's Newtype Destroyer):
