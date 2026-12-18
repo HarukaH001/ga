@@ -842,9 +842,16 @@ def fallbacks():
     return out
 
 
+SLOW = {}  # provider -> time until which it is skipped after a timeout. shortcut: per pod, lost on deploy.
+SLOW_FOR = 900  # a model that timed out goes last for 15 min, so each decision does not wait for it again (user 2026-12-19)
+
+
 def ask(kind, payload, state, budget=ASK_BUDGET):
     """One decision: returns the parsed JSON answer, or {"error": ...}. On a failed call (quota, bad key) the next provider with a key tries."""
     uses = [u for u in fallbacks() if token(u["provider"])]
+    now = time.monotonic()
+    uses.sort(key=lambda u: SLOW.get(u["provider"], 0) > now)  # stable: a recently timed-out provider moves to the end
+    skipped = [u["provider"] for u in uses if SLOW.get(u["provider"], 0) > now]
     if not uses:
         return {"error": "no token or API key saved for " + settings()["provider"]}
     deadline = time.monotonic() + budget
@@ -883,6 +890,8 @@ def ask(kind, payload, state, budget=ASK_BUDGET):
                     raise ValueError("no JSON in answer")
                 break
             except Exception as e:
+                if "timed out" in str(out + err):
+                    SLOW[use["provider"]] = time.monotonic() + SLOW_FOR
                 errors.append(f"{use['provider']} {use['model']} after {time.monotonic() - t0:.0f} s: {type(e).__name__}: {e}"[:200] + " | " + (out + err)[-200:])
         else:
             player["error"] = " || ".join(errors)[:900]
@@ -894,6 +903,8 @@ def ask(kind, payload, state, budget=ASK_BUDGET):
         player["error"] = ""
         if errors:
             ans["fallback"] = f"{uses[0]['provider']} failed, {use['provider']} {use['model']} answered"
+        elif skipped and use["provider"] not in skipped:
+            ans["fallback"] = f"{', '.join(skipped)} timed out earlier, so it waits 15 min; {use['provider']} {use['model']} answered"
         player["last"] = f"{kind}: {json.dumps(ans, ensure_ascii=False)}"[:1200]
         print(time.strftime("%H:%M:%S"), player["last"], flush=True)
         player.setdefault("decisions", []).append(player["last"])
