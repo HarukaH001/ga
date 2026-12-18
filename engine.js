@@ -510,7 +510,6 @@
     const drawCount=state.phase===1?3:(DATA.teams[faction]?.phaseTwoTacticDraw??3);
     const drawn = state.tacticDecks[team].splice(0, drawCount);
     state.hands[team].push(...drawn);
-    state.usedTactics=new Set([...state.usedTactics].filter(key=>!key.startsWith(`${team}:`)));
     return state.hands[team];
   }
 

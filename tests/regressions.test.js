@@ -524,7 +524,7 @@ found('Later phases draw from the original nine cards and do not resample the co
  const original=Object.fromEntries(['fed','zeon'].map(side=>[side,st01FullDeck(s,side).slice().sort()]));
  for(const side of ['fed','zeon'])E.retireTacticCard(s,side,s.hands[side][0]);
  s.phase=2;E.dealTacticHands(s,()=>{throw Error('Unexpected shuffle');});
- for(const side of ['fed','zeon']){assert.equal(s.hands[side].length,5);assert.equal(s.tacticDecks[side].length,3);assert.deepEqual(st01FullDeck(s,side).sort(),original[side]);}
+ for(const side of ['fed','zeon']){assert.equal(s.hands[side].length,5);assert.equal(s.tacticDecks[side].length,3);assert(s.usedTactics.has(side+':'+s.retiredTactics[side][0]),'played cards stay marked after the Phase draw');assert.deepEqual(st01FullDeck(s,side).sort(),original[side]);}
  s.phase=3;E.dealTacticHands(s,()=>{throw Error('Unexpected shuffle');});
  for(const side of ['fed','zeon']){assert.equal(s.hands[side].length,8);assert.equal(s.tacticDecks[side].length,0);assert.deepEqual(st01FullDeck(s,side).sort(),original[side]);}
 });
