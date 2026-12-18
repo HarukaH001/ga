@@ -342,3 +342,6 @@ assert all(u["provider"] != "ollama" for u in rs.fallbacks()) and not rs.guest_a
 access.set_current({})
 rs.ollama_up = lambda: False
 print("ollama ok")
+assert rs.efforts_for_model("claude-code", "sonnet") == ["low", "medium", "high", "xhigh", "max"]  # Claude Code takes every effort
+assert "medium" in rs.aa_scores()["claude-opus-5-5"]  # "medium, default fallback" read as medium
+print("claude code efforts ok")
