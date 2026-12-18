@@ -319,7 +319,7 @@
       try { res = JSON.parse(text); }
       catch { res = { error: `HTTP ${status} from ${status === 524 ? "Cloudflare: the AI took over 100 s" : status >= 500 ? "the tunnel: game server down or restarting" : "the server"} (not JSON: ${text.replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim().slice(0, 80)})`, http: status }; }
     } catch (e) { res = { error: `network: ${e.message || e} (offline, or the game server restarted)`, http: 0 }; }
-    if (path.startsWith("/api/claude/ask")) logCall({ ...entry, ms: Date.now() - t0, status, error: res?.error || "", fallback: res?.fallback || "", response: (text || "").slice(0, 4000) });
+    if (path.startsWith("/api/claude/ask") && !res?.job) logCall({ ...entry, ms: Date.now() - t0, status, error: res?.error || "", fallback: res?.fallback || "", response: (text || "").slice(0, 4000) });
     return res;
   }
 
@@ -331,9 +331,22 @@
     if (kind === "move" || kind === "action") seen = (B().state().history || []).length;
     const teamStyle = styleText();
     const body = { kind, payload: teamStyle ? { ...payload, teamStyle } : payload, state };
-    let res = await post("/api/claude/ask", body);
-    // A deploy restarts the server for a few seconds: one retry covers that (not after a timeout, which already waited 100 s).
-    if (res?.http !== undefined && res.http !== 524) { await new Promise(r => setTimeout(r, 4000)); res = await post("/api/claude/ask", body); }
+    const wait = ms => new Promise(r => setTimeout(r, ms));
+    // Async: the server answers with a job at once and the AI may think up to 10 min (slow models), past Cloudflare's 100 s cut.
+    const t0 = Date.now();
+    let res = await post("/api/claude/ask", { ...body, async: true });
+    // A deploy restarts the server for a few seconds: one retry covers that.
+    if (res?.http !== undefined) { await wait(4000); res = await post("/api/claude/ask", { ...body, async: true }); }
+    const job = res?.job;
+    for (let misses = 0; res?.job;) {
+      await wait(3000);
+      const r = await post("/api/claude/job", { job: res.job });
+      if (r?.http !== undefined && ++misses < 5) continue;  // a poll lost to a pod switch: the job file is shared, ask again
+      if (r?.pending) { statusPill.textContent = `${setup ? "AI is building its squad" : "AI is thinking"}… ${r.seconds} s`; continue; }
+      res = r;
+    }
+    if (job) logCall({ at: new Date(t0).toISOString(), path: "/api/claude/ask", kind, request: JSON.stringify(body.payload).slice(0, 4000), ms: Date.now() - t0,
+      status: 200, error: res?.error || "", fallback: res?.fallback || "", response: JSON.stringify(res).slice(0, 4000) });
     lastAskError = res?.error || "";
     if (lastAskError) console.warn("AI:", lastAskError);
     // Quota or key trouble must not go unnoticed: the server already tried every provider with a key.

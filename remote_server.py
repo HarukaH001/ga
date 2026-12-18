@@ -3,7 +3,8 @@
 
 Static files plus:
   POST /api/claude/ask      {kind: squad|move|action|response, payload, state}
-                            -> Claude's JSON answer, or {error}
+                            -> Claude's JSON answer, or {error}; with async: true -> {job} at once (slow models may think up to ASYNC_BUDGET)
+  POST /api/claude/job      {job} -> {pending: true, seconds} while it thinks, then the answer as above
   GET  /api/claude/status   {hasToken, keys: {provider: bool}, provider, model, effort, efforts, modelCatalog, last, error, game}
   POST /api/claude/settings {provider, model, effort?}: saved in ~/.config/ga-player.json (guest: {provider, model, effort?} from the allow list, per guest)
   POST /api/claude/guest    owner: {default: {provider, model, effort?}, allow: [[provider, model]]} = what guests may play against
@@ -164,6 +165,48 @@ last_api = [0.0]  # time of the last signed-in /api/ request: the deploy waits u
 USAGE_LOG = os.path.expanduser("~/.config/ga-claude-usage.log")
 DECISION_LOG = os.path.expanduser("~/.config/ga-claude-decisions.log")
 ASK_BUDGET = 90  # seconds for one decision, all providers together (Cloudflare cuts at 100)
+ASYNC_BUDGET = 600  # an async decision answers through polling, so slow models (Gemini 4 Hydrogen) get 10 min (user 2026-12-18)
+JOBS_DIR = os.path.expanduser("~/.config/ga-ai-jobs")  # shared by both pods, so a poll may reach either one
+
+
+def start_job(kind, payload, state):
+    """Run ask() in a thread; its answer lands in JOBS_DIR/<id>.json. Non-daemon: a graceful stop waits for it."""
+    os.makedirs(JOBS_DIR, exist_ok=True)
+    for f in os.listdir(JOBS_DIR):  # answers are picked up within seconds; drop old ones
+        if time.time() - os.path.getmtime(os.path.join(JOBS_DIR, f)) > 3600:
+            os.remove(os.path.join(JOBS_DIR, f))
+    job, user = os.urandom(8).hex(), access.current()
+    path = os.path.join(JOBS_DIR, job + ".json")
+    with open(path, "w") as f:
+        json.dump({"pending": True, "started": time.time(), "user": user.get("id")}, f)
+
+    def run():
+        access.set_current(user)  # fallbacks() and guest picks read the requester
+        try:
+            res = ask(kind, payload, state, ASYNC_BUDGET)
+        except Exception as e:
+            traceback.print_exc()
+            res = {"error": f"server bug: {type(e).__name__}: {e}"[:300]}
+        with open(path + ".tmp", "w") as f:
+            json.dump({"result": res, "user": user.get("id")}, f)
+        os.replace(path + ".tmp", path)
+    threading.Thread(target=run).start()
+    return job
+
+
+def job_result(job):
+    """{pending, seconds} | the answer | {error}. A job lost to a hard kill reports so instead of waiting forever."""
+    try:
+        with open(os.path.join(JOBS_DIR, job + ".json")) as f:
+            d = json.load(f)
+    except (OSError, ValueError):
+        return {"error": "AI job not found (the game server restarted while it was thinking)"}
+    if d.get("user") != access.current().get("id"):
+        return {"error": "AI job not found"}
+    if "result" in d:
+        return d["result"]
+    secs = time.time() - d.get("started", 0)
+    return {"pending": True, "seconds": int(secs)} if secs < ASYNC_BUDGET + 60 else {"error": f"AI gave no answer in {ASYNC_BUDGET // 60} min"}
 PLAYBOOK = os.path.expanduser("~/.config/ga-claude-playbook.md")  # strategy notes the AI rewrites after each finished game
 PLAYBOOK_MAX = 6000  # characters: the notes go into every prompt
 
@@ -792,12 +835,12 @@ def fallbacks():
     return out
 
 
-def ask(kind, payload, state):
+def ask(kind, payload, state, budget=ASK_BUDGET):
     """One decision: returns the parsed JSON answer, or {"error": ...}. On a failed call (quota, bad key) the next provider with a key tries."""
     uses = [u for u in fallbacks() if token(u["provider"])]
     if not uses:
         return {"error": "no token or API key saved for " + settings()["provider"]}
-    deadline = time.monotonic() + ASK_BUDGET
+    deadline = time.monotonic() + budget
     with lock:
         try:
             with open(AI_STATE) as f:
@@ -820,7 +863,7 @@ def ask(kind, payload, state):
             out = err = ""
             left = deadline - time.monotonic()
             if left < 10:
-                errors.append(f"{use['provider']} {use['model']}: skipped, out of time ({ASK_BUDGET} s budget)")
+                errors.append(f"{use['provider']} {use['model']}: skipped, out of time ({budget} s budget)")
                 continue
             t0 = time.monotonic()
             try:
@@ -1259,10 +1302,14 @@ class Handler(SimpleHTTPRequestHandler):
                 player["note"] = ""
                 player["decisions"] = []
             return self.send_json({"ok": True})
+        if path == "/api/claude/job":
+            return self.send_json(job_result(str(data.get("job", ""))) if re.fullmatch(r"[0-9a-f]{16}", str(data.get("job", ""))) else {"error": "bad job id"})
         if path == "/api/claude/ask":
             if data.get("kind") not in PROMPTS or data.get("kind") == "review":
                 return self.send_json({"error": "unknown kind"}, 400)
             try:
+                if data.get("async"):
+                    return self.send_json({"job": start_job(data["kind"], data.get("payload"), data.get("state"))})
                 return self.send_json(ask(data["kind"], data.get("payload"), data.get("state")))
             except Exception as e:
                 traceback.print_exc()
@@ -1275,7 +1322,7 @@ if __name__ == "__main__":
     match_history.init()
     e2ee_public()
     # Graceful stop (blue-green deploy): on SIGTERM stop accepting at once, then wait for requests in flight,
-    # AI calls included (90 s budget), before exiting. systemd allows 150 s (TimeoutStopSec in deploy.sh).
+    # AI calls included (90 s budget; async jobs up to 600 s, non-daemon threads), before exiting. systemd allows 660 s (TimeoutStopSec in deploy.sh).
     ThreadingHTTPServer.daemon_threads = False
     srv = ThreadingHTTPServer(("0.0.0.0", port), Handler)
     signal.signal(signal.SIGTERM, lambda *_: threading.Thread(target=srv.shutdown).start())
