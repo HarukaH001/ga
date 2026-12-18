@@ -396,6 +396,8 @@
       help: "Create a key at platform.openai.com (API keys).", placeholder: "sk-..." },
     gemini: { label: "Gemini", key: "Gemini API key", models: [["gemini-3.8-flash", "Gemini 3.8 Flash"], ["gemini-4-carbon", "Gemini 4 Carbon"], ["gemini-4-neon", "Gemini 4 Neon"], ["gemini-4-hydrogen", "Gemini 4 Hydrogen"]],
       help: "Create a key at aistudio.google.com (Get API key).", placeholder: "AIza..." },
+    deepinfra: { label: "DeepInfra", key: "DeepInfra API key", models: [["deepseek-ai/DeepSeek-V4-Pro", "DeepSeek V4 Pro"], ["anthropic/claude-sonnet-5-5", "Claude Sonnet 5.5"]],
+      help: "Create a key at deepinfra.com/dash/api_keys. Billed per token from your DeepInfra balance.", placeholder: "..." },
     openrouter: { label: "OpenRouter", key: "OpenRouter API key", models: [["openrouter/auto", "OpenRouter Auto"]],
       help: "Read-only: only lists models and their effort levels, never plays. Create a key at openrouter.ai/keys.", placeholder: "sk-or-v1-..." },
   };

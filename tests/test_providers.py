@@ -53,7 +53,7 @@ env = open(os.environ["GA_TOKEN_FILE"]).read()
 assert all(f"{rs.PROVIDERS[p][0]}={k}" in env for p, k in keys.items()), env
 assert calls[0][2]["x-api-key"] == keys["anthropic"] and calls[1][2]["authorization"] == "Bearer " + keys["openai"] and calls[2][2]["x-goog-api-key"] == keys["gemini"]
 st, s = api("GET", "/api/claude/status")
-assert s["keys"] == {"claude-code": False, "anthropic": True, "openai": True, "gemini": True, "openrouter": False}, s["keys"]
+assert s["keys"] == {"claude-code": False, "anthropic": True, "openai": True, "gemini": True, "deepinfra": False, "openrouter": False}, s["keys"]
 assert not any(k in json.dumps(s) for k in keys.values())
 assert s["provider"] == "anthropic" and s["hasToken"]  # no Claude Code token: the first brand with a key
 
@@ -181,3 +181,37 @@ rs.post_json = refuses
 st, res = api("POST", "/api/claude/token", {"provider": "gemini", "token": "AIza" + "q" * 30})
 assert st == 200 and res["tested"] == "gemini-3.8-flash" and "gemini-2.0-flash-lite" not in tried, (res, tried)
 print("key test newest ok")
+# DeepInfra: its own models endpoint gives tags + USD per million tokens; only big thinking chat models, newest of each family.
+DI = [{"id": "zai-org/GLM-5.2", "metadata": {"tags": ["chat", "reasoning"], "pricing": {"input_tokens": .75, "output_tokens": 2.4}}},
+      {"id": "zai-org/GLM-5.3", "metadata": {"tags": ["chat", "reasoning"], "pricing": {"input_tokens": .9, "output_tokens": 4.0, "cache_read_tokens": .2}}},
+      {"id": "anthropic/claude-sonnet-5-5", "metadata": {"tags": ["chat", "reasoning_effort", "reasoning"], "pricing": {"input_tokens": 2.0, "output_tokens": 10.0}}},
+      {"id": "Qwen/Qwen3-14B", "metadata": {"tags": ["chat", "reasoning"], "pricing": {"input_tokens": .1, "output_tokens": .2}}},
+      {"id": "google/gemini-3.1-flash-lite", "metadata": {"tags": ["chat", "reasoning"], "pricing": {"input_tokens": .1, "output_tokens": .2}}},
+      {"id": "meta-llama/Llama-3.3-70B-Instruct-Turbo", "metadata": {"tags": ["chat"], "pricing": {"input_tokens": .1, "output_tokens": .3}}},
+      {"id": "BAAI/bge-m3", "metadata": {"tags": ["embed"], "pricing": {"input_tokens": .01}}}]
+rs._http_get_json = lambda url, h: {"data": DI} if "deepinfra" in url else {"data": OR}
+fm = rs.fetch_models
+rs.fetch_models = lambda p, k: [e["id"] for e in rs.fetch_deepinfra_catalog(k)] if p == "deepinfra" else fm(p, k)
+cat = rs.fetch_deepinfra_catalog("k")
+assert [(e["id"], e["efforts"]) for e in cat] == [("zai-org/GLM-5.3", []), ("anthropic/claude-sonnet-5-5", ["low", "medium", "high"])], cat
+di_calls = []
+def di_post(url, body, headers, timeout):
+    di_calls.append((url, body, headers))
+    return {"choices": [{"message": {"content": "ok", "reasoning_content": "hm"}}], "usage": {"prompt_tokens": 1000, "completion_tokens": 100, "estimated_cost": 0.0013}}
+rs.post_json = di_post
+dkey = "d" * 32
+st, res = api("POST", "/api/claude/token", {"provider": "deepinfra", "token": dkey})
+assert st == 200 and res["ok"], res
+assert di_calls[0][0] == "https://api.deepinfra.com/v1/openai/chat/completions" and di_calls[0][2]["Authorization"] == "Bearer " + dkey
+s = api("GET", "/api/claude/status")[1]
+assert s["keys"]["deepinfra"] and s["models"]["deepinfra"] == ["zai-org/GLM-5.3", "anthropic/claude-sonnet-5-5"], s["models"]
+assert api("POST", "/api/claude/settings", {"provider": "deepinfra", "model": "anthropic/claude-sonnet-5-5", "effort": "medium"})[0] == 200
+rs.player["game"] = {}
+assert rs.run_claude("hi", dkey) == ("ok", "") and di_calls[-1][1]["reasoning_effort"] == "medium" and di_calls[-1][1]["model"] == "anthropic/claude-sonnet-5-5"
+assert rs.player["game"]["cost"] == 0.0013 and rs.player["game"]["input"] == 1000, rs.player["game"]
+di_calls[-1][1].clear()
+rs.post_json = lambda url, body, headers, timeout: {"choices": [{"message": {"content": "ok"}}], "usage": {"prompt_tokens": 1000, "completion_tokens": 100}}
+rs.player["game"] = {}
+assert rs.run_claude("hi", dkey, use={"provider": "deepinfra", "model": "zai-org/GLM-5.3", "effort": None}) == ("ok", "")
+assert abs(rs.player["game"]["cost"] - (1000 * .9 + 100 * 4.0) / 1e6) < 1e-9, rs.player["game"]  # no estimated_cost: from the catalog price
+print("deepinfra ok")
