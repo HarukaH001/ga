@@ -5358,7 +5358,8 @@
         const numbers=Object.fromEntries(Object.entries(context).filter(([,v])=>typeof v==="number"||typeof v==="boolean"));
         const w=decisionContext.weapon;
         claudeAsk("response",{step:"response",attacker:who(decisionContext.attacker||pendingAttack?.attacker||activeUnit()),defenders:(decisionContext.defenders||[pendingAttack?.defender]).filter(Boolean).map(who),weapon:w?`${w.name} (Strength ${w.strength}${w.aoe?", AoE":""})`:undefined,numbers,
-          cards:aiCards.map(c=>`${c.id}: ${c.name} [${c.timing}${c.trigger?" "+c.trigger:""}] - ${c.textEn||c.text}`)},answer=>{
+          cards:aiCards.map(c=>`${c.id}: ${c.name} [${c.timing}${c.trigger?" "+c.trigger:""}] - ${c.textEn||c.text}`),
+          ifYouPass:claudeResponseStakes(pendingAttack?.defender,context.effectiveDamage)},answer=>{
           const card=aiCards.find(c=>c.id===answer?.use);
           if(card)showAiTacticCard(card,()=>onPlay(card));else onSkip();
         });
@@ -5914,6 +5915,23 @@
     }finally{Object.assign(unit,at);}
     const engages=(()=>{try{Object.assign(unit,{q,r});return E.engagedEnemies(state,unit).map(e=>e.name);}finally{Object.assign(unit,at);}})();
     return `${flags.length?` | contests ${flags.join(", ")}`:""}${engages.length?` | engages ${engages.join(", ")}`:""} | ${out.length?`danger (your HP ${unit.hp}): ${out.join("; ")}`:"safe: no enemy can attack you here next activation"}`;
+  }
+  // Response timing: what happens to the AI's defender if it passes now. Who can hit it again before it acts,
+  // with kill chances at its HP after this hit, and which of them ban Responses (Unicorn's Newtype Destroyer):
+  // the card can wait for a later hit only if that hit allows Responses. Also every unit's next activation,
+  // so the AI sees a counter-kill on an attacker that just spent big TL.
+  function claudeResponseStakes(def,effective) {
+    if(!def?.weapons||!isAiTeam(def.team)||def.zone!=="board")return undefined;
+    const hp0=def.hp,left=hp0-Math.max(0,effective||0);
+    if(left<=0)return {hpLeft:0,note:"defeated by this hit unless a card saves it"};
+    try{
+      def.hp=left;
+      const reach=claudeEnemyReach(def),blockers=reach.filter(x=>E.responsesBlocked(x.e,[def],def.team)).map(x=>x.e.name);
+      return {hpLeft:left,yourNextActivation:`tick ${def.nextAt}`,
+        threatsHere:claudeHexStakes(def,def.q,def.r,reach).replace(/^ \| /,""),
+        enemiesThatBanYourResponses:blockers.length?blockers.map(n=>`${n}: no Response card can be played while it attacks this unit`):"none",
+        nextActivations:claudeLookahead(def).nextActivations};
+    }finally{def.hp=hp0;}
   }
   function claudeRepositionOptions(unit,m) {
     const reach=claudeEnemyReach(unit),foes=[...state.units.filter(u=>u.zone==="board"),...(state.garrisons||[]),...E.deployedRws(state)].filter(t=>t.team!==unit.team);

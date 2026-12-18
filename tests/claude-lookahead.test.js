@@ -5,8 +5,8 @@ const D=require(base+'data.js'),E=require(base+'engine.js'),A=require(base+'ai.j
 const state=E.setupGame(()=>.5,{fed:'white-devil',zeon:'zeon'});
 for(const h of Object.values(state.board))if(h&&typeof h==='object')h.elevation=0;
 state.garrisons=[];state.energy=[];state.upgrades=[];
-const c={D,E,A,state,Infinity,Math,Map};vm.createContext(c);
-for(const name of ['dashBonus','weaponRange','claudeNextHits','claudeLookahead','claudeEnemyReach','claudeHexStakes']){const start=src.indexOf('  function '+name+'(');assert(start>=0,name);vm.runInContext(src.slice(start,src.indexOf('\n  function ',start+1)),c);}
+const c={D,E,A,state,Infinity,Math,Map,isAiTeam:t=>t==='fed'};vm.createContext(c);
+for(const name of ['dashBonus','weaponRange','claudeNextHits','claudeLookahead','claudeEnemyReach','claudeHexStakes','claudeResponseStakes']){const start=src.indexOf('  function '+name+'(');assert(start>=0,name);vm.runInContext(src.slice(start,src.indexOf('\n  function ',start+1)),c);}
 const put=(id,q,r)=>{const u=state.units.find(u=>u.id===id);assert(u,id);Object.assign(u,{q,r,zone:'board',hp:u.maxHp});return u;};
 const me=put('hero-gundam',3,3),foe=put('zaku-enforcer',3,6);foe.nextAt=4;me.nextAt=2;
 state.objectives=[{id:'obj-1',q:3,r:4,owner:null,carrierId:null,vp:5},{id:'obj-2',q:3,r:12,owner:'zeon',carrierId:null,vp:8}];
@@ -29,4 +29,10 @@ assert.match(far,/safe: no enemy can attack you here/,'out of reach is safe');
 assert(!/contests/.test(far));
 assert.match(c.claudeHexStakes(me,3,5,reach),/engages Zaku/,'adjacent same elevation engages');assert(!/engages/.test(far));
 assert.match(c.claudeLookahead(me).nextActivations[0],/moves \d+ \(\+\d+ Dash\)/,'enemy reach listed');
+// Response timing: HP after the hit, follow-up threats at that HP, Unicorn ban, defender untouched.
+const hp=me.hp,rs=c.claudeResponseStakes(me,3);
+assert.equal(rs.hpLeft,hp-3);assert.equal(me.hp,hp,'defender HP restored');
+assert.match(rs.threatsHere,/Zaku.*kill \d+%/,'follow-up attacker listed');assert.equal(rs.enemiesThatBanYourResponses,'none');
+assert.equal(c.claudeResponseStakes(me,hp).hpLeft,0,'lethal hit flagged');assert.equal(c.claudeResponseStakes(foe,1),undefined,'only the AI side');
+foe.originalId='unicorn-gundam';assert.match(c.claudeResponseStakes(me,3).enemiesThatBanYourResponses[0],/no Response card/,'Newtype Destroyer flagged');delete foe.originalId;
 console.log('✓ Claude lookahead lists next-activation threats, Objective reach and hex danger');
