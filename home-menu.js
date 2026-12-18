@@ -44,7 +44,7 @@
     const aa = e.aa || {}, key = aa[effort]?.[0] != null ? effort : Object.keys(aa).sort((a, b) => (aa[b][0] ?? -1) - (aa[a][0] ?? -1))[0];
     const [score, tps] = aa[key] || [];
     return [score != null ? `คะแนน AA ${score}${key === effort ? "" : ` (${key})`}` : "ยังไม่มีคะแนน AA",
-      p === "claude-code" ? "เหมาจ่าย" : e.gameCost != null ? `~$${e.gameCost.toFixed(2)}/เกม` : "ไม่รู้ราคา",
+      p === "claude-code" ? "เหมาจ่าย" : p === "ollama" ? "ฟรี · Mac ในบ้าน" : e.gameCost != null ? `~$${e.gameCost.toFixed(2)}/เกม` : "ไม่รู้ราคา",
       tps ? "⚡".repeat(tps >= 150 ? 3 : tps >= 60 ? 2 : 1) : ""].filter(Boolean).join(" · ");
   }
   const choices = () => !st ? [] : st.owner ? Object.entries(st.models || {}).flatMap(([p, ms]) => ms.filter(m => !WEAK.test(m)).map(m => [p, m])) : st.guestAllow || [];
@@ -182,6 +182,7 @@
     if (!st?.owner) return;
     const P = AI().PROVIDERS;
     box.querySelector(".agent-keys").innerHTML = Object.entries(P).map(([p, x]) => {
+      if (x.keyless) return `<div class="agent-key-row"><span>${esc(x.label)} · ${(st.models?.[p] || []).length ? `✓ ไม่ต้องใช้ key · ${st.models[p].length} models` : "ไม่ต้องใช้ key · ยังติดต่อ Mac ไม่ได้"}</span></div>`;
       // OpenRouter is read-only: its catalog gives the other brands' real effort levels, it is never an opponent.
       const statusText = !st.keys?.[p] ? (p === "openrouter" ? "optional · ใช้ดึงรายการ effort ของแต่ละโมเดล" : "no key")
         : p === "openrouter" ? "✓ key · read-only catalog" : `✓ key · ${(st.models?.[p] || []).length} models`;

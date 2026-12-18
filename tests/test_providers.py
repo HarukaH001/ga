@@ -22,6 +22,7 @@ def fake_post(url, body, headers, timeout):
                 "usage": {"input_tokens": 10, "input_tokens_details": {"cached_tokens": 4}, "output_tokens": 2}}
     return {"candidates": [{"content": {"parts": [{"text": "hm", "thought": True}, {"text": "ok"}]}}], "usageMetadata": {"promptTokenCount": 7, "candidatesTokenCount": 1}}
 rs.post_json = fake_post
+rs.ollama_up = lambda: False  # the Mac's Ollama is tested at the end, never reached for real
 LISTS = {"anthropic": ["claude-haiku-5-5", "claude-sonnet-5-5"], "openai": ["gpt-6-mini", "gpt-6.2-sol"], "gemini": ["gemini-3.5-flash-lite", "gemini-3.8-flash"]}
 rs.fetch_models = lambda p, k: LISTS.get(p, ["haiku", "sonnet", "opus"])  # no network: the models endpoints are stubbed
 rs.MODELS_FILE = os.path.join(tmp, "models.json")
@@ -57,7 +58,7 @@ env = open(os.environ["GA_TOKEN_FILE"]).read()
 assert all(f"{rs.PROVIDERS[p][0]}={k}" in env for p, k in keys.items()), env
 assert calls[0][2]["x-api-key"] == keys["anthropic"] and calls[1][2]["authorization"] == "Bearer " + keys["openai"] and calls[2][2]["x-goog-api-key"] == keys["gemini"]
 st, s = api("GET", "/api/claude/status")
-assert s["keys"] == {"claude-code": False, "anthropic": True, "openai": True, "gemini": True, "deepinfra": False, "openrouter-play": False, "openrouter": False}, s["keys"]
+assert s["keys"] == {"claude-code": False, "anthropic": True, "openai": True, "gemini": True, "deepinfra": False, "openrouter-play": False, "ollama": True, "openrouter": False}, s["keys"]  # Ollama needs no key: its URL stands in
 assert not any(k in json.dumps(s) for k in keys.values())
 assert s["provider"] == "anthropic" and s["hasToken"]  # no Claude Code token: the first brand with a key
 
@@ -284,3 +285,37 @@ text, err = rs.run_claude("p", "k", use={"provider": "openrouter-play", "model":
 assert text == "" and "finish_reason=length" in err, err
 assert abs(rs.player["game"]["cost"] - before - 0.012) < 1e-9, rs.player["game"]
 print("billed empty answer counted ok")
+
+# The owner's Mac (Ollama, no key): main fallback right after the pick; a sleeping Mac is skipped; it may hand a hard decision to Haiku xhigh.
+ol_calls = []
+def ol_post(url, body, headers, timeout):
+    ol_calls.append((url, body))
+    if url.endswith("/api/show"):
+        return {"capabilities": ["completion", "vision", "tools", "thinking"]}
+    if url.endswith("/api/chat"):
+        hard = "askClaude" in body["messages"][1]["content"]
+        return {"message": {"content": '{"askClaude": "3 threats"}' if hard else '{"choice": 3}'}, "prompt_eval_count": 900, "eval_count": 40}
+    if "anthropic" in url:
+        return {"content": [{"type": "text", "text": '{"choice": 2, "note": "haiku"}'}], "usage": {"input_tokens": 5, "output_tokens": 1}}
+    raise OSError("down")
+rs.post_json = ol_post
+rs._http_get_json = lambda url, h, timeout=30: {"models": [{"model": "qwen3.5:9b"}]} if url.endswith("/api/tags") else {}
+rs.ollama_up = lambda: True
+s = api("GET", "/api/claude/status")[1]
+assert s["models"]["ollama"] == ["qwen3.5:9b"] and s["keys"]["ollama"], s["models"]
+assert [e["efforts"] for e in s["modelCatalog"]["ollama"]] == [["medium", "none"]]
+fb = rs.fallbacks()
+assert fb[0]["provider"] == "openrouter-play" and fb[1] == {"provider": "ollama", "model": "qwen3.5:9b", "effort": "medium"}, fb
+text, err = rs.run_claude("p", rs.OLLAMA_URL, use=fb[1])
+assert text == '{"choice": 3}' and ol_calls[-1][0] == "http://10.0.4.7:11434/api/chat" and ol_calls[-1][1]["think"] is True and ol_calls[-1][1]["format"] == "json"
+assert "OLLAMA_URL" not in open(os.environ["GA_TOKEN_FILE"]).read()  # the default URL is never written to the key file
+rs.SLOW["openrouter-play"] = time.monotonic() + 999  # play picks the Mac first
+ans = rs.ask("move", {}, {})
+assert ans["choice"] == 2 and "ollama asked anthropic" in ans["fallback"], ans  # Qwen asked, Haiku answered
+assert ol_calls[-1][1]["output_config"] == {"effort": "xhigh"} and "askClaude" not in ol_calls[-1][1]["messages"][0]["content"], ol_calls[-1][1]
+rs.ollama_up = lambda: False
+assert all(u["provider"] != "ollama" for u in rs.fallbacks())  # Mac asleep: straight to the next brand
+rs.SLOW.clear()
+assert api("POST", "/api/claude/settings", {"provider": "ollama", "model": "qwen3.5:9b", "effort": "medium"})[0] == 200
+assert rs.fallbacks()[0]["provider"] != "ollama"  # picked, but the Mac sleeps: the next brand plays
+print("ollama ok")
