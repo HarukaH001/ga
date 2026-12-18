@@ -3017,7 +3017,6 @@
       return `<button class="tactic-card ${used?"used":legal?"legal":""}" data-card="${card.id}" aria-label="${card.name}"><img src="${globalThis.GA_I18N?.cardPath(card.card)||card.card}" alt="การ์ดจริง ${card.name}"><span class="card-state">${stateLabel}</span></button>`;
     }).join(""));
     const handEl=$("#tactic-hand");
-    const deckBtn=$("#show-decks");if(deckBtn?.addEventListener&&!deckBtn._gaClick){deckBtn._gaClick=true;deckBtn.addEventListener("click",()=>showDeckLists());}
     if(!handEl._gaClick&&handEl.addEventListener){handEl._gaClick=true;handEl.addEventListener("click",event=>{const card=event.target.closest("[data-card]");if(card)handleTactic(card.dataset.card);});}
   }
 
@@ -6050,7 +6049,7 @@
   }
 
   // Open deck lists (OPRG 6.8.2: squads and 9-card decks are revealed for legality before play).
-  // Shows played/not played only; what is in hand stays hidden.
+  // Shown once before play only: during the game lists are closed and players must remember (the AI may).
   function deckList(team) { return E.tacticCardIds(factionForSide(team)); }
   function showDeckLists(onClose=closeModal) {
     const modal=ensureModal(),en=globalThis.GA_I18N?.language==="en",esc=x=>String(x??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
@@ -6063,7 +6062,7 @@
       const cardHtml=deckList(team).map(id=>{const c=getTactic(id);if(!c)return "";const k=`t:${team}:${id}`,used=isUsed(id,team);items[k]={img:src(c),name:c.name,text:`[${c.timing}] ${txt(c)}`};return `<button class="deck-list-card ${used?"used":""}" data-deck-item="${esc(k)}"><img src="${esc(src(c))}" alt="${esc(c.name)}">${used?`<span class="card-state">${en?"PLAYED":"ใช้แล้ว"}</span>`:""}</button>`;}).join("");
       return `<section class="deck-list-side"><h3>${esc(teamName(team))} · ${who}</h3><div class="deck-list-row">${unitHtml}</div><div class="deck-list-row tactics">${cardHtml}</div></section>`;
     };
-    modal.innerHTML=`<div class="modal-card deck-list-modal"><button class="modal-close" aria-label="ปิด">×</button><span class="eyebrow">${en?"OPEN DECK LISTS · LEGALITY CHECK":"ดูทีมและเด็ค 9 ใบของทั้งสองฝ่าย"}</span><h2>${en?"Squads & Tactics":"ทีมและเด็ค"}</h2><p class="chip">${en?"Tap a card for its text. Hands stay hidden; only played cards are marked.":"แตะการ์ดเพื่อดูคำอธิบาย · การ์ดบนมือยังเป็นความลับ บอกแค่ใบที่ใช้ไปแล้ว"}</p><div class="deck-list-detail" hidden></div>${side("fed")}${side("zeon")}<div class="modal-actions"><button class="primary-btn" id="deck-list-continue">${en?"CONTINUE":"ดำเนินการต่อ"}</button></div></div>`;
+    modal.innerHTML=`<div class="modal-card deck-list-modal"><button class="modal-close" aria-label="ปิด">×</button><span class="eyebrow">${en?"OPEN DECK LISTS · LEGALITY CHECK":"ดูทีมและเด็ค 9 ใบของทั้งสองฝ่าย"}</span><h2>${en?"Squads & Tactics":"ทีมและเด็ค"}</h2><p class="chip">${en?"Tap a card for its text. Lists close once the game starts: remember them.":"แตะการ์ดเพื่อดูคำอธิบาย · เริ่มเกมแล้วจะปิด ต้องจำเอง"}</p><div class="deck-list-detail" hidden></div>${side("fed")}${side("zeon")}<div class="modal-actions"><button class="primary-btn" id="deck-list-continue">${en?"CONTINUE":"ดำเนินการต่อ"}</button></div></div>`;
     modal.classList.add("show");lockResolutionModal(modal,"#deck-list-continue,.modal-close");
     const done=()=>{closeModal();onClose===closeModal||onClose();};
     modal.querySelector("#deck-list-continue").addEventListener("click",done);modal.querySelector(".modal-close").addEventListener("click",done);
