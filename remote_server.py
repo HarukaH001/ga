@@ -1128,7 +1128,7 @@ class Handler(SimpleHTTPRequestHandler):
             }
             return self.send_json({"hasToken": bool(token()), "keys": keys, "owner": owner, **cur, **player, **extra})
         if url.path == "/api/history":
-            return self.send_json(match_history.listing())
+            return self.send_json(match_history.listing(me=access.current().get("id")))
         if url.path == "/api/sync":
             since = (parse_qs(url.query).get("since") or ["0"])[0]
             return self.send_json(match_history.kv_get(access.current().get("id"), int(since) if since.isdigit() else 0))
@@ -1243,7 +1243,7 @@ class Handler(SimpleHTTPRequestHandler):
             if not isinstance(rec, dict):
                 return self.send_json({"error": "no record"}, 400)
             extra = {"model": f"{settings()['model']} {settings()['effort']}", "decisions": player.get("decisions", []), "usage": player.get("game")} if rec.get("mode") in ("claude", "cc") else {}
-            return self.send_json({"id": match_history.save(rec, extra)})
+            return self.send_json({"id": match_history.save(rec, extra, access.current())})
         if path == "/api/sync":
             try:
                 return self.send_json({"rev": match_history.kv_put(access.current().get("id"), data.get("items"))})
