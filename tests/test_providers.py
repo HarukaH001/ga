@@ -194,7 +194,9 @@ rs._http_get_json = lambda url, h: {"data": DI} if "deepinfra" in url else {"dat
 fm = rs.fetch_models
 rs.fetch_models = lambda p, k: [e["id"] for e in rs.fetch_deepinfra_catalog(k)] if p == "deepinfra" else fm(p, k)
 cat = rs.fetch_deepinfra_catalog("k")
-assert [(e["id"], e["efforts"]) for e in cat] == [("zai-org/GLM-5.3", []), ("anthropic/claude-sonnet-5-5", ["low", "medium", "high"])], cat
+assert [(e["id"], e["efforts"]) for e in cat] == [("Qwen/Qwen3-14B", []), ("zai-org/GLM-5.3", []), ("anthropic/claude-sonnet-5-5", ["low", "medium", "high"])], cat
+# sizes name the family: a small newer Qwen does not hide the big older one (user wanted Qwen4-35B-A3B)
+assert [e["id"] for e in rs.newest_per_family([{"id": i, "weightedCost": 1} for i in ("Qwen/Qwen4-35B-A3B", "Qwen/Qwen3.5-397B-A17B", "Qwen/Qwen3.5-35B-A3B")])] == ["Qwen/Qwen3.5-397B-A17B", "Qwen/Qwen4-35B-A3B"]
 di_calls = []
 def di_post(url, body, headers, timeout):
     di_calls.append((url, body, headers))
@@ -205,7 +207,7 @@ st, res = api("POST", "/api/claude/token", {"provider": "deepinfra", "token": dk
 assert st == 200 and res["ok"], res
 assert di_calls[0][0] == "https://api.deepinfra.com/v1/openai/chat/completions" and di_calls[0][2]["Authorization"] == "Bearer " + dkey
 s = api("GET", "/api/claude/status")[1]
-assert s["keys"]["deepinfra"] and s["models"]["deepinfra"] == ["zai-org/GLM-5.3", "anthropic/claude-sonnet-5-5"], s["models"]
+assert s["keys"]["deepinfra"] and s["models"]["deepinfra"] == ["Qwen/Qwen3-14B", "zai-org/GLM-5.3", "anthropic/claude-sonnet-5-5"], s["models"]
 assert api("POST", "/api/claude/settings", {"provider": "deepinfra", "model": "anthropic/claude-sonnet-5-5", "effort": "medium"})[0] == 200
 rs.player["game"] = {}
 assert rs.run_claude("hi", dkey) == ("ok", "") and di_calls[-1][1]["reasoning_effort"] == "medium" and di_calls[-1][1]["model"] == "anthropic/claude-sonnet-5-5"

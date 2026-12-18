@@ -301,15 +301,18 @@ def _http_get_json(url, headers):
         return json.load(r)
 
 
-# DeepInfra chat models too small or specialised to play (open <100B, code, guard, experimental, dated snapshots).
-DEEPINFRA_SKIP = re.compile(r"lite|nano|guard|code|coder|exp|vision|gemma|-\d{4}$|-\d{1,2}b(-|$)", re.I)
+# DeepInfra chat models too specialised to play (code, guard, experimental, dated snapshots). Small sizes stay (user wanted Qwen4-35B-A3B).
+DEEPINFRA_SKIP = re.compile(r"lite|nano|guard|code|coder|exp|vision|gemma|-\d{4}$", re.I)
 
 
 def newest_per_family(entries):
-    """Catalog entries -> the newest of each family (zai-org/GLM-5.2 and -5.3 are one family), cheapest first."""
+    """Catalog entries -> the newest of each family (zai-org/GLM-5.2 and -5.3 are one family), cheapest first.
+    Sizes (-35B, -A3B) name the family, so Qwen4-35B-A3B and Qwen3.5-397B-A17B both stay."""
     best = {}
     for e in entries:
-        fam, ver = re.sub(r"\d+(?:[.-]\d+)*", "#", e["id"]), tuple(int(x) for x in re.findall(r"\d+", e["id"]))
+        parts = re.split(r"(-a?\d+b)(?=-|$)", e["id"], flags=re.I)  # odd parts: size tokens, kept as they are
+        fam = "".join(x if i % 2 else re.sub(r"\d+(?:[.-]\d+)*", "#", x) for i, x in enumerate(parts))
+        ver = tuple(int(n) for x in parts[::2] for n in re.findall(r"\d+", x))
         if fam not in best or ver > best[fam][0]:
             best[fam] = (ver, e)
     return sorted((e for _, e in best.values()), key=lambda e: (e["weightedCost"], e["id"]))
@@ -479,7 +482,7 @@ def model_lists(refresh=False):
         if not keys.get(env):
             continue
         hit = cache.get(p) or {}
-        stale = refresh or hit.get("v") != 2 or time.time() - hit.get("at", 0) > 86400 or not hit.get("catalog" if p in ("openrouter", "deepinfra", "openrouter-play") else "models")  # v2: efforts from reasoning.supported_efforts
+        stale = refresh or hit.get("v") != 3 or time.time() - hit.get("at", 0) > 86400 or not hit.get("catalog" if p in ("openrouter", "deepinfra", "openrouter-play") else "models")  # v3: size-aware families (v2: efforts from reasoning.supported_efforts)
         if stale:
             try:
                 hit = ({"catalog": fetch_openrouter_catalog(keys[env])} if p == "openrouter" else
@@ -488,7 +491,7 @@ def model_lists(refresh=False):
                        {"models": fetch_models(p, keys[env])})
             except (OSError, ValueError, KeyError):
                 pass  # keep the old list and retry tomorrow, not on every status poll
-            cache[p], changed = {**hit, "at": time.time(), "v": 2}, True
+            cache[p], changed = {**hit, "at": time.time(), "v": 3}, True
         if p in ("deepinfra", "openrouter-play"):  # their own catalogs already have efforts and prices
             catalog[p] = hit.get("catalog") or []
             out[p] = [e["id"] for e in catalog[p]]
