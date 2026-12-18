@@ -700,7 +700,12 @@ def run_api(provider, model, effort, prompt, key, system, timeout):
         if effort:
             body["reasoning"] = {"effort": effort}
         res = post_json("https://openrouter.ai/api/v1/chat/completions", body, {"Authorization": "Bearer " + key}, timeout)
-        msg = ((res.get("choices") or [{}])[0].get("message") or {})
+        choice = (res.get("choices") or [{}])[0]
+        msg = choice.get("message") or {}
+        if not msg.get("content"):  # thinking models (GLM) can spend max_tokens on reasoning or answer there: say why, not just "no JSON"
+            if first_json(str(msg.get("reasoning") or "")) is None:
+                raise ValueError(f"empty answer (finish_reason={choice.get('finish_reason')}, error={res.get('error') or choice.get('error')}, reasoning {len(str(msg.get('reasoning') or ''))} chars)")
+            msg = {"content": msg.get("reasoning")}
         u = res.get("usage") or {}
         cached = ((u.get("prompt_tokens_details") or {}).get("cached_tokens")) or 0
         return str(msg.get("content") or ""), {
@@ -932,6 +937,10 @@ def fallbacks():
         if p == cur["provider"] or p == "openrouter" or not is_provider_enabled(p, keys):
             continue
         ids = [e["id"] for e in current_model_catalog().get(p) or []]
+        if p in ("claude-code", "anthropic"):  # Claude fallback = Haiku at max effort (user 2026-12-19)
+            haiku = [i for i in ids if "haiku" in i]
+            out.append({"provider": p, "model": "haiku" if p == "claude-code" else haiku[-1] if haiku else "claude-haiku-5-5", "effort": "max"})
+            continue
         model = m if m in ids or not ids else ids[-1]  # its default model, else the newest listed
         out.append({"provider": p, "model": model, "effort": resolve_effort_choice(p, model, "medium")})
     return out
