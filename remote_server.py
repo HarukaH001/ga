@@ -297,7 +297,7 @@ def _secrets_raw():
 
 OLLAMA_URL = os.environ.get("OLLAMA_URL", "http://10.0.4.7:11434")  # fixed LAN IP of the owner's Mac
 OLLAMA_CTX = int(os.environ.get("OLLAMA_CTX", "40960"))
-OLLAMA_MAX_OUT = int(os.environ.get("OLLAMA_MAX_OUT", "4096"))  # thinking + answer, ~3 min at ~21 tok/s; a pool build thought 6+ min (2026-12-19)  # the context the Mac's Ollama is set to; it cuts longer prompts silently
+OLLAMA_MAX_OUT = int(os.environ.get("OLLAMA_MAX_OUT", "8192"))  # thinking + answer, ~6.5 min at ~21 tok/s: moves may think long (user 2026-12-19), the 10 min budget still fits  # the context the Mac's Ollama is set to; it cuts longer prompts silently
 
 
 def secrets_file():
