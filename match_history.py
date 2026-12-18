@@ -81,6 +81,17 @@ def save(record, extra, who=None):
     return gid
 
 
+def typical_game_tokens(n=30):
+    """Median (input, output) tokens of the last n AI games that logged usage, in millions; None with fewer than 3 such games."""
+    with db() as con:
+        rows = con.execute("SELECT coalesce(json_extract(record,'$.usage.input'),0)+coalesce(json_extract(record,'$.usage.cacheWrite'),0)+coalesce(json_extract(record,'$.usage.cacheRead'),0), "
+                           "json_extract(record,'$.usage.output') FROM games WHERE json_extract(record,'$.usage.output') > 0 ORDER BY saved DESC LIMIT ?", (n,)).fetchall()
+    if len(rows) < 3:
+        return None
+    med = lambda xs: sorted(xs)[len(xs) // 2] / 1e6
+    return med([r[0] for r in rows]), med([r[1] for r in rows])
+
+
 def get(gid):
     with db() as con:
         row = con.execute("SELECT record FROM games WHERE id=?", (str(gid),)).fetchone()
@@ -218,6 +229,12 @@ if __name__ == "__main__":
         assert listing()[0]["tokens"] == 1234 and listing()[0]["cost"] == 0.05 and listing()[1]["tokens"] is None
         with db() as con:
             con.execute("DELETE FROM games WHERE id=?", (u,))
+        assert typical_game_tokens() is None  # too few games with usage: caller falls back
+        for i in range(3):
+            time.sleep(.002); save({"mode": "claude"}, {"usage": {"input": 100000 * (i + 1), "cacheRead": 50000, "output": 20000 * (i + 1)}})
+        assert typical_game_tokens() == (.25, .04), typical_game_tokens()
+        with db() as con:
+            con.execute("DELETE FROM games WHERE json_extract(record,'$.usage.output') > 0")
         ls = listing()
         assert ls[0]["playerName"] == "Ami" and not ls[0]["mine"] and listing(me="p1")[0]["mine"] and not listing(me="p1")[1]["mine"]
         with db() as con:

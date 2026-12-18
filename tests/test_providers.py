@@ -25,6 +25,9 @@ rs.post_json = fake_post
 LISTS = {"anthropic": ["claude-haiku-5-5", "claude-sonnet-5-5"], "openai": ["gpt-6-mini", "gpt-6.2-sol"], "gemini": ["gemini-3.5-flash-lite", "gemini-3.8-flash"]}
 rs.fetch_models = lambda p, k: LISTS.get(p, ["haiku", "sonnet", "opus"])  # no network: the models endpoints are stubbed
 rs.MODELS_FILE = os.path.join(tmp, "models.json")
+rs.AA_FILE = os.path.join(tmp, "aa.json")
+rs.fetch_aa = lambda: {"claude-haiku-5-5": {"low": [17.2, 227], "xhigh": [31.2, 240]}, "claude-sonnet-4-5": {"high": [40, 60]}, "claude-sonnet-5-5": {"high": [50, 70]}}  # no network
+rs.game_tokens = lambda: rs.GAME_TOKENS_M  # not the machine's real match history
 rs.USAGE_LEDGER = os.path.join(tmp, "usage.jsonl")
 rs.AI_STATE, rs.DECISION_LOG, rs.PLAYBOOK, rs.USAGE_LOG, rs.JOBS_DIR = (os.path.join(tmp, f) for f in ("ai-state.json", "decisions.log", "playbook.md", "usage.log", "jobs"))  # never the real ~/.config
 
@@ -157,7 +160,10 @@ cat = {p: {e["id"]: e["efforts"] for e in es} for p, es in s["modelCatalog"].ite
 assert "openrouter" not in s["models"] and not any("/" in m for ms in s["models"].values() for m in ms), s["models"]
 assert cat["gemini"] == {"gemini-3.8-flash": ["minimal", "low", "medium", "high"], "gemini-3.8-pro": []}, cat
 assert cat["anthropic"]["claude-sonnet-5-5"] == ["low", "medium", "high", "xhigh", "max"], cat
-assert s["models"]["anthropic"] == ["claude-haiku-5-5"], s["models"]  # Sonnet at $2/$10 ~ $5 a game: over the $0.50 cap, not offered
+assert s["models"]["anthropic"] == ["claude-haiku-5-5"], s["models"]
+haiku = next(e for e in s["modelCatalog"]["anthropic"] if e["id"] == "claude-haiku-5-5")
+assert haiku["aa"]["xhigh"] == [31.2, 240] and haiku["gameCost"] == round(.1 * .6 + .5 * .4, 3), haiku  # score/speed + est. price for the PLAY note
+assert rs.aa_slug("claude-code", "sonnet", rs.aa_scores()) == "claude-sonnet-5-5" and rs.aa_slug("openrouter-play", "qwen/none", {}) is None  # Sonnet at $2/$10 ~ $5 a game: over the $0.50 cap, not offered
 assert rs.or_efforts(OR[2]) == ["minimal", "low", "medium", "high", "xhigh"]
 assert rs.resolve_effort_choice("gemini", "gemini-3.8-pro", "low") is None  # non-thinking: no effort sent
 assert api("POST", "/api/claude/settings", {"provider": "openrouter", "model": "openrouter/auto"})[0] == 400
