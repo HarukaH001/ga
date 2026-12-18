@@ -87,6 +87,56 @@ def get(gid):
     return json.loads(row["record"]) if row else None
 
 
+def _teams(value):
+    """Every saved team in one synced kv value (slots, drafts, picks, presets): yields (name, set of unit ids)."""
+    try:
+        stack = [json.loads(value)]
+    except (TypeError, ValueError):
+        return
+    while stack:
+        x = stack.pop()
+        if isinstance(x, dict):
+            if isinstance(x.get("units"), list):
+                yield str(x.get("name") or ""), {u for u in x["units"] if isinstance(u, str)}
+            stack.extend(x.values())
+        elif isinstance(x, list):
+            stack.extend(x)
+
+
+def guess_players(users):
+    """Games saved before who-played was stored (2026-12-18). users: access.listing()["users"].
+    Before the first friend joined, every game was the owner's (user, 2026-12-18). After that, a game goes to
+    the one player whose synced teams hold its human side's squad (same units, or a 4/12 pool containing them;
+    legacy games: same team name). Ambiguous games stay unknown. Returns how many were filled."""
+    names = {u["id"]: u["name"] for u in users}
+    owner = next((u["id"] for u in users if u.get("role") == "owner"), None)
+    first_guest = min((u.get("created") or "" for u in users if u.get("role") != "owner"), default="9999")
+    with db() as con:
+        owned = {}
+        for r in con.execute("SELECT pid,value FROM kv WHERE value IS NOT NULL AND key NOT IN ('ga-volume-v1','ga-play-v1','ga-ai-style-v1','ga-language')"):
+            owned.setdefault(r["pid"], []).extend(_teams(r["value"]))
+        rows = con.execute("SELECT id,saved,record FROM games WHERE pid IS NULL").fetchall()
+    done = []
+    for r in rows:
+        if owner and r["saved"] < first_guest:
+            done.append((owner, names[owner], r["id"]))
+            continue
+        g = json.loads(r["record"])
+        if g.get("legacy"):
+            name = (g.get("result") or {}).get("humanSquad") or ""
+            fits = lambda tn, tu: bool(name) and name == tn
+        else:
+            squads = [set(x.get("units") or []) for x in (g.get("sides") or {}).values() if x.get("player") == "human"]
+            fits = lambda tn, tu: any(us and us <= tu for us in squads)
+        who = {pid for pid, teams in owned.items() if pid in names and any(fits(tn, tu) for tn, tu in teams)}
+        if len(who) == 1:
+            pid = who.pop()
+            done.append((pid, names[pid], r["id"]))
+    with _lock, db() as con:
+        con.executemany("UPDATE games SET pid=?, player_name=? WHERE id=? AND pid IS NULL", done)
+    return len(done)
+
+
 def listing(limit=200, me=None):
     """Everyone's games, newest first. me: the viewer's player id, so their own games get mine=True (pids stay on the server)."""
     with db() as con:
@@ -166,6 +216,18 @@ if __name__ == "__main__":
         assert ls[0]["playerName"] == "Ami" and not ls[0]["mine"] and listing(me="p1")[0]["mine"] and not listing(me="p1")[1]["mine"]
         with db() as con:
             assert con.execute("SELECT game_id FROM events").fetchone()[0] == a
+        legacy_side = lambda n, us: {"mode": "ai", "sides": {"fed": {"name": n, "player": "human", "units": us}, "zeon": {"name": "B", "player": "bot", "units": ["x"]}}}
+        old1 = save(legacy_side("Mine", ["a", "b", "c"]), {}); old2 = save(legacy_side("Same", ["a", "b"]), {}); old3 = save(legacy_side("Q", ["z"]), {})
+        kv_put("g1", {"ga-custom-slot-v1:1": json.dumps({"name": "Pool", "units": ["a", "b", "c", "d"], "deck": []})})
+        kv_put("g2", {"ga-pick-presets-v1": json.dumps({"k": [{"name": "Other", "units": ["a", "b", "e"]}]})})
+        users = [{"id": "g1", "name": "Gee", "role": "guest", "created": "2000-01-01 00:00"}, {"id": "g2", "name": "Two", "role": "guest", "created": "2001-01-01 00:00"}]
+        assert guess_players(users) == 1  # old2 fits both players' teams: stays unknown
+        names = {g["id"]: g["playerName"] for g in listing()}
+        assert names[old1] == "Gee" and names[old2] is None and names[old3] is None and names["20261215-101010"] is None
+        assert guess_players(users + [{"id": "o", "name": "Own", "role": "owner", "created": "1999-01-01 00:00"}]) == 0
+        users[0]["created"] = users[1]["created"] = "2026-12-15 12:00"  # first friend joined after the legacy game: that one is the owner's
+        assert guess_players(users + [{"id": "o", "name": "Own", "role": "owner", "created": "1999-01-01 00:00"}]) == 1
+        assert {g["id"]: g["playerName"] for g in listing()}["20261215-101010"] == "Own"
         assert kv_put("p1", {"ga-custom-slot-v1:0": '{"name":"A"}', "ga-cc-pool-v1": "{}"}) == 1
         assert kv_put("p1", {"ga-custom-slot-v1:0": None}) == 2 and kv_put("p2", {"ga-custom-pick-v1:cc-3": "x"}) == 1
         assert kv_get("p1") == {"rev": 2, "items": {"ga-custom-slot-v1:0": None, "ga-cc-pool-v1": "{}"}}
