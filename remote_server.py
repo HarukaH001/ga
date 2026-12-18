@@ -1327,6 +1327,7 @@ class Handler(SimpleHTTPRequestHandler):
 if __name__ == "__main__":
     port = int(sys.argv[1]) if len(sys.argv) > 1 else 8090
     match_history.init()
+    match_history.guess_players(access.listing()["users"])
     e2ee_public()
     # Graceful stop (blue-green deploy): on SIGTERM stop accepting at once, then wait for requests in flight,
     # AI calls included (90 s budget; async jobs up to 600 s, non-daemon threads), before exiting. systemd allows 660 s (TimeoutStopSec in deploy.sh).
