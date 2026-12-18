@@ -77,7 +77,7 @@
       // Brand first, then only that brand's models.
       const prov = selProv, provs = [...new Set(list.map(([p]) => p))];
       html += `<h3>Agent</h3>${list.length ? row("ยี่ห้อ · Brand", tiles("prov", provs.map(p => [p, esc(AI().PROVIDERS[p]?.label || p)]), prov))
-        + row("โมเดล · Model", tiles("model", list.filter(([p]) => p === prov).map(([p, m]) => [`${p}|${m}`, esc(m)]), pref.agent))
+        + row("โมเดล · Model", tiles("model", list.filter(([p]) => p === prov).map(([p, m]) => [`${p}|${m}`, esc(m.split("/").pop()), m.includes("/") ? esc(m.split("/")[0]) : ""]), pref.agent))
         : `<p class="home-hint">ยังไม่มีโมเดลให้เลือก: เจ้าของต้องใส่ key ใน SETTING ก่อน</p>`}
         ${availEfforts.length ? (st.owner
           ? row("ความจริงจัง · Effort", tiles("effort", availEfforts.map((v, idx) => [v, esc(v.toUpperCase()), idx === 0 ? "ต่ำสุด" : ""]), pref.effort))

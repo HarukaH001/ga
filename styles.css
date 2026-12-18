@@ -3260,6 +3260,11 @@ body.peek-board #dice-roll-overlay.show { visibility:hidden !important; pointer-
 .home-row-label { display: block; margin-bottom: 6px; font-size: .72rem; font-weight: 700; letter-spacing: .05em; color: #8fb3cf; }
 .home-row .home-hint { margin: 0; }
 .home-row .home-tiles { grid-template-columns: repeat(auto-fit, minmax(84px, 1fr)); }
+.home-tile { overflow-wrap: anywhere; }
+/* Model names are long ("qwen/qwen3-30b-a3b"): name on top, vendor below, two per row on a phone. */
+.home-tiles[data-pick="model"] { grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); }
+.home-tiles[data-pick="model"] .home-tile { padding: 8px 6px; font-size: .82rem; }
+.home-tiles[data-pick="model"] .home-tile[aria-pressed="true"] { padding: 7px 5px; }
 .usage-table { width: 100%; border-collapse: collapse; font-size: .8rem; }
 .usage-table th, .usage-table td { padding: 4px 6px; border-bottom: 1px solid #1f3a52; text-align: right; white-space: nowrap; }
 .usage-table th:first-child { text-align: left; color: #c7dbec; }
