@@ -275,3 +275,12 @@ for _ in range(50):
     time.sleep(0.1)
 assert r == {"choice": 1, "note": "slow"}, r
 print("async job ok")
+
+# GLM game 2026-12-19 04:18: an OpenRouter answer cut at max_tokens (empty content) is still billed: count it.
+rs.post_json = lambda url, body, headers, timeout: {"choices": [{"message": {"content": "", "reasoning": "thinking..."}, "finish_reason": "length"}],
+                                                    "usage": {"prompt_tokens": 100, "completion_tokens": 32000, "cost": 0.012}}
+before = rs.player["game"].get("cost", 0)
+text, err = rs.run_claude("p", "k", use={"provider": "openrouter-play", "model": "z-ai/glm-5.3-flash", "effort": "high"})
+assert text == "" and "finish_reason=length" in err, err
+assert abs(rs.player["game"]["cost"] - before - 0.012) < 1e-9, rs.player["game"]
+print("billed empty answer counted ok")

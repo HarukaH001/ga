@@ -6077,18 +6077,19 @@
     });
   }
   function claudeHexStakes(unit,q,r,reach) {
-    const supply=E.supplyScenario(state),out=[],at={q:unit.q,r:unit.r};
+    const supply=E.supplyScenario(state),out=[],at={q:unit.q,r:unit.r},crate=E.carriedObjective(state,unit);
     const flags=state.objectives.filter(o=>E.distance({q,r},o)<=(supply?0:1)).map(o=>`${o.id} (${E.objectiveVp(o)} VP, ${o.owner?(o.owner===unit.team?"yours":"enemy's"):"open"})`);
     try{
       Object.assign(unit,{q,r});
       for(const {e,hexes,range,freeMove,freeStrength,strengthName,push,boost,repeat} of reach){
-        const eat={q:e.q,r:e.r},ews=e.weapons,ets=e.tempStrength;let best=null;
+        const eat={q:e.q,r:e.r},ews=e.weapons,ets=e.tempStrength;let best=null,puller=null;
         const scan=()=>{let top=null;
           for(const h of hexes){
             if((h.q===q&&h.r===r)||E.distance(h,{q,r})>range+1)continue;
             Object.assign(e,h);
             for(const a of A.attacksFrom(state,e,D,E)){
               if(a.target!==unit&&!(a.aoeTargets||[]).includes(unit.id))continue;
+              if(a.target===unit&&/^(pull|push)/.test(a.weapon.preAttack||"")&&(a.weapon.preAttack.startsWith("push")||E.distance(h,{q,r})>1))puller=puller||a.weapon.name;
               // AoE: one roll, every target in the pattern takes its own full damage (game 2026-12-18 21:16: split damage hid a 34-damage Twin Buster on 3 clumped units).
               const own=a.perTarget?.[unit.id],dmg=own?own.dmg:a.expectedDamage,kill=own?own.kill:a.target===unit?a.killChance:0;
               const mates=(a.aoeTargets||[]).map(id=>state.units.find(u=>u.id===id&&u.team===unit.team&&u!==unit)||(state.rws||[]).find(u=>u.id===id&&u.team===unit.team)).filter(Boolean).map(u=>u.name);
@@ -6104,7 +6105,9 @@
         const pushHit=push&&hexes.some(h=>E.distance(h,{q,r})===1&&!(h.q===q&&h.r===r));
         const extras=[freeMove?`after a free Move ${freeMove}${freeStrength?` (+${freeStrength} Strength)`:""}`:freeStrength?`with ${strengthName} (+${freeStrength} Strength)`:"",best?.mates?.length?`one AoE roll also hits your ${best.mates.join(", ")} for full damage each: do not stand together in its pattern`:"",best&&repeat.includes(best.w)?`${best.w} attacks AGAIN on a Crit, so real damage can be about double`:"",
           boosted?`with ${boost.name} (+${boost.str} Strength, not played yet) ~${boosted.dmg.toFixed(1)} dmg, kill ${Math.round(boosted.kill*100)}%`:"",
-          pushHit?`${push.name} can Push you and deal 1 + 2 collision damage${unit.hp<=3?" = LETHAL at your HP":""}`:""].filter(Boolean);
+          pushHit?`${push.name} can Push you and deal 1 + 2 collision damage${unit.hp<=3?" = LETHAL at your HP":""}`:"",
+          // game 2026-12-19 04:18: AI called 13,7 "safe" (kill 0%) and Epyon's Heat Rod Pull dropped its 5 VP crate on the last tick.
+          crate&&(puller||pushHit)?`its ${puller||push.name} ${puller?"Pull":"Push"} makes you DROP your carried crate (-${E.objectiveVp(crate)} VP at Phase end) even with no kill`:""].filter(Boolean);
         if(best)out.push(`${e.name} (acts tick ${e.nextAt}) ${best.w} ~${best.dmg.toFixed(1)} dmg, kill ${Math.round(best.kill*100)}%${extras.length?` [${extras.join("; ")}]`:""}`);
         else if(pushHit)out.push(`${e.name} (acts tick ${e.nextAt}) no attack, but ${extras.join("; ")}`);
       }

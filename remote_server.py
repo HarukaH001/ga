@@ -703,18 +703,21 @@ def run_api(provider, model, effort, prompt, key, system, timeout):
         res = post_json("https://openrouter.ai/api/v1/chat/completions", body, {"Authorization": "Bearer " + key}, timeout)
         choice = (res.get("choices") or [{}])[0]
         msg = choice.get("message") or {}
-        if not msg.get("content"):  # thinking models (GLM) can spend max_tokens on reasoning or answer there: say why, not just "no JSON"
-            if first_json(str(msg.get("reasoning") or "")) is None:
-                raise ValueError(f"empty answer (finish_reason={choice.get('finish_reason')}, error={res.get('error') or choice.get('error')}, reasoning {len(str(msg.get('reasoning') or ''))} chars)")
-            msg = {"content": msg.get("reasoning")}
         u = res.get("usage") or {}
         cached = ((u.get("prompt_tokens_details") or {}).get("cached_tokens")) or 0
-        return str(msg.get("content") or ""), {
+        usage = {
             "input_tokens": max(0, (u.get("prompt_tokens") or 0) - cached),
             "cache_read_input_tokens": cached,
             "output_tokens": u.get("completion_tokens") or 0,
             "cost": u.get("cost") if isinstance(u.get("cost"), (int, float)) else None,  # OpenRouter reports the USD it charged
         }
+        if not msg.get("content"):  # thinking models (GLM) can spend max_tokens on reasoning or answer there: say why, not just "no JSON"
+            if first_json(str(msg.get("reasoning") or "")) is None:
+                err = ValueError(f"empty answer (finish_reason={choice.get('finish_reason')}, error={res.get('error') or choice.get('error')}, reasoning {len(str(msg.get('reasoning') or ''))} chars)")
+                err.usage = usage  # billed anyway: count it, or the app's cost runs under the OpenRouter dashboard
+                raise err
+            msg = {"content": msg.get("reasoning")}
+        return str(msg.get("content") or ""), usage
     if provider == "deepinfra":  # OpenAI-style chat completions; reasoning_effort only on models tagged for it
         body = {"model": model, "messages": [{"role": "system", "content": system}, {"role": "user", "content": prompt}], "max_tokens": 16000}
         if effort:
@@ -778,7 +781,9 @@ def run_claude(prompt, tok, system="You are a helpful assistant.", timeout=240, 
         except urllib.error.HTTPError as e:
             return "", f"{use['provider']} HTTP {e.code}: " + e.read().decode(errors="replace")[:300]
         except (OSError, ValueError) as e:
-            if isinstance(e, TimeoutError) or "timed out" in str(e):
+            if getattr(e, "usage", None):
+                count_usage(e.usage, use, e.usage.get("cost"))
+            elif isinstance(e, TimeoutError) or "timed out" in str(e):
                 # The provider still bills a call we gave up on. shortcut: input guessed at 4 chars/token, output unknown (not counted).
                 count_usage({"input_tokens": (len(system) + len(prompt)) // 4}, use)
             return "", f"{use['provider']}: {e}"
