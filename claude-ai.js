@@ -505,6 +505,20 @@
   document.body.appendChild(warnPill);
   let warnTimer;
   function warn(text) { warnPill.textContent = text; warnPill.hidden = false; clearTimeout(warnTimer); warnTimer = setTimeout(() => { warnPill.hidden = true; }, 12000); }
+  // Keep the phone screen on while the AI thinks (user 2026-12-19: slow local models take minutes). Wake Lock needs https (the public URL);
+  // the browser drops it when the tab is hidden, so it is asked again on return.
+  let wakeLock = null;
+  async function syncWakeLock() {
+    const want = document.body.classList.contains("claude-thinking") && !document.hidden;
+    if (want && !wakeLock && navigator.wakeLock) {
+      wakeLock = navigator.wakeLock.request("screen").catch(() => null);
+      if (!(await wakeLock)) wakeLock = null;
+    } else if (!want && wakeLock) {
+      const l = await wakeLock; wakeLock = null; l?.release().catch(() => {});
+    }
+  }
+  new MutationObserver(syncWakeLock).observe(document.body, { attributes: true, attributeFilter: ["class"] });
+  document.addEventListener("visibilitychange", () => { if (document.hidden) wakeLock = null; syncWakeLock(); });
   // Token use of this game, from the server (it counts every claude -p call).
   const usageBadge = document.createElement("div");
   usageBadge.className = "remote-seat-usage";
