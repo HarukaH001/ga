@@ -1100,8 +1100,9 @@ def ask(kind, payload, state, budget=ASK_BUDGET):
     uses.sort(key=lambda u: SLOW.get(u["provider"], 0) > now)  # stable: a recently timed-out provider moves to the end
     skipped = [u["provider"] for u in uses if SLOW.get(u["provider"], 0) > now]
     ol = next((i for i, u in enumerate(uses) if u["provider"] == "ollama"), None)
-    if kind in ("squad", "pool") and ol is not None:  # building from the whole card list took Qwen 7.6 min: Claude Haiku goes first (user 2026-12-19)
+    if kind in ("squad", "pool") and ol is not None:  # building from the whole card list took Qwen 7.6 min: others build it, Qwen only if all fail (user 2026-12-19)
         helper = claude_haiku("xhigh")
+        uses.append(uses.pop(ol))
         if helper and token(helper["provider"]):
             uses.insert(ol, helper)
     if not uses:
