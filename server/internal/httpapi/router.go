@@ -72,7 +72,11 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	// global headers (same semantics as the Python end_headers)
 	path := r.URL.Path
 	if path == "/healthz" && isLocal(r) {
-		writeJSON(w, map[string]any{"idle": int(time.Since(s.LastAPI).Seconds()), "remix": s.Remix, "api": s.APIVer, "deprecatedLastUsed": map[string]int{}}, 200)
+		idle := int(time.Since(s.LastAPI).Seconds())
+		if s.LastAPI.IsZero() || idle > 1<<31 {
+			idle = 0 // no signed-in request since start
+		}
+		writeJSON(w, map[string]any{"idle": idle, "remix": s.Remix, "api": s.APIVer, "deprecatedLastUsed": map[string]int{}}, 200)
 		return
 	}
 	user := s.Access.Lookup(r.Header.Get("cookie"))

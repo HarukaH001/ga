@@ -28,6 +28,7 @@ type Config struct {
 	AAFile       string // ~/.config/ga-aa.json
 	AADefaults   string // repo aa-defaults.json
 	APIVersionJS string // repo api-version.js
+	StaticDir    string // where index.html lives (repo root)
 
 	// env
 	OwnerEmail     string // GA_OWNER_EMAIL
@@ -53,8 +54,16 @@ func Load() *Config {
 		return "."
 	}
 	apiJS := os.Getenv("GA_API_VERSION_JS")
+	staticDir := os.Getenv("GA_STATIC_DIR")
+	if staticDir == "" {
+		if apiJS == "" {
+			staticDir = repo()
+		} else {
+			staticDir = filepath.Dir(apiJS)
+		}
+	}
 	if apiJS == "" {
-		apiJS = filepath.Join(repo(), "api-version.js")
+		apiJS = filepath.Join(staticDir, "api-version.js")
 	}
 	aaDef := os.Getenv("GA_AA_DEFAULTS")
 	if aaDef == "" {
