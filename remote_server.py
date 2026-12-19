@@ -175,6 +175,13 @@ ASYNC_BUDGET = 900  # an async decision answers through polling; 15 min fits a 1
 JOBS_DIR = os.path.expanduser("~/.config/ga-ai-jobs")  # shared by both pods, so a poll may reach either one
 
 
+class Skipped(Exception):
+    """The player pressed skip: abandon this provider's call and let the next one answer now."""
+
+
+_skip_events = {}  # job id -> Event, for /api/claude/skip on the pod that runs the job
+
+
 def start_job(kind, payload, state):
     """Run ask() in a thread; its answer lands in JOBS_DIR/<id>.json. Non-daemon: a graceful stop waits for it."""
     os.makedirs(JOBS_DIR, exist_ok=True)
@@ -185,14 +192,18 @@ def start_job(kind, payload, state):
     path = os.path.join(JOBS_DIR, job + ".json")
     with open(path, "w") as f:
         json.dump({"pending": True, "started": time.time(), "user": user.get("id")}, f)
+    evt = threading.Event()
+    _skip_events[job] = evt
 
     def run():
         access.set_current(user)  # fallbacks() and guest picks read the requester
         try:
-            res = ask(kind, payload, state, ASYNC_BUDGET)
+            res = ask(kind, payload, state, ASYNC_BUDGET, skip=evt, job=job)
         except Exception as e:
             traceback.print_exc()
             res = {"error": f"server bug: {type(e).__name__}: {e}"[:300]}
+        finally:
+            _skip_events.pop(job, None)
         with open(path + ".tmp", "w") as f:
             json.dump({"result": res, "user": user.get("id")}, f)
         os.replace(path + ".tmp", path)
@@ -748,8 +759,8 @@ def post_json(url, body, headers, timeout):
         return json.load(r)
 
 
-def run_api(provider, model, effort, prompt, key, system, timeout):
-    """One call to an API provider -> (text, usage in Anthropic field names)."""
+def run_api(provider, model, effort, prompt, key, system, timeout, skip=None):
+    """One call to an API provider -> (text, usage in Anthropic field names). skip: callable -> abandon the call (Skipped)."""
     LAST_RAW["thinking"] = ""
     if provider in ("openrouter", "openrouter-play"):
         body = {
@@ -796,19 +807,39 @@ def run_api(provider, model, effort, prompt, key, system, timeout):
     if provider == "ollama":  # the Mac's Ollama: key = its URL, free; JSON mode keeps a 9B model's answer parseable
         if (len(system) + len(prompt)) // 4 > OLLAMA_CTX * .9:
             raise ValueError(f"prompt too long for the {OLLAMA_CTX}-token context")
-        body = {"model": model, "stream": False, "format": "json", "keep_alive": "30m", "options": {"num_predict": OLLAMA_MAX_OUT},
+        body = {"model": model, "format": "json", "keep_alive": "30m", "options": {"num_predict": OLLAMA_MAX_OUT},
                 "messages": [{"role": "system", "content": system}, {"role": "user", "content": prompt}]}
         if effort:
             body["think"] = effort != "none"
-        res = post_json(key.rstrip("/") + "/api/chat", body, {}, timeout)
-        usage = {"input_tokens": res.get("prompt_eval_count") or 0, "output_tokens": res.get("eval_count") or 0, "cost": 0}
+        if skip is None:  # plain call, nothing to skip: one blocking request (tests stub this path)
+            body["stream"] = False
+            res = post_json(key.rstrip("/") + "/api/chat", body, {}, timeout)
+            usage = {"input_tokens": res.get("prompt_eval_count") or 0, "output_tokens": res.get("eval_count") or 0, "cost": 0}
+            text = str((res.get("message") or {}).get("content") or "")
+            LAST_RAW["thinking"] = str((res.get("message") or {}).get("thinking") or "")[:40000]
+            done = res.get("done_reason")
+        else:  # streamed so the player's skip aborts mid-think: every chunk checks the flag
+            body["stream"] = True
+            req = urllib.request.Request(key.rstrip("/") + "/api/chat", json.dumps(body).encode(), {"content-type": "application/json"})
+            text_parts, think_parts, usage, done = [], [], {"input_tokens": 0, "output_tokens": 0, "cost": 0}, None
+            with urllib.request.urlopen(req, timeout=timeout) as r:
+                for line in r:
+                    if skip():
+                        raise Skipped("skipped by the player")
+                    o = json.loads(line)
+                    m = o.get("message") or {}
+                    text_parts.append(m.get("content") or "")
+                    think_parts.append(m.get("thinking") or "")
+                    if o.get("done"):
+                        usage = {"input_tokens": o.get("prompt_eval_count") or 0, "output_tokens": o.get("eval_count") or 0, "cost": 0}
+                        done = o.get("done_reason")
+            text = "".join(text_parts)
+            LAST_RAW["thinking"] = "".join(think_parts)[:40000]
         if usage["input_tokens"] + usage["output_tokens"] >= OLLAMA_CTX * .98:  # Ollama drops what does not fit without an error
             err = ValueError(f"context full ({usage['input_tokens']}+{usage['output_tokens']} of {OLLAMA_CTX} tokens)")
             err.usage = usage
             raise err
-        text = str((res.get("message") or {}).get("content") or "")
-        LAST_RAW["thinking"] = str((res.get("message") or {}).get("thinking") or "")[:40000]  # Ollama's think= output
-        if res.get("done_reason") == "length" and first_json(text) is None:
+        if done == "length" and first_json(text) is None:
             err = ValueError(f"thinking cut at {OLLAMA_MAX_OUT} tokens")  # ask() hands this decision to Claude Haiku
             err.usage = usage
             raise err
@@ -860,12 +891,12 @@ def run_claude(prompt, tok, system="You are a helpful assistant.", timeout=240, 
     if use["provider"] != "claude-code":
         try:
             try:
-                text, usage = run_api(use["provider"], use["model"], use.get("effort"), prompt, tok, system, timeout)
+                text, usage = run_api(use["provider"], use["model"], use.get("effort"), prompt, tok, system, timeout, skip=(ctx or {}).get("skip"))
             except urllib.error.HTTPError as e:
                 if e.code != 400 or not use.get("effort"):
                     raise
                 # A guessed effort (no OpenRouter catalog) that this model rejects: ask again at its own default.
-                text, usage = run_api(use["provider"], use["model"], None, prompt, tok, system, timeout)
+                text, usage = run_api(use["provider"], use["model"], None, prompt, tok, system, timeout, skip=(ctx or {}).get("skip"))
         except urllib.error.HTTPError as e:
             err = f"{use['provider']} HTTP {e.code}: " + e.read().decode(errors="replace")[:300]
             audit(use, system, prompt, "", err, t0, ctx)
@@ -1181,9 +1212,27 @@ def provider_cost(p, model):
     return float("inf")
 
 
-def ask(kind, payload, state, budget=ASK_BUDGET):
+def ask(kind, payload, state, budget=ASK_BUDGET, skip=None, job=None):
     """One decision: returns the parsed JSON answer, or {"error": ...}. On a failed call (quota, bad key) the next provider with a key tries."""
     now = time.monotonic()
+    lastcheck = [0.0]
+
+    def skip_requested():
+        """True when the player pressed skip: in-process event, or the job file marked by the other pod."""
+        if skip is not None and skip.is_set():
+            return True
+        if job and time.monotonic() - lastcheck[0] > 1:
+            lastcheck[0] = time.monotonic()
+            try:
+                with open(os.path.join(JOBS_DIR, job + ".json")) as f:
+                    if json.load(f).get("skip"):
+                        if skip is not None:
+                            skip.set()
+                        return True
+            except (OSError, ValueError):
+                pass
+        return False
+
     uses = [u for u in fallbacks() if token(u["provider"]) and DOWN.get(u["provider"], 0) <= now] or \
         [u for u in fallbacks() if token(u["provider"])]  # everything marked down: try anyway rather than fail
     uses.sort(key=lambda u: SLOW.get(u["provider"], 0) > now)  # stable: a recently timed-out provider moves to the end
@@ -1227,10 +1276,14 @@ def ask(kind, payload, state, budget=ASK_BUDGET):
             if left < 10:
                 errors.append(f"{use['provider']} {use['model']}: skipped, out of time ({budget} s budget)")
                 continue
+            if skip_requested():  # skip arrived between providers: this one is passed over, the next answers
+                skip and skip.clear()
+                errors.append(f"{use['provider']} {use['model']}: skipped by the player")
+                continue
             t0 = time.monotonic()
             ai_now(active={"provider": use["provider"], "model": use["model"], "since": time.time(), "kind": kind})
             try:
-                out, err = run_claude(prompt + (ASK_CLAUDE if use["provider"] == "ollama" and not helped else ""), token(use["provider"]), system, timeout=left, use=use, ctx={"kind": kind, "try": n})
+                out, err = run_claude(prompt + (ASK_CLAUDE if use["provider"] == "ollama" and not helped else ""), token(use["provider"]), system, timeout=left, use=use, ctx={"kind": kind, "try": n, **({"skip": skip_requested} if (skip is not None or job) else {})})
                 ans = first_json(out)
                 if not isinstance(ans, dict):
                     raise ValueError("no JSON in answer")
@@ -1243,6 +1296,10 @@ def ask(kind, payload, state, budget=ASK_BUDGET):
                     raise ValueError("asked Claude: " + helped)
                 ai_now(result=(use["provider"], True, ""))
                 break
+            except Skipped:
+                skip and skip.clear()  # one tap skips one provider; the next one runs now
+                errors.append(f"{use['provider']} {use['model']}: skipped by the player")
+                continue
             except Exception as e:
                 if use["provider"] == "ollama" and "thinking cut" in str(out + err) and not helped:  # too long to think through: same as askClaude
                     helped = "thought too long"
@@ -1271,7 +1328,8 @@ def ask(kind, payload, state, budget=ASK_BUDGET):
         if helped and len(errors) == 1:
             ans["fallback"] = f"ollama asked {use['provider']} {use['model']} ({helped})"
         elif errors:
-            ans["fallback"] = f"{uses[0]['provider']} failed, {use['provider']} {use['model']} answered"
+            why = "skipped" if "skipped by the player" in errors[0] else "failed"
+            ans["fallback"] = f"{uses[0]['provider']} {why}, {use['provider']} {use['model']} answered"
         elif skipped and use["provider"] not in skipped:
             ans["fallback"] = f"{', '.join(skipped)} timed out earlier, so it waits 15 min; {use['provider']} {use['model']} answered"
         player["last"] = f"{kind}: {json.dumps(ans, ensure_ascii=False)}"[:1200]
@@ -1730,6 +1788,29 @@ class Handler(SimpleHTTPRequestHandler):
             return self.send_json({"ok": True})
         if path == "/api/claude/job":
             return self.send_json(job_result(str(data.get("job", ""))) if re.fullmatch(r"[0-9a-f]{16}", str(data.get("job", ""))) else {"error": "bad job id"})
+        if path == "/api/claude/skip":
+            job = str(data.get("job") or "")
+            if not re.fullmatch(r"[0-9a-f]{16}", job):
+                return self.send_json({"error": "bad job id"}, 400)
+            evt = _skip_events.get(job)
+            if evt is not None:
+                evt.set()
+                return self.send_json({"ok": True})
+            try:  # the job runs on the other pod: mark its shared job file, the ask() loop polls it
+                p = os.path.join(JOBS_DIR, job + ".json")
+                with open(p) as f:
+                    d = json.load(f)
+                if d.get("user") != access.current().get("id"):
+                    return self.send_json({"error": "not your job"}, 403)
+                if "result" in d:
+                    return self.send_json({"ok": False, "why": "already answered"})
+                d["skip"] = True
+                with open(p + ".tmp", "w") as f:
+                    json.dump(d, f)
+                os.replace(p + ".tmp", p)
+                return self.send_json({"ok": True})
+            except OSError:
+                return self.send_json({"error": "no such job"}, 404)
         if path == "/api/claude/ask":
             if data.get("kind") not in PROMPTS or data.get("kind") == "review":
                 return self.send_json({"error": "unknown kind"}, 400)

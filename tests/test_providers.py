@@ -404,3 +404,28 @@ rs.DOWN.clear()
 rs.save_settings(**{k: v for k, v in _prev_settings.items() if k in ("provider", "model", "effort")})
 rs.post_json = _prev_post
 print("fallback down-marking ok")
+
+# Skip: the player abandons the current provider and the chain answers now (user 2026-12-20).
+rs.DOWN.clear(); rs.SLOW.clear()
+with open(rs.AI_NOW, "w") as f:
+    json.dump({}, f)  # drop last-results from the tests above: only this block's effects are judged
+calls_made = []
+real_run = rs.run_claude
+def skipping_run(prompt, tok, system="x", timeout=1, use=None, ctx=None):
+    calls_made.append(use["provider"])
+    if use["provider"] == "gemini":
+        raise rs.Skipped("skipped by the player")
+    return '{"choice": 3, "note": "s"}', ""
+rs.run_claude = skipping_run
+rs.save_settings(provider="gemini", model="gemini-3.8-flash", effort="low")
+res = rs.ask("move", {"options": [1]}, {})
+rs.run_claude = real_run
+assert res.get("choice") == 3, res  # the skipped provider was abandoned, the next answered
+assert calls_made == ["gemini", "anthropic"], calls_made  # next in chain, not a retry
+assert rs.DOWN.get("gemini") is None and rs.SLOW.get("gemini") is None  # a skip is the player's choice, not a failure
+assert "gemini skipped, anthropic" in res.get("fallback", ""), res  # the strip says why the first brand went away
+assert rs.chain_status()[0] and not any(c["state"] == "failed" for c in rs.chain_status()[0]), "no red dot for a skip"
+# the skip endpoint validates
+assert api("POST", "/api/claude/skip", {"job": "zz"})[0] == 400
+assert api("POST", "/api/claude/skip", {"job": "a" * 16})[0] == 404
+print("skip ok")
