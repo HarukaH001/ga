@@ -70,7 +70,7 @@
       }];
     }));
     return { mode, training: !!st.training, aiMode: mode === "ai" ? info.aiMode : undefined, ccEnforce: mode === "cc" ? info.ccEnforce : undefined,
-      scenario: st.scenarioId, scenarioName: d.maps?.[st.scenarioId]?.name || st.scenarioId, winner: st.winner, vp: { ...st.vp },
+      scenario: st.scenarioId, scenarioName: d.maps?.[st.scenarioId]?.name || st.scenarioId, winner: st.winner, vp: { ...st.vp }, phaseHands: st.phaseHands,
       durationMs: Date.now() - (st.startedAt || startedAt), session, sides, log: st.history || [] };
   }
 
@@ -254,11 +254,19 @@
     if (!g || g.error) { dialog.innerHTML = `<p>โหลดเกมนี้ไม่ได้</p><button type="button" data-mh="back">‹ กลับ</button>`; dialog.querySelector('[data-mh="back"]').onclick = () => openHistory(); return; }
     const full = !g.legacy && g.sides;
     const meta = lastList.find(x => x.id === g.id) || { mine: true };  // name/mine come from the list (the record has no pid)
+    // Remaining hands at each Phase end (user 2026-12-20); old records fall back to the final hand.
+    const hands = (s, used) => {
+      const rows = [];
+      if (g.phaseHands) for (const p of [1, 2]) if ((g.phaseHands[p]?.[s] || []).length) rows.push([`มือที่เหลือ จบ Phase ${p}`, g.phaseHands[p][s]]);
+      else if ((g.sides[s].handAtEnd || []).length) rows.push(["มือที่เหลือ จบเกม", g.sides[s].handAtEnd]);
+      return rows.map(([label, ids]) => `<div class="mh-cards mh-tactics"><small class="mh-hand-label">${esc(label)}</small>${ids.map(t => cardImg(tacticCard(t), used.has(t))).join("")}</div>`).join("");
+    };
     const side = s => {
       const x = g.sides[s], used = new Set(x.used || []);
       return `<section class="mh-side ${g.winner === s ? "mh-win" : ""}"><h3>${esc(x.name)} <small>${who(x.player, meta)} · ${g.vp?.[s] ?? "?"} VP</small></h3>
         <div class="mh-cards">${(x.final || x.units.map(id => ({ id }))).map(u => cardImg(unitCard(u.id)) .replace("</figcaption>", u.zone ? ` · HP ${u.hp}/${u.maxHp}${u.zone === "board" ? "" : " · " + esc(u.zone)}</figcaption>` : "</figcaption>")).join("")}</div>
         <div class="mh-cards mh-tactics">${x.deck.map(t => cardImg(tacticCard(t), used.has(t))).join("")}</div>
+        ${hands(s, used)}
         <div class="mh-copy"><select aria-label="ช่องทีม">${slotOptions()}</select><button type="button" class="action-btn" data-copy="${s}">คัดลอกทีมนี้</button><small class="mh-msg" aria-live="polite"></small></div></section>`;
     };
     const legacy = g.result || {};
@@ -298,7 +306,7 @@
     .mh-copy{display:flex;flex-wrap:wrap;gap:6px;align-items:center}.mh-copy select{background:#0d1a26;color:#e6f2ff;border:1px solid #3aa0d8;padding:4px}
     .mh-msg{color:#ffd76a}.mh-log{font-size:.8rem;max-height:40dvh;overflow:auto;padding-left:2.4em}
     .mh-dialog summary{cursor:pointer;margin:8px 0 4px;color:#d9b76a}
-    .mh-decisions li{margin:0 0 8px}.mh-why{color:#e6f2ff;margin-top:2px}.mh-plan{color:#8fa9bf;white-space:pre-line;margin-top:2px}`;
+    .mh-decisions li{margin:0 0 8px}.mh-why{color:#e6f2ff;margin-top:2px}.mh-plan{color:#8fa9bf;white-space:pre-line;margin-top:2px}.mh-hand-label{display:block;font-size:.72rem;color:#8fa9bf;margin:4px 0 2px}`;
 
   (async () => {
     if (!Array.isArray(await api("/api/history"))) return; // static host: no server, no history

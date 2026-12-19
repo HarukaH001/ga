@@ -2150,6 +2150,7 @@
     menuView="main";
     const scoredPhase=state.phase;
     const claimed=state.objectives.filter(objective=>objective.owner&&(!E.supplyScenario(state)||objective.carrierId)).map(objective=>({id:objective.id,team:objective.owner}));
+    (state.phaseHands||={})[scoredPhase]={fed:[...(state.hands?.fed||[])],zeon:[...(state.hands?.zeon||[])]};  // remaining hands at each Phase end, for the battle report (user 2026-12-20)
     renderAll();
 
     if(finalPhase){
