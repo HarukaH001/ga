@@ -117,7 +117,7 @@ func (s *Store) Listing(limit int, me string) []Row {
 	if limit <= 0 {
 		limit = 200
 	}
-	rows, err := s.db.Query(`SELECT id,saved,mode,ai_mode,model,scenario,winner,fed_name,zeon_name,fed_player,zeon_player,fed_vp,zeon_vp,pid,player_name,
+	rows, err := s.db.Query(`SELECT id,saved,coalesce(mode,''),coalesce(ai_mode,''),coalesce(model,''),coalesce(scenario,''),coalesce(winner,''),coalesce(fed_name,''),coalesce(zeon_name,''),coalesce(fed_player,''),coalesce(zeon_player,''),fed_vp,zeon_vp,pid,coalesce(player_name,''),
 		json_extract(record,'$.usage.total'), json_extract(record,'$.usage.cost'), json_extract(record,'$.training') FROM games ORDER BY saved DESC LIMIT ?`, limit)
 	if err != nil {
 		return nil
