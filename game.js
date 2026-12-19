@@ -6398,19 +6398,22 @@
     const upg=u=>Object.values(u.upgrades||{}).reduce((s,v)=>s+v,0);
     const gapCount=(u,tl)=>{const end=(state.currentTick||0)+Math.max(1,tl||1);
       return state.units.filter(x=>x.zone==="board"&&x.weapons&&x.team!==u.team&&x.nextAt<=end).length;};
-    const hits=(u,cap)=>{
+    const hits=(u)=>{
       const here=A.attacksFrom(state,u,D,E).sort((a,b)=>(b.score||0)-(a.score||0)).map(a=>({...a,from:[u.q,u.r]}));
       const key=a=>`${a.weapon.id}|${a.target.id}|${a.rotation??""}|${a.tactic?.id||""}`,seen=new Set(here.map(key));
       const best=claudeReachAttacks(u).filter(a=>a.from&&(a.from[0]!==u.q||a.from[1]!==u.r)&&!seen.has(key(a)));
-      const all=[...here,...best];
-      const top=all.slice(0,cap),extra=all.filter(a=>!top.includes(a)&&(a.aoeTargets||[]).filter(id=>state.units.some(x=>x.id===id&&x.team!==u.team)).length>1);
-      return [...top,...extra].map(a=>({w:a.weapon.name,tl:a.weapon.timeline,s:a.weapon.strength,
+      // Every legal weapon-target pair, in the bot's own evaluation order; pointless shots
+      // (no kill chance, no damage, no AoE spread) are dropped, not capped.
+      const all=[...here,...best].sort((a,b)=>(b.score||0)-(a.score||0))
+        .filter(a=>(a.killChance||0)>0||(+a.expectedDamage||0)>=0.5||(a.aoeTargets||[]).filter(id=>state.units.some(x=>x.id===id&&x.team!==u.team)).length>1);
+      return all.map((a,i)=>({w:a.weapon.name,tl:a.weapon.timeline,s:a.weapon.strength,
         tgt:a.target.weapons?a.target.name:a.entityType==="rws"?`RWS ${a.target.name}`:"Garrison",at:[a.target.q,a.target.r],
-        kill:Math.round((a.killChance||0)*100),dmg:+(+a.expectedDamage||0).toFixed(1),from:a.from,gap:gapCount(u,a.weapon.timeline)}));
+        kill:Math.round((a.killChance||0)*100),dmg:+(+a.expectedDamage||0).toFixed(1),from:a.from,gap:gapCount(u,a.weapon.timeline),
+        sc:Math.round(a.score||0),top:i===0||undefined}));
     };
     const units=board.filter(u=>u.id!==active?.id).map(u=>({id:u.id,side:u.team===me?"you":"enemy",name:u.name,hp:u.hp,max:u.maxHp,
       at:[u.q,u.r],tl:u.nextAt,st:Object.keys(u.statuses||{}).filter(k=>u.statuses[k]),upg:upg(u),
-      reach:D.rules.advance.distance+(u.upgrades?.speed||0)+(u.movementBonus||0),dash:D.rules.dash.distance+dashBonus(u),hits:hits(u,8)}));
+      reach:D.rules.advance.distance+(u.upgrades?.speed||0)+(u.movementBonus||0),dash:D.rules.dash.distance+dashBonus(u),hits:hits(u)}));
     const open=deckList(foe).filter(id=>!isUsed(id,foe)),inHand=(state.hands?.[foe]||[]).length;
     const foeIds=board.filter(u=>u.team===foe).map(u=>u.originalId||u.id);
     const enemyCards=open.filter(id=>{const k=getTactic(id);return k&&(!c?.eligible||c.eligible(k,foeIds));}).slice(0,9)
@@ -6433,6 +6436,16 @@
       .sort((a,b)=>(b.score||0)-(a.score||0)).slice(0,6).map(a=>label(a,`${a.from[0]},${a.from[1]}`));
     claudeAttackList=list;
     const {tacticsUsableNow,commandsUsableNow,canRescue,freeMoveHexes}=claudeActionOptions(unit,true);
+    // The deterministic bot's own pick (it once beat a human): a strong default the model can override.
+    const botHex=A.chooseMove(state,unit,E.reachable(state,unit,allowance).keys(),D,E,!onBase(unit));
+    const botSuggest=(()=>{
+      const probe=botHex?{...unit,q:botHex.q,r:botHex.r}:unit;
+      const sim=botHex?{...state,units:state.units.map(x=>x.id===unit.id?probe:x)}:state;
+      const atk=A.chooseAttack(sim,probe,D,E);
+      const tac=A.chooseCommandTactic(state,unit,D,E,c=>!commandTacticIssue(c,unit));
+      return {move:botHex&&(botHex.q!==unit.q||botHex.r!==unit.r)?[botHex.q,botHex.r]:null,
+        primary:atk?`attack ${atk.weapon.name} -> ${atk.target.weapons?atk.target.name:atk.target.entityType==="rws"?`RWS ${atk.target.name}`:"Garrison"}`:"energize",
+        tactic:tac?tac.id:null,sc:atk?Math.round(atk.score||0):0};})();
     const challengeRisk=[...new Map(here.filter(a=>a.target?.team!==unit.team).map(a=>[a.target.id,a])).values()]
       .map(a=>claudeChallengeNote(unit,a)).filter(Boolean).slice(0,3).join(" / ")||undefined;
     return {step:"activation",you:{id:unit.id,name:unit.name,hp:unit.hp,max:unit.maxHp,at:[unit.q,unit.r],tl:unit.nextAt,
@@ -6440,7 +6453,7 @@
       mustLeaveBase:onBase(unit),allowance,
       dash:`"dash q,r" up to ${D.rules.dash.distance+dashBonus(unit)} hexes from your NEW hex (+${D.rules.dash.timeline} TL) - only with a job`,
       advanceHexes:[...E.reachable(state,unit,allowance).keys()].map(k=>{const [q,r]=E.fromKey(k);return claudeBrief(unit,q,r,reach);}),
-      attacksHere,attacksAfterMove,challengeRisk,canRescueFromCurrentHex:canRescue,tacticsUsableNow,commandsUsableNow,freeMoveHexes,
+      attacksHere,attacksAfterMove,challengeRisk,botSuggest,canRescueFromCurrentHex:canRescue,tacticsUsableNow,commandsUsableNow,freeMoveHexes,
       dossier:claudeDossier(unit),objectives:claudeLookahead(unit).objectives};
   }
   function claudeActionOptions(unit,skipList=false) {

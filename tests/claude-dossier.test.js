@@ -30,4 +30,6 @@ assert(!enemy.some(u=>u.hits.some(h=>/tactic/i.test(h.w))),'enemy hits use print
 assert(Array.isArray(d.enemyCards)&&d.enemyCards.length===2,'unplayed open-deck cards listed');
 assert(d.enemyCards.every(k=>typeof k.p==='number'&&k.p>0&&k.t),'each with an in-hand chance and timing');
 assert(wh.every(h=>typeof h.gap==='number'&&h.gap>=0),'each enemy hit prices the TL gap it opens');
+assert(wh.every(h=>typeof h.sc==='number'),'each hit carries the bot evaluation score');
+assert(wh[0].top&&wh.slice(1).every(h=>!h.top),'the bot best is flagged once, first');
 console.log('✓ dossier: both sides\' legal actions, activation order, open-deck possible cards');
