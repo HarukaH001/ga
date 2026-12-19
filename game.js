@@ -6001,9 +6001,30 @@
     const f=featureAt(q,r),hex=state.board[E.key(q,r)];
     return `${q},${r}${hex?.elevation?` elev${hex.elevation}`:""}${hex?.terrain&&hex.terrain!=="ground"?` ${hex.terrain}`:""}${f&&!["base","garrison"].includes(f.type)?` ${f.type}`:""}${(state.interactionPoints||[]).some(p=>p.q===q&&p.r===r)?" interaction-point(+2 Fusion Charges)":""}`;
   }
-  function claudeAttackText(a,i) {
+  // Challenge (printed on e.g. Guncannon [In Position], Gundam [Elite Mobile Suit], GM, Gundam Aerial): "[Before Attack Roll] If this
+  // unit is not defending, swap it with a defending ally within [Range 2]. This unit becomes the defender." The engine also needs
+  // LoS and no Base (E.challengePairs). Interception gives it to any unit, Bold Stand gives GM Range 4: counted only while that
+  // card is in their open deck, unplayed, and they hold cards (the hand stays hidden). Game 2026-12-19: the AI never saw it coming.
+  function claudeChallengeNote(attacker,a) {
+    const side=a.target?.team;if(!side||side===attacker.team)return "";
+    const defs=[a.target,...(a.aoeTargets||[]).map(id=>state.units.find(u=>u.id===id)||(state.rws||[]).find(u=>u.id===id))].filter((t,i,l)=>t&&t.team===side&&l.indexOf(t)===i);
+    if(E.responsesBlocked(attacker,defs,side))return "";
+    const open=id=>(state.hands?.[side]||[]).length>0&&deckList(side).includes(id)&&!isUsed(id,side);
+    const gms=open("bold-stand")?state.units.filter(u=>u.team===side&&dxIs(u,"dx-gm")):[],keep=gms.map(u=>u.challengeRange);
+    let pairs=[];
+    try{gms.forEach(u=>u.challengeRange=4);pairs=E.challengePairs(state,defs,side).filter(p=>p.unit.challenge||open("interception"));}
+    finally{gms.forEach((u,i)=>u.challengeRange=keep[i]);}
+    const notes=pairs.slice(0,3).map(({unit:c,defender:d})=>{
+      let st=null;
+      try{E.swapChallenge(c,d);st=A.attackOutcomeStats?.(state,attacker,c,a.weapon,E);}finally{E.swapChallenge(c,d);}
+      const via=!c.challenge?"with Interception, not played yet":E.distance(c,d)>2?"with Bold Stand (Range 4), not played yet":"its own Challenge ability";
+      return `${c.name} HP${c.hp} swaps onto ${d.q},${d.r} and takes this attack instead of ${d.weapons?d.name:"the Garrison"} (${via}${st?`; vs it ~${(+st.expectedTaken||0).toFixed(1)} dmg, kill ${Math.round((st.killChance||0)*100)}%`:""})`;
+    });
+    return notes.length?` · enemy may CHALLENGE before the roll: ${notes.join(" / ")}`:"";
+  }
+  function claudeAttackText(a,i,attacker) {
     const t=a.target,name=t.weapons?t.name:t.entityType==="rws"?`RWS ${t.name}`:"Garrison";
-    return `A${i}: ${a.tactic?`[Tactic ${a.tactic.name}] `:""}${a.weapon.name} (TL${a.weapon.timeline}, S${a.weapon.strength}) -> ${name} at ${t.q},${t.r} (HP ${t.hp}, worth ${t.vp??(t.weapons||t.entityType==="rws"?0:2)} VP)${a.aoeTargets?.length>1?` (AoE hits ${a.aoeTargets.length}: ${a.aoeTargets.map(id=>{const x=state.units.find(u=>u.id===id)||(state.rws||[]).find(u=>u.id===id);return x?`${x.name} HP${x.hp}`:"Garrison";}).join(", ")})`:""} · expected damage ${(+a.expectedDamage||0).toFixed(1)} · kill chance ${Math.round((a.killChance||0)*100)}%`;
+    return `A${i}: ${a.tactic?`[Tactic ${a.tactic.name}] `:""}${a.weapon.name} (TL${a.weapon.timeline}, S${a.weapon.strength}) -> ${name} at ${t.q},${t.r} (HP ${t.hp}, worth ${t.vp??(t.weapons||t.entityType==="rws"?0:2)} VP)${a.aoeTargets?.length>1?` (AoE hits ${a.aoeTargets.length}: ${a.aoeTargets.map(id=>{const x=state.units.find(u=>u.id===id)||(state.rws||[]).find(u=>u.id===id);return x?`${x.name} HP${x.hp}`:"Garrison";}).join(", ")})`:""} · expected damage ${(+a.expectedDamage||0).toFixed(1)} · kill chance ${Math.round((a.killChance||0)*100)}%${attacker?claudeChallengeNote(attacker,a):""}`;
   }
   function claudeAttacks(unit) { return [...A.attacksFrom(state,unit,D,E),...(A.tacticAttacksFrom?.(state,unit,D,E)||[])]; }
   // A few steps ahead without a search: the best hits a unit can make on its next activation
@@ -6060,7 +6081,7 @@
   // Also counts what the enemy can do around the hit (Mark's game 2026-12-18 lost Aerial twice on "safe"/0% hexes):
   // free Command moves (Alaya Move 2), Command push + collision, repeat-on-Crit weapons, and the biggest
   // attacker boost among their not-played open-deck cards while they hold cards.
-  // shortcut: ignores enemy Dash-then-attack, Challenge and Reserve deploys; upgrade if threats are still misread.
+  // shortcut: ignores enemy Dash-then-attack and Reserve deploys (Challenge: claudeChallengeNote + cover in claudeHexStakes); upgrade if threats are still misread.
   function claudeEnemyReach(unit) {
     const CLAUDE_ATTACK_BOOSTS={"limiter-release":3,"linked-strike":3,"breaking-blow":2,"formative-strength":2,"systematic-elimination":4};
     return state.units.filter(e=>e.team!==unit.team&&e.zone==="board").map(e=>{
@@ -6124,6 +6145,9 @@
       out.push(`COMBINED: ${hitters.map(h=>h.e.name).join(" + ")} all act before you (tick ${myNext}+): kill ${Math.round(plain*100)}%${card?`, ${Math.round(card.k*100)}% if ${card.by} also plays ${card.name}`:""}`);
     }
     const engages=(()=>{try{Object.assign(unit,{q,r});return E.engagedEnemies(state,unit).map(e=>e.name);}finally{Object.assign(unit,at);}})();
+    // Your own Challenge units that could take a hit for this one here (the engine swaps one in when it has 3+ more HP than this unit).
+    const cover=out.length?(()=>{try{Object.assign(unit,{q,r});return E.challengePairs(state,[unit],unit.team,true).map(p=>`${p.unit.name} HP${p.unit.hp}`);}finally{Object.assign(unit,at);}})():[];
+    if(cover.length)out.push(`cover: your ${cover.join(", ")} can Challenge (swap onto this hex before the roll and take the attack; the engine does it when that unit has 3+ more HP than you)`);
     return `${flags.length?` | contests ${flags.join(", ")}`:""}${engages.length?` | engages ${engages.join(", ")}`:""} | ${out.length?`danger (your HP ${unit.hp}): ${out.join("; ")}`:"safe: no enemy can attack or push you here next activation"}`;
   }
   // Response timing: what happens to the AI's defender if it passes now. Who can hit it again before it acts,
@@ -6214,7 +6238,7 @@
   // Attack ids (A0, A1...) are unique across all hexes; claudePrimary matches them again after the move.
   function claudeMoveOptions(unit) {
     const allowance=D.rules.advance.distance+(unit.upgrades.speed||0)+(unit.movementBonus||0),list=[],reach=claudeEnemyReach(unit);
-    const label=a=>{list.push(a);return claudeAttackText(a,list.length-1);};
+    const label=a=>{list.push(a);return claudeAttackText(a,list.length-1,unit);};
     // Best 3 by score, plus every AoE that hits 2+ enemy units (the bot's score can miss a lined-up group).
     const pick=all=>{const top=[...all].sort((a,b)=>(b.score||0)-(a.score||0)).slice(0,3);return [...top,...all.filter(a=>!top.includes(a)&&(a.aoeTargets||[]).filter(id=>state.units.some(u=>u.id===id&&u.team!==unit.team)).length>1)];};
     const attacksFromCurrentHex=pick(claudeAttacks(unit)).map(label);
@@ -6238,7 +6262,7 @@
     const dashAllowance=D.rules.dash.distance+dashBonus(unit);
     const tactics=state.activation.tacticUsed[unit.team]?[]:(state.hands?.[unit.team]||[]).map(id=>getTactic(id,unit.team)).filter(c=>c&&c.timing!=="RESPONSE"&&!commandTacticIssue(c,unit));
     return {step:"action",unit:unit.name,
-      attacks:claudeAttackList.map(claudeAttackText),
+      attacks:claudeAttackList.map((a,i)=>claudeAttackText(a,i,unit)),
       dashHexes:(reach=>[...E.reachable(state,unit,dashAllowance).keys()].map(k=>{const [q,r]=E.fromKey(k);return claudeHexNote(q,r)+claudeHexStakes(unit,q,r,reach);}))(claudeEnemyReach(unit)),
       canRescue:state.garrisons.some(g=>g.team===unit.team&&E.distance(unit,g)<=1),
       tacticsUsableNow:tactics.map(c=>`${c.id}: ${c.name} - ${c.textEn||c.text}`),freeMoveHexes:claudeFreeMoveHexes(tactics,unit),
