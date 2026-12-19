@@ -433,7 +433,13 @@
       const nm=t=>t.weapons?`${t.name} (HP ${t.hp}/${t.maxHp}, VP ${t.vp})`:t.entityType==="rws"?`RWS ${t.name} (HP ${t.hp})`:`your Garrison (HP ${t.hp}, 2 VP to the enemy if destroyed)`;
       const options=opts.map(({p:{unit:c,defender:d},card:k},i)=>{
         const before=odds(d,weapon),from={q:c.q,r:c.r},to={q:d.q,r:d.r};let after="",stakes="";
-        try{E.swapChallenge(c,d);after=odds(c,weapon);stakes=`after the swap ${c.name} stands at ${to.q},${to.r}${claudeHexStakes(c,c.q,c.r,claudeEnemyReach(c))}${d.weapons?`; ${d.name} stands at ${from.q},${from.r}${claudeHexStakes(d,d.q,d.r,claudeEnemyReach(d))}`:""}`;}finally{E.swapChallenge(c,d);}
+        // The swap is also a free move (user 2026-12-19): high ground, cover from another enemy, closer to or adjacent to an enemy to
+        // counter-attack next activation with no move. So each unit's new hex gets terrain, enemy distances, LoS and attacks from there.
+        const spot=u=>{const foes=state.units.filter(e=>e.team!==u.team&&e.zone==="board"&&e.weapons);
+          const near=foes.map(e=>`${e.name} ${E.distance(u,e)} hexes${E.distance(u,e)>1&&!E.hasLineOfSight(state,e,u)?" (no LoS)":""}`).join(", ");
+          const hits=A.attacksFrom(state,u,D,E).filter(a=>a.target.weapons).sort((a,b)=>b.killChance-a.killChance||b.expectedDamage-a.expectedDamage).slice(0,2).map(a=>`${a.weapon.name} -> ${a.target.name} ~${(+a.expectedDamage||0).toFixed(1)} dmg, kill ${Math.round((a.killChance||0)*100)}%`);
+          return `${u.name} ends at ${claudeHexNote(u.q,u.r)} (was ${u===c?`${from.q},${from.r}`:`${to.q},${to.r}`}) | enemies: ${near||"none"} | attacks from here with no move: ${hits.join(" / ")||"none"}${claudeHexStakes(u,u.q,u.r,claudeEnemyReach(u))}`;};
+        try{E.swapChallenge(c,d);after=odds(c,weapon);stakes=`AFTER THE SWAP: ${spot(c)}${d.weapons?`; ${spot(d)}`:""}`;}finally{E.swapChallenge(c,d);}
         return `C${i}: ${k?`[plays your Interception card] `:""}${c.name} (HP ${c.hp}/${c.maxHp}, VP ${c.vp}, at ${from.q},${from.r}) swaps with ${nm(d)} at ${to.q},${to.r} and takes this attack instead. If you pass: ${d.weapons?d.name:"the target"} takes it, ${before}. If you swap: ${c.name} takes it, ${after}. ${stakes}`;
       });
       claudeAsk("challenge",{step:"challenge",attacker:`${attacker.name} (HP ${attacker.hp}, team ${attacker.team}, at ${attacker.q},${attacker.r})`,weapon:weapon?`${weapon.name} (TL${weapon.timeline}, Strength ${weapon.strength}${weapon.aoe?", AoE":""})${weapon.textEn?" - "+weapon.textEn:""}`:undefined,
