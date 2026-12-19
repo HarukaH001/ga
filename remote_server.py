@@ -242,7 +242,8 @@ Keep a team GAME PLAN for the Phase and follow it unless the board changed; revi
 Your hand is secret. Only cards you actually play are shown to the opponent.
 Deck lists: both squads and both 9-card Tactics decks were revealed before play (tournament legality check); you remember them, hands are secret. opponentDeckList marks each enemy card PLAYED or not played, and opponentCardOdds gives the chance a not-played card is in their hand. The danger and kill-chance numbers count weapons only: assume the opponent may hold any not-played card and price that risk by its chance, like a skilled player (a damage reduction that saves their unit from your kill, a Strength or reroll response that makes their hit lethal, a free Move that reaches a flag or escapes). Plan lines that still work if they have it, or that bait it out.
 Sides: "you", "team", "fed" and "zeon" in the game state are only the seat names of the two sides, NOT factions; your seat may be "zeon" while your units are Earth Federation. A unit's faction and pilot are its "traits".
-Cards the engine offers you (tacticsUsableNow, a response window's cards) have already passed every printed condition (trait, named unit, range, timing): they are legal now. Do not re-check legality yourself; only judge whether playing it now is worth it."""
+Cards the engine offers you (tacticsUsableNow, a response window's cards) have already passed every printed condition (trait, named unit, range, timing): they are legal now. Do not re-check legality yourself; only judge whether playing it now is worth it.
+Precomputed numbers (dossier, hex stakes, kill chances, objective reach) are authoritative: do not re-derive hex geometry, contest counts or timeline tie-breaks by hand - re-deriving is how answers run out of output budget mid-thought. When the VP gap makes a comeback implausible, do not spiral proving it: name the line that salvages the most VP (deny a flag, keep yours, take cheap VP) and commit to it. If your reasoning has run past a few hundred words, decide and answer."""
 
 
 def _harness(name):
@@ -950,7 +951,7 @@ def audit(use, system, prompt, text, err, t0, ctx=None, usage=None):
              "provider": use["provider"], "model": use["model"], "effort": use.get("effort"),
              "ms": int((time.monotonic() - t0) * 1000), "systemChars": len(system), "promptChars": len(prompt),
              "usage": {k: int(usage.get(key) or 0) for k, key in (("input", "input_tokens"), ("cacheWrite", "cache_creation_input_tokens"), ("cacheRead", "cache_read_input_tokens"), ("output", "output_tokens"))} if usage else None,
-             "prompt": prompt, "out": str(text or "")[:40000], "thinking": str(LAST_RAW.get("thinking") or "")[:40000],
+             "prompt": prompt, "out": str(text or "")[:100000], "thinking": str(LAST_RAW.get("thinking") or "")[:100000],
              "err": str(err or "")[:400]}
     try:
         if os.path.getsize(AUDIT_LOG) > AUDIT_MAX:
@@ -1246,6 +1247,7 @@ def ask(kind, payload, state, budget=ASK_BUDGET, skip=None, job=None):
     if not uses:
         return {"error": "no token or API key saved for " + settings()["provider"]}
     deadline = time.monotonic() + budget
+    prev_cut = None  # (provider, model, thinking tail) of a call that ran out mid-thought: handed to the next provider
     with lock:
         try:
             with open(AI_STATE) as f:
@@ -1282,8 +1284,13 @@ def ask(kind, payload, state, budget=ASK_BUDGET, skip=None, job=None):
                 continue
             t0 = time.monotonic()
             ai_now(active={"provider": use["provider"], "model": use["model"], "since": time.time(), "kind": kind})
+            attempt = prompt
+            if prev_cut:  # the previous model was cut mid-thought: hand its notes to this one (user 2026-12-20)
+                attempt += (f"\n\nThe previous model ({prev_cut[0]} {prev_cut[1]}) ran out of output mid-thought and never answered. "
+                            f"The last part of its reasoning, as context only (judge for yourself; do not imitate its length):\n" + prev_cut[2][-1200:])
+                prev_cut = None
             try:
-                out, err = run_claude(prompt + (ASK_CLAUDE if use["provider"] == "ollama" and not helped else ""), token(use["provider"]), system, timeout=left, use=use, ctx={"kind": kind, "try": n, **({"skip": skip_requested} if (skip is not None or job) else {})})
+                out, err = run_claude(attempt + (ASK_CLAUDE if use["provider"] == "ollama" and not helped else ""), token(use["provider"]), system, timeout=left, use=use, ctx={"kind": kind, "try": n, **({"skip": skip_requested} if (skip is not None or job) else {})})
                 ans = first_json(out)
                 if not isinstance(ans, dict):
                     raise ValueError("no JSON in answer")
@@ -1306,6 +1313,9 @@ def ask(kind, payload, state, budget=ASK_BUDGET, skip=None, job=None):
                     helper = claude_haiku("xhigh")
                     if helper and token(helper["provider"]):
                         uses.insert(n + 1, helper)
+                blob = f"{e} {out} {err}"
+                if "empty answer" in blob or "thinking cut" in blob or "finish_reason=length" in blob:
+                    prev_cut = (use["provider"], use["model"], str(LAST_RAW.get("thinking") or ""))  # the notes ride to the next provider
                 if not str(e).startswith("asked Claude") and "thinking cut" not in str(out + err):  # handing over is not a failure: dot stays green
                     ai_now(result=(use["provider"], False, f"{e} {err}".strip()))
                 if "timed out" in str(out + err):
@@ -1328,7 +1338,8 @@ def ask(kind, payload, state, budget=ASK_BUDGET, skip=None, job=None):
         if helped and len(errors) == 1:
             ans["fallback"] = f"ollama asked {use['provider']} {use['model']} ({helped})"
         elif errors:
-            why = "skipped" if "skipped by the player" in errors[0] else "failed"
+            why = "skipped" if "skipped by the player" in errors[0] else \
+                "ran out of output" if ("empty answer" in errors[0] or "thinking cut" in errors[0]) else "failed"
             ans["fallback"] = f"{uses[0]['provider']} {why}, {use['provider']} {use['model']} answered"
         elif skipped and use["provider"] not in skipped:
             ans["fallback"] = f"{', '.join(skipped)} timed out earlier, so it waits 15 min; {use['provider']} {use['model']} answered"
