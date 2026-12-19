@@ -1086,6 +1086,7 @@ def fallbacks():
     if access.current().get("role") == "guest":  # no Mac for guests (user 2026-12-19)
         return [u for u in out if u["provider"] != "ollama"] or [settings()]
     keys = secrets_file()
+    extras = []
     for p, (env, m) in PROVIDERS.items():
         if p in [u["provider"] for u in out] or p in ("openrouter", "ollama") or not is_provider_enabled(p, keys):
             continue
@@ -1095,7 +1096,9 @@ def fallbacks():
             out.append({"provider": p, "model": "haiku" if p == "claude-code" else haiku[-1] if haiku else "claude-haiku-5-5", "effort": "high"})
             continue
         model = m if m in ids or not ids else ids[-1]  # its default model, else the newest listed
-        out.append({"provider": p, "model": model, "effort": resolve_effort_choice(p, model, "medium")})
+        extras.append({"provider": p, "model": model, "effort": resolve_effort_choice(p, model, "medium")})
+    extras.sort(key=lambda u: (provider_cost(u["provider"], u["model"]), u["provider"]))  # cheap first, not dict order
+    out += extras
     return out
 
 
@@ -1135,8 +1138,10 @@ def chain_status():
     for u in uses:
         l = last.get(u["provider"]) or {}
         failed = l.get("ok") is False and time.time() - l.get("at", 0) < SLOW_FOR
-        state = "down" if u.get("down") else "slow" if SLOW.get(u["provider"], 0) > now else "failed" if failed else "ok"
-        out.append({"provider": u["provider"], "model": u["model"], "state": state, "why": l.get("why", "") if state != "ok" else "",
+        quota = DOWN.get(u["provider"], 0) > now
+        state = "down" if u.get("down") or quota else "slow" if SLOW.get(u["provider"], 0) > now else "failed" if failed else "ok"
+        out.append({"provider": u["provider"], "model": u["model"], "state": state,
+                    "why": ("quota/limit" if quota and not u.get("down") else l.get("why", "")) if state != "ok" else "",
                     "active": act.get("provider") == u["provider"] and time.time() - act.get("since", 0) < ASYNC_BUDGET + 60})
     thinking = act and time.time() - act.get("since", 0) < ASYNC_BUDGET + 60
     return out, ({**act, "seconds": int(time.time() - act["since"])} if thinking else None)
@@ -1148,12 +1153,28 @@ ASK_CLAUDE = ("\n\nIf this decision is too hard for you to judge well (many inte
 
 SLOW = {}  # provider -> time until which it is skipped after a timeout. shortcut: per pod, lost on deploy.
 SLOW_FOR = 900  # a model that timed out goes last for 15 min, so each decision does not wait for it again (user 2026-12-19)
+DOWN = {}  # provider -> time until which it is skipped entirely after a quota/limit failure (weekly limit, 429, no credit): calling it again only wastes a decision slot (user 2026-12-20)
+DOWN_FOR = 1800  # half an hour: quotas rarely come back sooner, and the chain falls through to the next cheap provider at once
+QUOTA = re.compile(r"\b429\b|rate.?limit|usage limit|weekly limit|quota|insufficient|credit|balance", re.I)  # in the error text of any provider
+
+
+def provider_cost(p, model):
+    """Rough blended $/M (input + 3x output) of a provider's model, so fallbacks walk cheapest first (user 2026-12-20:
+    a Claude quota failure used to fall through to DeepSeek V4 Pro before the far cheaper GLM flash)."""
+    e = catalog_entry(p, model)
+    if e and e.get("weightedCost") is not None:
+        return e["weightedCost"]
+    for pat, pin, pout in PRICES:
+        if re.search(pat, model or "", re.I):
+            return pin + 3 * pout
+    return float("inf")
 
 
 def ask(kind, payload, state, budget=ASK_BUDGET):
     """One decision: returns the parsed JSON answer, or {"error": ...}. On a failed call (quota, bad key) the next provider with a key tries."""
-    uses = [u for u in fallbacks() if token(u["provider"])]
     now = time.monotonic()
+    uses = [u for u in fallbacks() if token(u["provider"]) and DOWN.get(u["provider"], 0) <= now] or \
+        [u for u in fallbacks() if token(u["provider"])]  # everything marked down: try anyway rather than fail
     uses.sort(key=lambda u: SLOW.get(u["provider"], 0) > now)  # stable: a recently timed-out provider moves to the end
     skipped = [u["provider"] for u in uses if SLOW.get(u["provider"], 0) > now]
     ol = next((i for i, u in enumerate(uses) if u["provider"] == "ollama"), None)
@@ -1221,6 +1242,8 @@ def ask(kind, payload, state, budget=ASK_BUDGET):
                     ai_now(result=(use["provider"], False, f"{e} {err}".strip()))
                 if "timed out" in str(out + err):
                     SLOW[use["provider"]] = time.monotonic() + SLOW_FOR
+                if QUOTA.search(f"{e} {err} {out}"):
+                    DOWN[use["provider"]] = time.monotonic() + DOWN_FOR  # out of quota/credit: stop spending decisions on it
                 errors.append(f"{use['provider']} {use['model']} after {time.monotonic() - t0:.0f} s: {type(e).__name__}: {e}"[:200] + " | " + (out + err)[-200:])
         else:
             ai_now(active=None)
