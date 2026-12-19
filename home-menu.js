@@ -11,7 +11,7 @@
   const BYPASS_OR = new Set(["claude-code"]);
   const play = $("#play-dialog"), settings = $("#settings-dialog");
   if (!play || !settings) return;
-  let pref = { opponent: "bot", mode: "standard", bot: "normal", agent: "", effort: null, map: "random", mapTiming: "after", p1: null, p2: null, aiPool: "new", enforce: true, mapPool: ["sleeping-leviathan", "azure-fang"] };
+  let pref = { opponent: "bot", mode: "standard", bot: "normal", agent: "", effort: null, map: "random", mapTiming: "after", p1: null, p2: null, aiPool: "new", enforce: true, training: false, mapPool: ["sleeping-leviathan", "azure-fang"] };
   try { pref = { ...pref, ...JSON.parse(localStorage.getItem(PREF) || "{}") }; } catch { /* defaults */ }
   let st = null; // /api/claude/status; null on a static host (no AI there)
   const save = () => { try { localStorage.setItem(PREF, JSON.stringify(pref)); } catch { /* private mode */ } };
@@ -113,6 +113,7 @@
       ["after", "BLIND PICK", "ล็อกทีมก่อน แล้วค่อยเปิดด่าน"]], pref.mapTiming))}
       ${pref.mapTiming === "before" ? row("ด่าน", tiles("map", [...scenarios(), ["random", "🎲 สุ่ม", "RANDOM"]], pref.map)) : ""}
       ${row("🎲 สุ่มจาก", `<div class="home-map-pool">${scenarios().map(([v, l]) => `<label class="home-check"><input type="checkbox" data-map-pool value="${esc(v)}" ${mapPool().includes(v) ? "checked" : ""}> ${l}</label>`).join("")}</div>`)}`;
+    html += `<h3>โหมดฝึก · Training</h3><label class="home-check home-check-training"><input type="checkbox" data-training ${pref.training ? "checked" : ""}> TRAINING: ย้อนการกระทำ (UNDO), ปักหมุด SNAP แล้ว ROLLBACK ได้ · ไม่นับในประวัติแข่ง</label>`;
     html += `<p class="home-msg" aria-live="polite"></p><div class="home-actions"><button type="button" class="action-btn" data-team>TEAM · จัดทีม</button><button type="button" class="primary-btn" data-go>เลือกทีม ›</button></div>`;
     let n = 0;
     play.innerHTML = html.replace(/<h3>(?:\d+\. )?/g, () => `<h3>${++n}. `); // sections numbered top to bottom
@@ -143,6 +144,7 @@
   });
   play.addEventListener("change", e => {
     if (e.target.matches("[data-enforce]")) { pref.enforce = e.target.checked; save(); }
+    if (e.target.matches("[data-training]")) { pref.training = e.target.checked; save(); }
     if (e.target.matches("[data-map-pool]")) {
       const ticked = [...play.querySelectorAll("[data-map-pool]:checked")].map(c => c.value);
       if (!ticked.length) { e.target.checked = true; return; } // keep at least one map in the pool
@@ -159,6 +161,7 @@
     pendingMap = pref.mode === "cc" || !map || map === "@pool" ? null : map;
     const banner = $("#planned-map"), name = scenarios().find(([v]) => v === map)?.[1] || "";
     if (banner) { banner.hidden = !pendingMap; banner.innerHTML = `ด่าน: <b>${name}</b>${pref.map === "random" ? " (🎲 สุ่มได้)" : ""}`; }
+    B().setTraining(!!pref.training); // read by the next new game (returnToTitle clears it)
     if (pref.opponent !== "ai") {
       play.close();
       B().setClaudeMatch(false); B().setCcClock(false);

@@ -14,6 +14,7 @@ Static files plus:
   POST /api/logout          forgets this device's session and clears its cookie.
                             Plain `token` only off the tunnel (LAN http); via Cloudflare it must be `sealed`.
 Providers: claude-code (`claude -p` with CLAUDE_CODE_OAUTH_TOKEN), anthropic, openai, gemini, deepinfra, openrouter-play (API keys, plain HTTPS), ollama (owner's Mac, OLLAMA_URL, no key; main fallback, may ask Claude Haiku xhigh) + openrouter (read-only catalog key).
+  POST /api/claude/memory   {plan, note}: puts back the AI's carried plan and note (resumed game, training undo)
   POST /api/claude/newgame  resets Claude's per-game notes (a rematch skips the squad call)
   GET  /api/history[/<id>]  match history (SQLite, see match_history.py)
   POST /api/history         {record}: a finished game -> {id}
@@ -1200,6 +1201,7 @@ def ask(kind, payload, state, budget=ASK_BUDGET):
             f.write(time.strftime("%Y-%m-%d %H:%M:%S ") + player["last"] + "\n")
         with open(AI_STATE, "w") as f:
             json.dump(player, f, ensure_ascii=False)
+        ans["memory"] = {"plan": player["plan"], "note": player["note"]}  # kept in the page's game save, so undo/resume can put it back
         return ans
 
 
@@ -1612,6 +1614,14 @@ class Handler(SimpleHTTPRequestHandler):
                 new_game()
                 player["note"] = ""
                 player["decisions"] = []
+            return self.send_json({"ok": True})
+        if path == "/api/claude/memory":
+            # A resumed game (other device) or a training undo puts back the AI's plan and note from that point.
+            with lock:
+                player["plan"] = str(data.get("plan") or "")[:800]
+                player["note"] = str(data.get("note") or "")[:300]
+                with open(AI_STATE, "w") as f:
+                    json.dump(player, f, ensure_ascii=False)
             return self.send_json({"ok": True})
         if path == "/api/claude/job":
             return self.send_json(job_result(str(data.get("job", ""))) if re.fullmatch(r"[0-9a-f]{16}", str(data.get("job", ""))) else {"error": "bad job id"})
