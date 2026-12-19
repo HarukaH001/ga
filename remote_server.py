@@ -180,6 +180,30 @@ class Skipped(Exception):
 
 
 _skip_events = {}  # job id -> Event, for /api/claude/skip on the pod that runs the job
+POD = sys.argv[1] if len(sys.argv) > 1 else "8090"  # this pod's port, stamped on its jobs
+
+
+def mark_orphaned_jobs():
+    """On startup: async decisions that died with the previous process stay "pending" in the shared
+    jobs dir, and the player's page would poll them for the whole 15-min budget (user 2026-12-20:
+    "it hangs"). Mark this pod's orphans as errored so the next poll resolves at once."""
+    if not os.path.isdir(JOBS_DIR):
+        return
+    for f in os.listdir(JOBS_DIR):
+        if not f.endswith(".json"):
+            continue
+        p = os.path.join(JOBS_DIR, f)
+        try:
+            with open(p) as fh:
+                d = json.load(fh)
+            if "result" in d or d.get("pod") != POD:
+                continue
+            d["result"] = {"error": "the game server restarted during this decision - the built-in bot plays it"}
+            with open(p + ".tmp", "w") as fh:
+                json.dump(d, fh)
+            os.replace(p + ".tmp", p)
+        except (OSError, ValueError):
+            continue
 
 
 def start_job(kind, payload, state):
@@ -191,7 +215,7 @@ def start_job(kind, payload, state):
     job, user = os.urandom(8).hex(), access.current()
     path = os.path.join(JOBS_DIR, job + ".json")
     with open(path, "w") as f:
-        json.dump({"pending": True, "started": time.time(), "user": user.get("id")}, f)
+        json.dump({"pending": True, "started": time.time(), "user": user.get("id"), "pod": POD}, f)
     evt = threading.Event()
     _skip_events[job] = evt
 
@@ -1842,9 +1866,10 @@ if __name__ == "__main__":
     e2ee_public()
     # Graceful stop (blue-green deploy): on SIGTERM stop accepting at once, then wait for requests in flight,
     # AI calls included (90 s budget; async jobs up to 600 s, non-daemon threads), before exiting. systemd allows 660 s (TimeoutStopSec in deploy.sh).
+    mark_orphaned_jobs()  # decisions that died with the previous process resolve at once, not after the 15-min poll budget
     ThreadingHTTPServer.daemon_threads = False
     srv = ThreadingHTTPServer(("0.0.0.0", port), Handler)
     signal.signal(signal.SIGTERM, lambda *_: threading.Thread(target=srv.shutdown).start())
     srv.serve_forever()
-    srv.socket.close()  # no new connections while the open ones finish
-    srv.server_close()  # joins the request threads
+
+    mark_orphaned_jobs()

@@ -553,6 +553,10 @@
 
   // Tap the "AI is thinking" pill to skip to the next provider in the chain (user 2026-12-20):
   // the slow model's call is abandoned and the rest of the chain answers now.
+  // Surface silent UI errors (user 2026-12-20: a dead button with no visible reason). The red pill
+  // already exists for AI warnings; route window errors and unhandled rejections into it too.
+  window.addEventListener("error", e => warn(`UI error: ${String(e.message || e).slice(0, 140)}`));
+  window.addEventListener("unhandledrejection", e => warn(`UI error: ${String(e.reason?.message || e.reason || e).slice(0, 140)}`));
   const statusPill = document.createElement("div");
   statusPill.className = "remote-seat-status";
   statusPill.setAttribute("aria-live", "polite");

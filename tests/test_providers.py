@@ -451,3 +451,18 @@ assert captured and captured[0][0] == "openrouter-play", captured  # chain: anth
 assert "ran out of output mid-thought" in captured[0][1] and "denying obj-3" in captured[0][1], captured[0][1][-500:]
 assert "anthropic ran out of output" in res.get("fallback", ""), res
 print("handoff ok")
+
+# A pod restart orphans its in-flight async jobs: they must resolve at once, not poll for 15 min (user 2026-12-20).
+os.makedirs(rs.JOBS_DIR, exist_ok=True)
+orphan = os.path.join(rs.JOBS_DIR, "ab" * 8 + ".json")
+with open(orphan, "w") as f:
+    json.dump({"pending": True, "started": time.time(), "user": "owner-x", "pod": "9999"}, f)  # another pod's job: untouched
+own = os.path.join(rs.JOBS_DIR, "cd" * 8 + ".json")
+with open(own, "w") as f:
+    json.dump({"pending": True, "started": time.time(), "user": "owner-x", "pod": "8090"}, f)  # tests run on :8090... rs.POD
+rs.POD = "8090"
+rs.mark_orphaned_jobs()
+own_d = json.load(open(own))
+assert own_d.get("result", {}).get("error", "").startswith("the game server restarted"), own_d
+assert "result" not in json.load(open(orphan)), "another pod's job must stay untouched"
+print("orphan jobs ok")
