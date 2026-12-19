@@ -25,6 +25,7 @@
   function track(kind, label, data) {
     if (!online) return;
     const now = Date.now(), st = B()?.state();
+    if (st?.training) return; // training games (undo/rollback) would skew think times and outcomes
     queue.push({ session, at: now, kind, label, ms: now - lastAt, data: { ...data, phase: st?.phase, round: st?.round, screen: document.body.classList.contains("title-active") ? "title" : st ? "game" : "menu" } });
     lastAt = now;
     if (queue.length >= 50) flush();
@@ -70,14 +71,15 @@
     }));
     return { mode, aiMode: mode === "ai" ? info.aiMode : undefined, ccEnforce: mode === "cc" ? info.ccEnforce : undefined,
       scenario: st.scenarioId, scenarioName: d.maps?.[st.scenarioId]?.name || st.scenarioId, winner: st.winner, vp: { ...st.vp },
-      durationMs: Date.now() - startedAt, session, sides, log: st.history || [] };
+      durationMs: Date.now() - (st.startedAt || startedAt), session, sides, log: st.history || [] };
   }
 
   let lastState = null, lastStatus = "", lastActive = null, lastPhase = null, startedAt = Date.now(), lastRecord = null;
   setInterval(async () => {
     if (!online || !B()?.matchInfo) return;
     const st = B().state();
-    if (st && st !== lastState && st.status === "playing") { startedAt = Date.now(); track("game_start", modeOf(), { factions: st.factions, scenario: st.scenarioId }); }
+    // A resumed game (CONTINUE) or a training undo is a new state object too: only a game at its first activation is a start.
+    if (st && st !== lastState && st.status === "playing" && !(st.activationSerial > 1)) { startedAt = Date.now(); track("game_start", modeOf(), { factions: st.factions, scenario: st.scenarioId }); }
     if (st?.activeUnitId && st.activeUnitId !== lastActive) {
       const u = st.units.find(x => x.id === st.activeUnitId);
       track("activation", u?.name, { side: u?.team, by: modeOf() === "hotseat" || u?.team === B().matchInfo().humanTeam ? "human" : "ai" });
@@ -89,7 +91,7 @@
       track("phase", String(st.phase), { hands: { fed: st.hands?.fed?.length, zeon: st.hands?.zeon?.length }, decks: { fed: st.tacticDecks?.fed?.length, zeon: st.tacticDecks?.zeon?.length }, humanTeam: hum, shown: document.querySelectorAll("#tactic-hand .tactic-card").length, title: $("#hand-title")?.textContent }); }, 3000);  // after the Phase banner, once the hand has rendered
     }
     lastPhase = st?.status === "playing" ? st.phase : null;
-    if (st && st === lastState && st.status === "finished" && lastStatus === "playing") {
+    if (st && st === lastState && st.status === "finished" && lastStatus === "playing" && !st.training) {
       const rec = buildRecord(st);
       track("game_end", rec.winner, { vp: rec.vp });
       flush();

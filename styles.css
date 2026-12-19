@@ -3296,3 +3296,13 @@ body.peek-board #dice-roll-overlay.show { visibility:hidden !important; pointer-
 .deck-list-detail-close{position:sticky;top:0;order:-1;flex:none;align-self:flex-end;width:40px;height:40px;border:1px solid #6fdcff;border-radius:4px;background:#0f3654;color:#fff;font-size:22px;line-height:1;cursor:pointer}
 .deck-list-detail .modal-card-image{width:min(220px,40vw);height:auto}
 @media (max-width:600px){.deck-list-detail{flex-direction:column}}
+
+/* TRAINING (undo / snapshots) and CONTINUE */
+.training-bar { display: flex; gap: 6px; align-items: center; justify-content: center; padding: 6px 8px; margin: 6px 0; border: 1px solid rgba(240, 183, 74, .45); border-radius: 6px; background: rgba(240, 183, 74, .07); }
+.training-bar[hidden] { display: none; }
+.training-bar .action-btn { padding: 6px 10px; min-height: 36px; font-size: .78rem; }
+.training-bar .action-btn:disabled { opacity: .4; }
+.training-badge { padding: 3px 8px; border: 1px solid #f0b74a; border-radius: 4px; color: #f0b74a; font-size: .72rem; letter-spacing: .08em; }
+.training-pins { display: grid; gap: 8px; margin-top: 12px; }
+.title-continue { width: 100%; }
+.home-check-training { margin-top: 10px; }

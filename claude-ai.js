@@ -374,6 +374,7 @@
     // Quota or key trouble must not go unnoticed: the server already tried every provider with a key.
     if (lastAskError) warn(`AI call failed: ${lastAskError.slice(0, 140)}. The built-in bot plays this ${setup ? "squad" : "decision"}.`);
     else if (res.fallback) warn(`${res.fallback}.`);
+    if (res?.memory) globalThis.GA_CLAUDE.memory = res.memory; // the server's carried plan + note: game.js keeps it in each checkpoint
     return res && !res.error ? res : null;
   }
   globalThis.GA_CLAUDE = { ask, challengerCup };
@@ -383,7 +384,7 @@
   let lastStatus = "";
   setInterval(() => {
     const st = B()?.state(), status = st?.status || "";
-    if (status === "finished" && lastStatus === "playing" && B().claudeMatch()) {
+    if (status === "finished" && lastStatus === "playing" && B().claudeMatch() && !st.training) { // a training game teaches the playbook nothing
       const me = B().aiTeam(), foe = me === "fed" ? "zeon" : "fed";
       const squad = team => st.units.filter(u => u.team === team).map(u => u.name).join(", ");
       post("/api/claude/review", { result: { claudeVP: st.vp[me], humanVP: st.vp[foe], map: globalThis.GA_DATA?.map?.name, claudeSquad: squad(me), humanSquad: squad(foe), claudeTactics: globalThis.GA_DATA?.tacticDecks?.["custom-claude"] }, log: st.history || [] });

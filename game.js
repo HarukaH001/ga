@@ -87,6 +87,11 @@
   window.addEventListener("blur", musicAway);
   window.addEventListener("focus", musicBack);
   let losInspection = { enabled:false };
+  // Game save + TRAINING (see packGame below); declared here because resetGame/renderAll use them.
+  const SAVE_KEY="ga-save-v1",MAX_UNDO=60,MAX_PINS=8;
+  let trainingNext=false,undoStack=[],pins=[],idleTimer=0;
+  const packReplacer=(k,v)=>v instanceof Set?{__set:[...v]}:v instanceof Map?{__map:[...v]}:v;
+  const unpackReviver=(k,v)=>v&&typeof v==="object"&&!Array.isArray(v)&&Object.keys(v).length===1?("__set" in v?new Set(v.__set):"__map" in v?new Map(v.__map):v):v;
   const AI_PACE = Object.freeze({ firstTurn: 1450, turnStart: 1200, target: 650, poll: 900, between: 620, finish: 820 });
   const AI_WATCHDOG_ATTEMPTS = 12;
 
@@ -1647,6 +1652,7 @@
     });
   }
 
+  let leaveTitle=start=>start();  // initTitle replaces it with the title screen's exit animation
   function initTitle() {
     const screen=$("#title-screen");
     if(!screen){resetGame();return;}
@@ -1730,6 +1736,11 @@
       matchFactions={...factions};
       humanTeam=nextMode==="ai"?"fed":null;
       aiTeam=nextMode==="ai"?"zeon":null;
+      leaveTitle(()=>{resetGame();if(nextMode==="ai")gameShell?.focus();});
+    };
+    // Also used by CONTINUE (a saved game), which sets the match itself.
+    leaveTitle=start=>{
+      if(screen.classList.contains("leaving"))return;
       factionSelect?.classList.remove("show","opponent-step","secret-revealed");
       factionSelect?.setAttribute("aria-hidden","true");
       one.inert=false;if(download)download.inert=false;
@@ -1749,8 +1760,7 @@
         screen.classList.remove("show","leaving");
         gameShell?.removeAttribute("inert");
         gameShell?.setAttribute("aria-hidden","false");
-        resetGame();
-        if(nextMode==="ai")gameShell?.focus();
+        start();
       },460);
     };
     one?.addEventListener("click",()=>{
@@ -2147,6 +2157,7 @@
       if(!await scoreClaimedObjectives(claimed,epoch))return;
       state.status="finished";
       state.winner=E.winnerByVp(state);
+      try{localStorage.removeItem(SAVE_KEY);}catch(_){/* private mode */}
       addLog(`จบ Phase ${scoredPhase}: คิดคะแนน Objective ครบแล้ว`);
       const winnerTitle=`${teamName(state.winner)} WINS`;
       updatePhaseTransition({eyebrow:"MISSION COMPLETE",title:winnerTitle,subtitle:`${teamMeta("fed").short} ${state.vp.fed} VP  •  ${teamMeta("zeon").short} ${state.vp.zeon} VP`,winner:state.winner});
@@ -2199,6 +2210,7 @@
 
   function returnToTitle() {
     gameEpoch+=1;
+    trainingNext=false;undoStack=[];pins=[];
     claudeMatch=false;ccClock=false;ccEnforce=false;claudePlan=null;claudeForecast=null;claudeForecastStreak=0;claudeWaiting=false;document.body.classList.remove("claude-thinking");
     if(aiThinkingTimer){clearTimeout(aiThinkingTimer);aiThinkingTimer=null;}
     aiBusy=false;
@@ -2271,6 +2283,8 @@
     contextAnchor=null;
     state = E.setupGame(Math.random,matchFactions);
     state.aiMode = matchMode==="ai"?matchAiMode:"normal";
+    state.training=trainingNext;state.startedAt=Date.now();
+    undoStack=[];pins=[];
     lastDice = null;
     mode = null;
     pendingAttack = null;
@@ -2310,6 +2324,7 @@
   function startActivation(first = false) {
     state.uniCombatScopes=[];
     if (state.status !== "playing") return;
+    checkpoint();  // nothing in flight here: the game save (CONTINUE on any device) is taken at every activation start
     dealPendingPhaseTwoTactics();  // guarantee: no activation in a new Phase starts before that Phase's draw
     const unit = E.chooseNextUnit(state);
     if (!unit) return advanceTimeline();
@@ -2484,6 +2499,7 @@
     renderActions();
     renderHand();
     renderLog();
+    renderTraining();
   }
 
   function renderHeader() {
@@ -6508,6 +6524,139 @@
     renderAll();
   }
 
+  // ---------- Game save (CONTINUE on any device) and TRAINING (undo, snapshots) ----------
+  // A checkpoint is the whole game where nothing is in flight. The latest activation-start one is the game save:
+  // localStorage ga-save-v1, which sync.js copies to the account. Training games (ticked in PLAY) also keep
+  // the human's idle points (no menu target, move preview, modal, dice or AI call open) for UNDO, and up to 8 pinned SNAPs.
+  // AI calls already made stay paid: undo skips back past the AI's activations without asking it again; it decides
+  // again only when its activation comes up in the replayed game. Its carried plan/forecast go back with the checkpoint.
+  function packGame() {
+    const sides=[...new Set(Object.values(matchFactions))];
+    return JSON.stringify({v:1,state,scenario:selectedScenarioId,
+      match:{matchMode,matchAiMode,humanTeam,aiTeam,claudeMatch,ccClock,ccEnforce,matchFactions,claudeForecast,claudeForecastStreak},
+      // Custom and AI-built squads live in D, not in the state: the other device may not have them.
+      teams:Object.fromEntries(sides.map(f=>[f,{team:D.teams?.[f]||null,deck:D.tacticDecks?.[f]||null,custom:D.customTeams?.[f]||null}])),
+      ai:claudeMatch?globalThis.GA_CLAUDE?.memory||null:null},packReplacer);
+  }
+  // The position only: the clock ticks every second and log lines (UNDO/SNAP notes too) do not make a new position.
+  const positionKey=()=>JSON.stringify(state,(k,v)=>k==="clock"||k==="log"||k==="history"?undefined:packReplacer(k,v));
+  function checkpoint(idle=false) {
+    if(!state||state.status!=="playing")return;
+    try{localStorage.setItem(SAVE_KEY,JSON.stringify({at:Date.now(),body:packGame(),idle}));}catch(_){/* full or private mode */}
+  }
+  function trainingIdle() {
+    const u=state?.status==="playing"&&activeUnit();
+    return !!u&&!!state.training&&!isAiTeam(u.team)&&!mode&&!movementDraft&&!pendingAttack&&!aiBusy&&!aiPerforming&&!claudeWaiting&&!transitionBusy&&!aiResponsePending&&!aiEffectPending&&!aiAttackResolving&&!attackTargetingBusy
+      &&!$("#game-modal.show")&&!$("#dice-roll-overlay.show")&&!$("#phase-transition-overlay.show");
+  }
+  function idleCheckpoint() {
+    if(!trainingIdle())return;
+    const key=positionKey();
+    if(undoStack.at(-1)?.key===key)return;
+    const body=packGame();
+    const u=activeUnit();
+    undoStack.push({key,body,label:`P${state.phase} R${state.round} · ${u.name}${state.activation.actionUsed?" · after action":state.activation.advanced?" · after move":""}`,at:Date.now()});
+    if(undoStack.length>MAX_UNDO)undoStack.shift();
+    renderTraining();
+  }
+  function renderTraining() {
+    const on=!!state?.training;
+    document.body.classList.toggle("training-mode",on);
+    const idle=on&&trainingIdle(),bar=$("#training-bar");
+    if(bar)bar.hidden=!on;
+    if(!on)return;
+    const cur=undoStack.at(-1),key=idle&&cur?positionKey():null;  // after an action, the top entry may not be the current position yet
+    const back=undoStack.length-(key===cur?.key?1:0);
+    if($("#undo-btn"))$("#undo-btn").disabled=!idle||back<1;
+    if($("#snap-btn"))$("#snap-btn").disabled=!idle;
+    if($("#rollback-btn")){$("#rollback-btn").disabled=!idle||!pins.length;$("#rollback-btn").textContent=`⟲ ROLLBACK${pins.length?` (${pins.length})`:""}`;}
+    clearTimeout(idleTimer);
+    if(idle)idleTimer=setTimeout(idleCheckpoint,350);  // after this render's FX and follow-up calls settle
+  }
+  // idle: a training point inside the human's turn (go on from it); otherwise the top of an activation (start it).
+  function restoreGame(body,{fromTitle=false,idle=false}={}) {
+    const snap=JSON.parse(body,unpackReviver);
+    gameEpoch+=1;
+    if(aiThinkingTimer){clearTimeout(aiThinkingTimer);aiThinkingTimer=null;}
+    if(activationResumeTimer){clearTimeout(activationResumeTimer);activationResumeTimer=null;}
+    if(diceAnimationTimer){clearTimeout(diceAnimationTimer);diceAnimationTimer=null;}
+    if(diceRollInterval){clearInterval(diceRollInterval);diceRollInterval=null;}
+    clearAttackTargetingFx();
+    document.querySelectorAll(".attack-targeting-fx,.combat-shot-fx,.combat-impact-fx,.combat-explosion-fx,.bazooka-bonus-fx,.unit-state-fx").forEach(node=>node.remove());
+    closeModal();hidePhaseTransition();
+    $("#pass-overlay")?.classList.remove("show");setPassControlLock(false);
+    aiBusy=aiPerforming=aiResponsePending=aiEffectPending=aiAttackResolving=transitionBusy=claudeWaiting=false;aiPreferredTargetKey=null;
+    document.body.classList.remove("claude-thinking");
+    for(const [f,t] of Object.entries(snap.teams||{})){
+      if(t.team)(D.teams||={})[f]=t.team;
+      if(t.deck)(D.tacticDecks||={})[f]=t.deck;
+      if(t.custom)D.customTeams={...(D.customTeams||{}),[f]:t.custom};
+    }
+    selectedScenarioId=D.maps?.[snap.scenario]?snap.scenario:selectedScenarioId;
+    D.map=D.maps?.[selectedScenarioId]||D.map;
+    ({matchMode,matchAiMode,humanTeam,aiTeam,claudeMatch,ccClock,ccEnforce,matchFactions,claudeForecast,claudeForecastStreak}=snap.match);
+    claudePlan=null;
+    if(claudeMatch&&snap.ai&&globalThis.GA_CLAUDE?.post){globalThis.GA_CLAUDE.memory=snap.ai;globalThis.GA_CLAUDE.post("/api/claude/memory",snap.ai);}
+    state=snap.state;
+    lastDice=null;mode=null;pendingAttack=null;movementDraft=null;advanceUndo=null;losInspection={enabled:false};menuOpen=false;menuView="main";contextAnchor=null;
+    const go=()=>{
+      $("#board")?.setAttribute("aria-label",`กระดาน Hex ${D.map.name}`);
+      renderAll();
+      const u=activeUnit();
+      // An idle point (training) is the human's turn already under way; the game save is the top of an activation.
+      if(idle&&u)focusCameraOnUnit(u);
+      else startActivation();
+    };
+    if(fromTitle){
+      if(Object.values(matchFactions).includes("secret"))BGM.select("secret");else BGM.start();
+      leaveTitle(go);
+    }else go();
+  }
+  function trainingUndo() {
+    if(!trainingIdle())return;
+    const key=positionKey();
+    while(undoStack.length&&undoStack.at(-1).key===key)undoStack.pop();  // the position on screen now
+    const to=undoStack.at(-1);if(!to)return renderTraining();
+    restoreGame(to.body,{idle:true});checkpoint(true);  // CONTINUE resumes from here, not from the undone future
+    addLog(`TRAINING · UNDO → ${to.label}`);renderAll();
+  }
+  function trainingSnap() {
+    if(!trainingIdle())return;
+    const u=activeUnit();
+    pins.push({body:packGame(),label:`P${state.phase} R${state.round} · ${u.name} · ${new Date().toLocaleTimeString([], {hour:"2-digit",minute:"2-digit",second:"2-digit"})}`});
+    if(pins.length>MAX_PINS)pins.shift();
+    addLog(`TRAINING · SNAP ${pins.length}: ${pins.at(-1).label}`);renderAll();
+  }
+  function trainingRollback() {
+    if(!trainingIdle()||!pins.length)return;
+    const esc=x=>String(x??"").replace(/[&<>"']/g,c=>`&#${c.charCodeAt(0)};`);
+    const modal=ensureModal();
+    modal.innerHTML=`<div class="modal-card"><button class="modal-close" aria-label="ปิด">×</button><span class="eyebrow">TRAINING · ROLLBACK</span><h2>ย้อนไป SNAP ไหน</h2><div class="training-pins">${pins.map((p,i)=>`<button type="button" class="action-btn" data-pin="${i}">SNAP ${i+1} · ${esc(p.label)}</button>`).join("")}</div></div>`;
+    modal.classList.add("show");
+    modal.querySelector(".modal-close").addEventListener("click",()=>{closeModal();renderAll();});
+    modal.querySelectorAll("[data-pin]").forEach(b=>b.addEventListener("click",()=>{
+      const p=pins[+b.dataset.pin];closeModal();restoreGame(p.body,{idle:true});checkpoint(true);addLog(`TRAINING · ROLLBACK → SNAP ${+b.dataset.pin+1}: ${p.label}`);renderAll();
+    }));
+  }
+  $("#undo-btn")?.addEventListener("click",trainingUndo);
+  $("#snap-btn")?.addEventListener("click",trainingSnap);
+  $("#rollback-btn")?.addEventListener("click",trainingRollback);
+  function savedGame() {
+    try{const s=JSON.parse(localStorage.getItem(SAVE_KEY)||"null");if(!s?.body)return null;const g=JSON.parse(s.body);return g?.state?.status==="playing"?{at:s.at,body:s.body,idle:!!s.idle,g}:null;}catch(_){return null;}
+  }
+  // CONTINUE on the title screen: shown while the account has a game in progress (any device).
+  function renderContinue() {
+    const nav=$("#title-menu");if(!nav)return;
+    let btn=$("#title-continue");const s=savedGame();
+    if(!s){btn?.remove();return;}
+    if(!btn){btn=document.createElement("button");btn.id="title-continue";btn.type="button";btn.className="action-btn title-continue";nav.insertBefore(btn,$("#title-play")?.nextSibling||null);
+      btn.addEventListener("click",()=>{const cur=savedGame();if(!cur||!document.body.classList.contains("title-active"))return;SFX.unlock();SFX.menuConfirm();TitleBGM.stop();restoreGame(cur.body,{fromTitle:true,idle:cur.idle});});}
+    const st=s.g.state,name=f=>D.teams?.[f]?.short||s.g.teams?.[f]?.team?.short||f,m=s.g.match;
+    btn.textContent=`⏵ CONTINUE · เล่นต่อ — ${name(m.matchFactions.fed)} ${st.vp.fed} : ${st.vp.zeon} ${name(m.matchFactions.zeon)} · P${st.phase} R${st.round}${st.training?" · TRAINING":""}`;
+  }
+  addEventListener("storage",e=>{if(e.key===SAVE_KEY)renderContinue();});
+  new MutationObserver(()=>{if(document.body.classList.contains("title-active"))renderContinue();}).observe(document.body,{attributes:true,attributeFilter:["class"]});
+  renderContinue();
   $("#restart-btn").addEventListener("click",()=>{window.GA_CUSTOM_UI.confirm(window.GA_I18N.t("เริ่มเกมใหม่และล้างสถานะปัจจุบัน?"),resetGame);});
   $("#exit-btn")?.addEventListener("click",()=>{window.GA_CUSTOM_UI.confirm(window.GA_I18N.t("ออกจากเกมนี้แล้วกลับหน้า Title?"),returnToTitle);});
   // Each side's thinking time: the clock of the team whose unit is active runs.
@@ -6623,6 +6772,6 @@
     menuOpen=false;menuView="main";renderAll();
   });
   // Read-only hooks for remote-seat.js (a remote player on a LAN server).
-  globalThis.GA_BRIDGE={volume:()=>({...volume}),setVolume:(kind,v)=>{volume[kind]=Math.max(0,Math.min(1,Number(v)||0));try{localStorage.setItem(VOLUME_KEY,JSON.stringify(volume));}catch(_){/* private mode */}SFX.applyVolume();BGM.applyVolume();TitleBGM.applyVolume();},state:()=>state,activeUnit,featureAt,getTactic,teamName,deckList,setClaudeMatch:on=>{claudeMatch=!!on;},setCcClock:(on,enforce)=>{ccClock=!!on;ccEnforce=!!on&&!!enforce;},claudeMatch:()=>claudeMatch,aiTeam:()=>aiTeam,matchInfo:()=>({mode:matchMode,aiMode:matchAiMode,ccClock,ccEnforce,humanTeam,aiTeam})};
+  globalThis.GA_BRIDGE={volume:()=>({...volume}),setVolume:(kind,v)=>{volume[kind]=Math.max(0,Math.min(1,Number(v)||0));try{localStorage.setItem(VOLUME_KEY,JSON.stringify(volume));}catch(_){/* private mode */}SFX.applyVolume();BGM.applyVolume();TitleBGM.applyVolume();},state:()=>state,activeUnit,featureAt,getTactic,teamName,deckList,setClaudeMatch:on=>{claudeMatch=!!on;},setCcClock:(on,enforce)=>{ccClock=!!on;ccEnforce=!!on&&!!enforce;},setTraining:on=>{trainingNext=!!on;},claudeMatch:()=>claudeMatch,aiTeam:()=>aiTeam,matchInfo:()=>({mode:matchMode,aiMode:matchAiMode,ccClock,ccEnforce,humanTeam,aiTeam})};
   initTitle();
 })();
