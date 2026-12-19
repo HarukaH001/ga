@@ -26,3 +26,22 @@ const ph=put('pharact',6,10,{hp:5});state.hands.fed=['x'];
 const stakes=c.claudeHexStakes(ph,6,10,c.claudeEnemyReach(ph));
 assert(/cover: your Gundam \[Elite Mobile Suit\] HP17 can Challenge/.test(stakes),stakes);
 console.log('✓ attack options and hex danger show Challenge swaps (own ability, Interception, cover)');
+// User 2026-12-19: "auto is bad, it decides life or death": the AI chooses its own Challenge from full odds.
+{
+  for(const u of state.units)u.zone='reserve';state.hands={fed:['x'],zeon:['y']};deck=[];
+  const g=put('pa-gundam',6,6,{hp:17}),tank=put('pa-guntank',6,8,{hp:3}),foe=put('gundam-epyon',6,9);
+  // pa-guntank is on fed in this squad; make it the AI's ally of Gundam for this case
+  tank.team=g.team;foe.team=g.team==='fed'?'zeon':'fed';
+  let asked=null,answer={use:'C0'};
+  Object.assign(c,{timedOut:()=>false,claudeActive:t=>t===g.team,claudeAsk:(k,p,cb)=>{asked={k,p};cb(answer);},uniCombatBlocked:()=>false,responseCardReady:()=>false,
+    addLog(){},renderAll(){},clearAdvanceUndo(){},afterUnitMove:(u,w,cb)=>cb(),showAiTacticCard:(k,cb)=>cb(),useResponse(){},exChoose(){throw new Error('bot rule used');}});
+  vm.runInContext(src.slice(src.indexOf('  function exOfferChallenge('),src.indexOf('\n  function ',src.indexOf('  function exOfferChallenge(')+1)),c);
+  const w=foe.weapons[0];let targets=[tank],done=false;
+  c.exOfferChallenge(foe,targets,()=>done=true,w);
+  assert.equal(asked.k,'challenge');assert(/^C0: Gundam \[Elite Mobile Suit\] \(HP 17\/17.*swaps with Guntank .*If you pass: Guntank .*takes it, ~.*kill \d+%\. If you swap: Gundam \[Elite Mobile Suit\] takes it/.test(asked.p.options[0]),asked.p.options[0]);
+  assert(/Gundam \[Elite Mobile Suit\] stands at 6,8 .*danger/.test(asked.p.options[0]),'new-hex danger shown: '+asked.p.options[0]);
+  assert(done&&targets[0]===g&&g.r===8&&tank.r===6,'swap applied');
+  answer={use:null};E.swapChallenge(g,tank);targets=[tank];done=false;c.exOfferChallenge(foe,targets,()=>done=true,w);
+  assert(done&&targets[0]===tank&&tank.r===8,'pass keeps the defender');
+  console.log('✓ the AI decides its own Challenge with odds for both units');
+}
