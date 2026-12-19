@@ -345,7 +345,7 @@
     return res;
   }
 
-  let lastAskError = "";
+  let lastAskError = "", currentJob = null;
   async function ask(kind, payload) {
     const setup = ["squad", "pool", "pick"].includes(kind);
     statusPill.textContent = setup ? "AI is building its squad…" : "AI is thinking…";
@@ -360,6 +360,7 @@
     // A deploy restarts the server for a few seconds: one retry covers that.
     if (res?.http !== undefined) { await wait(4000); res = await post("/api/claude/ask", { ...body, async: true }); }
     const job = res?.job;
+    currentJob = job || null;
     for (let misses = 0; res?.job;) {
       await wait(3000);
       const r = await post("/api/claude/job", { job: res.job });
@@ -367,6 +368,7 @@
       if (r?.pending) { statusPill.textContent = `${setup ? "AI is building its squad" : "AI is thinking"}… ${r.seconds} s`; continue; }
       res = r;
     }
+    currentJob = null;
     if (job) logCall({ at: new Date(t0).toISOString(), path: "/api/claude/ask", kind, request: JSON.stringify(body.payload).slice(0, 4000), ms: Date.now() - t0,
       status: 200, error: res?.error || "", fallback: res?.fallback || "", response: JSON.stringify(res).slice(0, 4000) });
     lastAskError = res?.error || "";
@@ -549,9 +551,14 @@
   const startVsAi = () => withKey(() => { squadError = ""; B().setCcClock(false); B().setClaudeMatch(true); $("#title-one-player")?.click(); });
   Object.assign(globalThis.GA_CLAUDE, { PROVIDERS, status, post, tokenDialog, startVsAi, startCc: preset => withKey(() => challengerCup(false, preset)), startCcHotseat: challengerCupHotseat, STYLE_KEY, STYLES });
 
+  // Tap the "AI is thinking" pill to skip to the next provider in the chain (user 2026-12-20):
+  // the slow model's call is abandoned and the rest of the chain answers now.
   const statusPill = document.createElement("div");
   statusPill.className = "remote-seat-status";
   statusPill.setAttribute("aria-live", "polite");
+  statusPill.title = "แตะเพื่อข้ามไปโมเดลถัดไปใน chain";
+  statusPill.style.cursor = "pointer";
+  statusPill.onclick = () => { if (currentJob) post("/api/claude/skip", { job: currentJob }); };
   document.body.appendChild(statusPill);
   const warnPill = document.createElement("div");
   warnPill.className = "remote-seat-warn";
@@ -623,7 +630,8 @@
     .claude-token-dialog menu{display:flex;gap:8px;justify-content:flex-end;padding:0}
     .ai-debug-btn{display:none;position:fixed;left:4px;bottom:calc(4px + env(safe-area-inset-bottom));z-index:10000;padding:2px 4px;background:none;border:0;font-size:14px;opacity:.3;cursor:pointer}
     body.ga-owner .ai-debug-btn{display:block}body.ga-usage-bar .ai-debug-btn{bottom:calc(28px + env(safe-area-inset-bottom))}
-    .ai-debug details{border-top:1px solid #23435c;padding:4px 0;font-size:.8rem}.ai-debug details.bad summary{color:#ff8a8a}
+    .ai-debug details{border-top:1px solid #23435c;padding:4px 0;font-size:.8rem}.ai-debug details.bad summary{color:#ff8a8a}.ai-debug-head{display:flex;justify-content:space-between;align-items:center;margin:0 0 4px}.ai-debug-head h2{margin:0}
+.ai-debug-actions{display:flex;gap:2px}.ai-debug-actions button{background:none;border:0;font-size:20px;line-height:1;cursor:pointer;color:#8fa9bf;padding:2px 6px}.ai-debug-actions button:hover{color:#fff}
     .ai-debug pre{white-space:pre-wrap;word-break:break-all;max-height:30dvh;overflow:auto;background:#06111d;padding:6px;font-size:.72rem}`;
   document.head.appendChild(style);
   document.body.appendChild(ccDialog);
@@ -640,9 +648,9 @@
     const tok = u => u ? `in ${(u.input + u.cacheWrite) / 1e6 | 0 || "<1"}M${u.cacheRead ? ` (cached ${(u.cacheRead / 1e6).toFixed(2)}M)` : ""} out ${(u.output / 1e3).toFixed(1)}k` : "no usage";
     const auditRow = e => `<details${e.err ? " class='bad'" : ""}><summary>${ccEsc(e.t.slice(11, 19))} · ${ccEsc(e.kind || "?")}${Number.isInteger(e.try) ? ` #${e.try + 1}` : ""} · ${ccEsc(shortModel(e))} · ${(e.ms / 1000).toFixed(1)} s · ${tok(e.usage)} · ${e.systemChars}+${e.promptChars} chars${e.err ? " · " + ccEsc(e.err.slice(0, 120)) : ""}</summary>
       <h3>Thinking</h3><pre>${ccEsc(e.thinking || "(none)")}</pre><h3>Answer</h3><pre>${ccEsc(e.out || "(none)")}</pre><h3>Prompt</h3><pre>${ccEsc(e.prompt)}</pre></details>`;
-    debugDlg.innerHTML = `<h2>AI calls (last ${debugLog.length})</h2>${debugLog.map(row).join("") || "<p>No AI calls yet.</p>"}
-      <h2>Server audit <small>· prompt/thinking/tokens ต่อ call</small></h2><p class="ga-audit-loading">กำลังโหลด…</p>
-      <menu><button type="button" data-clear>Clear</button><button type="button" class="primary-btn" data-close>Close</button></menu>`;
+    debugDlg.innerHTML = `<header class="ai-debug-head"><h2>AI debug</h2><span class="ai-debug-actions"><button type="button" data-clear title="ล้าง log ฝั่งเครื่องนี้">🗑</button><button type="button" data-close title="ปิด">×</button></span></header>
+      <h3>AI calls (last ${debugLog.length})</h3>${debugLog.map(row).join("") || "<p>No AI calls yet.</p>"}
+      <h3>Server audit <small>· prompt/thinking/tokens ต่อ call</small></h3><p class="ga-audit-loading">กำลังโหลด…</p>`;
     debugDlg.querySelector("[data-close]").onclick = () => debugDlg.close();
     debugDlg.querySelector("[data-clear]").onclick = () => { debugLog.length = 0; localStorage.removeItem(DEBUG_KEY); debugDlg.close(); };
     debugDlg.showModal();
