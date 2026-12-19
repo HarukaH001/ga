@@ -1253,6 +1253,8 @@ def ask(kind, payload, state, budget=ASK_BUDGET):
                     ai_now(result=(use["provider"], False, f"{e} {err}".strip()))
                 if "timed out" in str(out + err):
                     SLOW[use["provider"]] = time.monotonic() + SLOW_FOR
+                if "thinking cut" in str(out + err):
+                    SLOW[use["provider"]] = time.monotonic() + SLOW_FOR  # a ~7 min think that got cut: it goes last for a while too
                 if QUOTA.search(f"{e} {err} {out}"):
                     DOWN[use["provider"]] = time.monotonic() + DOWN_FOR  # out of quota/credit: stop spending decisions on it
                 errors.append(f"{use['provider']} {use['model']} after {time.monotonic() - t0:.0f} s: {type(e).__name__}: {e}"[:200] + " | " + (out + err)[-200:])
