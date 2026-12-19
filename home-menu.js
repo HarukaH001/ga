@@ -214,6 +214,16 @@
     box.querySelector(".guest-allow").innerHTML = all.map(([p, m]) => `<label><input type="checkbox" data-gallow value="${esc(p)}|${esc(m)}" ${allowed.has(`${p}|${m}`) ? "checked" : ""}> ${esc(label(p, m))}</label>`).join("") || `<p class="home-hint">Set a key to list models.</p>`;
   }
 
+    const lf = st.lastFallback || { provider: "openrouter-play", model: "z-ai/glm-5.3-flash", effort: "medium" };
+    const lfOpts = all.some(([p, m]) => p === lf.provider && m === lf.model) ? all : [...all, [lf.provider, lf.model]];
+    const lp = lfProv && lfOpts.some(([p]) => p === lfProv) ? lfProv : (lfOpts.some(([p]) => p === lf.provider) ? lf.provider : (lfOpts[0]?.[0] || ""));
+    const lm = lfOpts.some(([p, m]) => p === lp && m === lf.model) ? lf.model : (lfOpts.find(([p]) => p === lp)?.[1] || "");
+    const lfEfforts = modelEfforts(lp, lm);
+    box.querySelector(".last-fallback").innerHTML = `<select data-lfprov aria-label="Fallback brand">${[...new Set(lfOpts.map(([p]) => p))].map(p => `<option value="${esc(p)}" ${p === lp ? "selected" : ""}>${esc(P[p]?.label || p)}</option>`).join("")}</select>
+      <select data-lfmodel aria-label="Fallback model">${lfOpts.filter(([p]) => p === lp).map(([p, m]) => `<option value="${esc(p)}|${esc(m)}" ${p === lp && m === lm ? "selected" : ""}>${esc(m)}</option>`).join("")}</select>
+      ${lfEfforts.length ? `<select data-lfeff aria-label="Fallback effort">${lfEfforts.map(v => `<option value="${esc(v)}" ${v === lf.effort ? "selected" : ""}>${v}</option>`).join("")}</select>` : ""}
+      <button type="button" class="action-btn" data-save-fallback>บันทึก Fallback</button>`;
+
   async function saveGuest() {
     const gdefEl = settings.querySelector("[data-gdef]");
     if (!gdefEl?.value) return;
@@ -226,12 +236,21 @@
     await refresh(); renderAgent();
   }
 
-  settings.addEventListener("click", e => {
+  settings.addEventListener("click", async e => {
     if (e.target.closest("[data-close]")) return settings.close();
     const keyBtn = e.target.closest("[data-key]");
     if (keyBtn && !keyBtn.disabled) {
       const key = keyBtn.dataset.key;
       AI().tokenDialog(async () => { await refresh(); renderAgent(); }, key, !!st.keys?.[key]);
+      return;
+    }
+    const saveFb = e.target.closest("[data-save-fallback]");
+    if (saveFb) {
+      const [p, m] = (settings.querySelector("[data-lfmodel]")?.value || "|").split("|");
+      const eff = settings.querySelector("[data-lfeff]")?.value || null;
+      const r = await AI().post("/api/claude/settings", { provider: st.provider, model: st.model, effort: st.effort, lastFallback: p && m ? { provider: p, model: m, effort: eff } : null });
+      settings.querySelector(".agent-setup .home-msg").textContent = r?.ok ? "บันทึก Fallback แล้ว" : r?.error || "บันทึกไม่สำเร็จ";
+      await refresh(); renderAgent();
       return;
     }
     const unkey = e.target.closest("[data-unkey]")?.dataset.unkey;
@@ -240,10 +259,11 @@
     });
   });
 
-  let guestProv = "";
+  let guestProv = "", lfProv = "";
   settings.addEventListener("change", e => {
     if (e.target.matches("[data-gprov]")) { guestProv = e.target.value; renderAgent(); return saveGuest(); } // the brand's first model becomes the default
     if (e.target.matches("[data-gdef],[data-geff],[data-gallow]")) saveGuest();
+    if (e.target.matches("[data-lfprov],[data-lfmodel]")) { if (e.target.matches("[data-lfprov]")) lfProv = e.target.value; renderAgent(); }
   });
 
   // The scenario's name while it is preset for the next team step (claude-ai.js tells the AI squad builder).

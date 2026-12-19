@@ -1075,30 +1075,41 @@ def ollama_use():
     return {"provider": "ollama", "model": model, "effort": resolve_effort_choice("ollama", model, "medium")}
 
 
+def last_fallback(keys, existing):
+    """The final fallback (user 2026-12-20): ONE configurable model that plays when everything above it failed -
+    default GLM 5.3 Flash medium on OpenRouter (play), cheap. No other providers wander into the chain:
+    the owner picks the last resort in SETTING > Agent setup, everything else stays out."""
+    last = saved_settings().get("lastFallback")
+    if not isinstance(last, dict) or not last.get("provider"):
+        last = {"provider": "openrouter-play", "model": "z-ai/glm-5.3-flash", "effort": "medium"}
+    p, m = last.get("provider"), str(last.get("model") or "")
+    if p not in PROVIDERS or p == "openrouter" or not is_provider_enabled(p, keys) \
+            or not API_MODEL.fullmatch(m) or TOO_WEAK.search(m) \
+            or any(u["provider"] == p and u["model"] == m for u in existing):
+        return []
+    return [{"provider": p, "model": m, "effort": resolve_effort_choice(p, m, last.get("effort") or "medium")}]
+
+
 def fallbacks():
-    """The provider in use, then the Mac's Ollama (free, main fallback, user 2026-12-19), then (owner only) every other enabled provider.
-    A sleeping Mac is left out, so the chain goes straight on to Claude."""
+    """The provider in use, then the Mac's Ollama (free, main fallback, user 2026-12-19), then Claude Haiku
+    (user 2026-12-19), then the one configurable last fallback (user 2026-12-20: GLM 5.3 Flash by default).
+    A sleeping Mac is left out, so the chain goes straight on to Claude. Guests: their pick + the last fallback."""
     cur = settings()
     ol = ollama_use()
     if cur["provider"] == "ollama" and not ol:
         cur = None
     out = [u for u in (cur, ol if not cur or cur["provider"] != "ollama" else None) if u]
-    if access.current().get("role") == "guest":  # no Mac for guests (user 2026-12-19)
-        return [u for u in out if u["provider"] != "ollama"] or [settings()]
     keys = secrets_file()
-    extras = []
+    if access.current().get("role") == "guest":  # no Mac for guests (user 2026-12-19)
+        base = [u for u in out if u["provider"] != "ollama"] or [settings()]
+        return base + last_fallback(keys, base)
     for p, (env, m) in PROVIDERS.items():
-        if p in [u["provider"] for u in out] or p in ("openrouter", "ollama") or not is_provider_enabled(p, keys):
+        if p in [u["provider"] for u in out] or p not in ("claude-code", "anthropic") or not is_provider_enabled(p, keys):
             continue
         ids = [e["id"] for e in current_model_catalog().get(p) or []]
-        if p in ("claude-code", "anthropic"):  # Claude fallback = Haiku at high effort (user 2026-12-19)
-            haiku = [i for i in ids if "haiku" in i]
-            out.append({"provider": p, "model": "haiku" if p == "claude-code" else haiku[-1] if haiku else "claude-haiku-5-5", "effort": "high"})
-            continue
-        model = m if m in ids or not ids else ids[-1]  # its default model, else the newest listed
-        extras.append({"provider": p, "model": model, "effort": resolve_effort_choice(p, model, "medium")})
-    extras.sort(key=lambda u: (provider_cost(u["provider"], u["model"]), u["provider"]))  # cheap first, not dict order
-    out += extras
+        haiku = [i for i in ids if "haiku" in i]  # Claude fallback = Haiku at high effort (user 2026-12-19)
+        out.append({"provider": p, "model": "haiku" if p == "claude-code" else haiku[-1] if haiku else "claude-haiku-5-5", "effort": "high"})
+    out += last_fallback(keys, out)
     return out
 
 
@@ -1544,6 +1555,7 @@ class Handler(SimpleHTTPRequestHandler):
                 "enabledProviders": enabled_providers,
                 "guestDefault": d,
                 "guestAllow": allow,
+                "lastFallback": saved_settings().get("lastFallback"),
                 "usage": usage_summary(),
             } if owner else {
                 "guestAllow": allow,
@@ -1618,6 +1630,13 @@ class Handler(SimpleHTTPRequestHandler):
                 return self.send_json({"error": "unknown model"}, 400)
             eff = resolve_effort_choice(provider, model, data.get("effort"))
             save_settings(provider=provider, model=model, effort=eff)
+            if "lastFallback" in data:  # the one last-resort model (user 2026-12-20); null resets to the default GLM flash
+                lf = data.get("lastFallback") or {}
+                p, m = lf.get("provider"), str(lf.get("model") or "")
+                if p and (p not in PROVIDERS or p == "openrouter" or not is_provider_enabled(p)
+                          or not API_MODEL.fullmatch(m) or TOO_WEAK.search(m)):
+                    return self.send_json({"error": "unknown provider or model"}, 400)
+                save_settings(lastFallback={"provider": p, "model": m, "effort": resolve_effort_choice(p, m, lf.get("effort") or "medium")} if p else None)
             return self.send_json({"ok": True, **settings(), "efforts": efforts_for_model(provider, model)})
         if path == "/api/claude/token" and data.get("remove"):
             if data.get("provider") not in PROVIDERS:
