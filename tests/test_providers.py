@@ -92,7 +92,7 @@ calls.clear()
 rs.player["game"] = {}
 rs.post_json = lambda url, body, headers, timeout: (calls.append((url, body)), {"output": [{"type": "message", "content": [{"type": "output_text", "text": '{"choice": 2, "note": "n"}'}]}], "usage": {"input_tokens": 100, "input_tokens_details": {"cached_tokens": 60}, "output_tokens": 9}})[1]
 st, ans = api("POST", "/api/claude/ask", {"kind": "move", "payload": {"options": [1, 2]}, "state": {}})
-assert ans == {"choice": 2, "note": "n"}, ans
+assert {k: ans[k] for k in ("choice", "note")} == {"choice": 2, "note": "n"} and ans["memory"] == {"plan": "", "note": "n"}, ans  # ask() carries plan/note back for the game save
 assert calls[0][1]["reasoning"] == {"effort": "high"} and calls[0][1]["model"] == "gpt-6.2-sol"
 assert rs.player["game"]["cacheRead"] == 60 and rs.player["game"]["input"] == 40
 led = [json.loads(l) for l in open(rs.USAGE_LEDGER)]
@@ -275,7 +275,7 @@ for _ in range(50):
     if not r.get("pending"):
         break
     time.sleep(0.1)
-assert r == {"choice": 1, "note": "slow"}, r
+assert {k: r[k] for k in ("choice", "note")} == {"choice": 1, "note": "slow"}, r  # memory (plan/note) rides along
 print("async job ok")
 
 # GLM game 2026-12-19 04:18: an OpenRouter answer cut at max_tokens (empty content) is still billed: count it.
@@ -350,3 +350,16 @@ assert rs.settings()["effort"] == "high", rs.settings()  # guests never above hi
 access.set_current({})
 assert all(u["effort"] == "high" for u in rs.fallbacks()[1:] if "haiku" in u["model"])  # Claude fallback = Haiku high
 print("claude code efforts ok")
+
+# Training games are saved into history with their flag, so the list can filter them (user 2026-12-20).
+st, res = api("POST", "/api/history", {"record": {"mode": "claude", "training": True, "winner": "fed", "vp": {"fed": 10, "zeon": 4},
+    "sides": {"fed": {"name": "T", "player": "human"}, "zeon": {"name": "AI", "player": "claude"}}}})
+assert st == 200 and res.get("id"), res
+lst = api("GET", "/api/history")[1]
+row = next(g for g in lst if g["id"] == res["id"])
+assert row["training"] is True and row["mode"] == "claude", row
+plain = api("POST", "/api/history", {"record": {"mode": "ai", "winner": "zeon", "vp": {"fed": 3, "zeon": 9},
+    "sides": {"fed": {"name": "T2", "player": "human"}, "zeon": {"name": "B", "player": "bot"}}}})[1]
+row = next(g for g in api("GET", "/api/history")[1] if g["id"] == plain["id"])
+assert not row["training"], row
+print("training history ok")

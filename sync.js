@@ -15,7 +15,11 @@ if(!meta?.dirty)meta={rev:0,dirty:{},first:true};
 let first=!!meta.first;  // stays set until a pull succeeds, so an offline first visit still merges later
 const saveMeta=()=>{try{set.call(ls,META,JSON.stringify(meta));}catch(_){}};
 let timer=0,running=null,again=false;
-function mark(k){meta.dirty[k]=1;saveMeta();clearTimeout(timer);timer=setTimeout(run,600);}
+// Visible sync state (user 2026-12-20): phase + pending keys + when a save arrived from another
+// device, broadcast as a `ga-sync` event and readable via GA_SYNC.state() for the game-screen pill.
+const state={phase:'idle',at:0,dirty:0,pulled:0};
+function setPhase(phase){state.phase=phase;state.at=Date.now();state.dirty=Object.keys(meta.dirty).length;try{root.dispatchEvent(new CustomEvent('ga-sync',{detail:{...state}}));}catch(_){}}
+function mark(k){meta.dirty[k]=1;saveMeta();state.dirty=Object.keys(meta.dirty).length;setPhase(running?'syncing':'dirty');clearTimeout(timer);timer=setTimeout(run,600);}
 P.setItem=function(k,v){set.call(this,k,v);if(this===ls&&SYNCED.test(k))mark(k);};
 P.removeItem=function(k){rem.call(this,k);if(this===ls&&SYNCED.test(k))mark(k);};
 const empty=v=>v==null||v==='null';
@@ -34,6 +38,7 @@ async function pull(){
   if(free)P.setItem.call(ls,free,local);else{delete meta.dirty[k];try{set.call(ls,'ga-sync-backup:'+k,local);}catch(_){}}
  }
  meta.rev=rev;first=meta.first=false;saveMeta();
+ if(changed.some(k=>k==='ga-save-v1'||k==='ga-train-v1'))state.pulled=Date.now();
  for(const key of changed)try{root.dispatchEvent(new StorageEvent('storage',{key}));}catch(_){}
 }
 async function push(){
@@ -42,7 +47,7 @@ async function push(){
   if(get(k)===v){delete meta.dirty[k];saveMeta();}
  }
 }
-function run(){if(running){again=true;return running;}running=(async()=>{try{await pull();await push();}catch(_){/* offline or signed out: retry later */}finally{running=null;if(again){again=false;run();}}})();return running;}
+function run(){if(running){again=true;return running;}running=(async()=>{setPhase('syncing');try{await pull();await push();setPhase('ok');}catch(_){setPhase('offline');/* offline or signed out: retry later */}finally{running=null;if(again){again=false;run();}}})();return running;}
 if(first){
  // Old single-key saves become per-slot keys, then every team on this device is offered to the account.
  try{const list=JSON.parse(get(LEGACY));if(Array.isArray(list))list.forEach((t,i)=>{if(i<5&&t&&get(SLOT+i)===null)set.call(ls,SLOT+i,JSON.stringify(t));});}catch(_){}
@@ -51,5 +56,5 @@ if(first){
 run();
 root.addEventListener('focus',()=>run());
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)run();});
-root.GA_SYNC={run};
+root.GA_SYNC={run,state:()=>({...state})};
 })(window);

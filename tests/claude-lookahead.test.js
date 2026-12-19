@@ -6,7 +6,7 @@ const state=E.setupGame(()=>.5,{fed:'white-devil',zeon:'zeon'});
 for(const h of Object.values(state.board))if(h&&typeof h==='object')h.elevation=0;
 state.garrisons=[];state.energy=[];state.upgrades=[];
 const c={D,E,A,state,Infinity,Math,Map,isAiTeam:t=>t==='fed',deckList:()=>[],isUsed:()=>false,getTactic:id=>({name:id})};vm.createContext(c);
-for(const name of ['dashBonus','weaponRange','claudeNextHits','claudeLookahead','claudeEnemyReach','claudeHexStakes','claudeResponseStakes']){const start=src.indexOf('  function '+name+'(');assert(start>=0,name);vm.runInContext(src.slice(start,src.indexOf('\n  function ',start+1)),c);}
+for(const name of ['dashBonus','weaponRange','claudeReachAttacks','claudeNextHits','claudeLookahead','claudeEnemyReach','claudeHexStakes','claudeResponseStakes']){const start=src.indexOf('  function '+name+'(');assert(start>=0,name);vm.runInContext(src.slice(start,src.indexOf('\n  function ',start+1)),c);}
 const put=(id,q,r)=>{const u=state.units.find(u=>u.id===id);assert(u,id);Object.assign(u,{q,r,zone:'board',hp:u.maxHp});return u;};
 const me=put('hero-gundam',3,3),foe=put('zaku-enforcer',3,6);foe.nextAt=4;me.nextAt=2;
 state.objectives=[{id:'obj-1',q:3,r:4,owner:null,carrierId:null,vp:5},{id:'obj-2',q:3,r:12,owner:'zeon',carrierId:null,vp:8}];

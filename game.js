@@ -5948,12 +5948,15 @@
     if(!unit||unit.id!==state.activeUnitId||unit.zone!=="board"){aiBusy=false;return;}
     if(state.activation.actionUsed){aiFinishTurn(unit);return;}
     if(claudePlan?.action){
-      const rolled=claudePlan.hp!==undefined&&claudePlan.hp!==claudeHp(unit);
-      if(!rolled&&claudePlan.action.primary&&claudePrimary(unit,String(claudePlan.action.primary).trim()))return;
+      // The AI commands the whole activation. A roll that only wounds does not re-ask: the
+      // dice paths in the plan already priced success and failure. The ONE mid-activation
+      // re-ask is when the planned Primary Action itself is no longer possible (its target
+      // is gone or the hex is illegal); one short "action" question finishes the activation.
+      if(claudePlan.action.primary&&claudePrimary(unit,String(claudePlan.action.primary).trim()))return;
       if(!claudePlan.replanned){
         claudePlan.replanned=true;
-        claudeAsk("action",{...claudeActionOptions(unit),replanBecause:rolled?"a roll earlier this activation changed enemy HP: check what is left and finish the activation":"your planned Primary Action is not possible from here"},answer=>{
-          claudePlan.hp=claudeHp(unit);if(answer)claudePlan.action=answer;
+        claudeAsk("action",{...claudeActionOptions(unit),replanBecause:"your planned Primary Action is no longer possible (its target is gone or the hex is illegal); finish the activation"},answer=>{
+          if(answer)claudePlan.action=answer;
           aiUseTactic(unit,()=>aiWaitForSettled(unit,()=>aiUseAbility(unit,()=>aiWaitForSettled(unit,()=>aiTakePrimary(unit)))));
         });
         return;
@@ -6066,23 +6069,47 @@
     });
     return notes.length?` · enemy may CHALLENGE before the roll: ${notes.join(" / ")}`:"";
   }
-  function claudeAttackText(a,i,attacker) {
+  // Dice outcome paths for one attack: what a kill gains and what the target does back if it
+  // survives. Precomputed, so the AI commits to a plan knowing both endings without a re-ask.
+  function claudeDicePath(unit,a,memo) {
+    const t=a.target;
+    if(!t||!t.weapons)return {onKill:t?.entityType==="rws"?"+0 VP":"+2 VP"};
+    const carried=E.carriedObjective(state,t);
+    const onKill=`+${t.vp||0} VP${carried?`, it drops ${carried.id||"the crate"}`:""}`;
+    memo=memo||new Map();
+    if(!memo.has(t.id))memo.set(t.id,claudeReachAttacks(t));
+    const back=memo.get(t.id).find(x=>x.target.id===unit.id);
+    return {onKill,onFail:back?`it hits back ~${(+back.expectedDamage||0).toFixed(1)} dmg kill ${Math.round((back.killChance||0)*100)}% on its next activation`:"it cannot hit back from where it stands"};
+  }
+  // One compact attack line: identity, dice paths, and (own attacks) who could Challenge the
+  // target before the roll. Replaces the old verbose attack prose.
+  function claudeAttackLine(attacker,a,i,fromHex,ctx) {
+    ctx=ctx||{};
     const t=a.target,name=t.weapons?t.name:t.entityType==="rws"?`RWS ${t.name}`:"Garrison";
-    return `A${i}: ${a.tactic?`[Tactic ${a.tactic.name}] `:""}${a.weapon.name} (TL${a.weapon.timeline}, S${a.weapon.strength}) -> ${name} at ${t.q},${t.r} (HP ${t.hp}, worth ${t.vp??(t.weapons||t.entityType==="rws"?0:2)} VP)${a.aoeTargets?.length>1?` (AoE hits ${a.aoeTargets.length}: ${a.aoeTargets.map(id=>{const x=state.units.find(u=>u.id===id)||(state.rws||[]).find(u=>u.id===id);return x?`${x.name} HP${x.hp}`:"Garrison";}).join(", ")})`:""} · expected damage ${(+a.expectedDamage||0).toFixed(1)} · kill chance ${Math.round((a.killChance||0)*100)}%${attacker?claudeChallengeNote(attacker,a):""}`;
+    const p=claudeDicePath(attacker,a,ctx.memo),aoe=(a.aoeTargets||[]).length>1?` AoE×${a.aoeTargets.length}`:"";
+    const chal=fromHex===undefined?claudeChallengeNote(attacker,a):"";
+    const g=ctx.gap?.(a.weapon.timeline);
+    const gapTxt=g&&g.n?` | gap: ${g.n} enemy act${g.n>1?"s":""} before you again${g.kill?`, counter-kill ${g.kill}%`:": no kill threat"}`:"";
+    return `A${i}${fromHex?` (from ${fromHex})`:""}: ${a.tactic?`[Tactic ${a.tactic.name}] `:""}${a.weapon.name} TL${a.weapon.timeline} S${a.weapon.strength} -> ${name} at ${t.q},${t.r} HP${t.hp} VP${t.vp??(t.weapons||t.entityType==="rws"?0:2)}${aoe} | kill ${Math.round((a.killChance||0)*100)}% avg ${(+a.expectedDamage||0).toFixed(1)} | if kill: ${p.onKill}${p.onFail?` | if fail: ${p.onFail}`:""}${gapTxt}${chal?` | ${chal}`:""}`;
   }
   function claudeAttacks(unit) { return [...A.attacksFrom(state,unit,D,E),...(A.tacticAttacksFrom?.(state,unit,D,E)||[])]; }
-  // A few steps ahead without a search: the best hits a unit can make on its next activation
-  // (free Advance, then a weapon attack). Weapons only, so the opponent's hidden hand stays hidden.
-  // shortcut: ignores Dash-then-no-attack and Slow, upgrade if Claude misreads threats.
-  function claudeNextHits(u) {
+  // Best attack per target over the unit's whole free Advance, kept as attack objects with the
+  // hex each was computed from (weapons only, so the opponent's hidden hand stays hidden).
+  function claudeReachAttacks(u) {
     const allowance=D.rules.advance.distance+(u.upgrades?.speed||0)+(u.movementBonus||0),at={q:u.q,r:u.r},best=new Map();
     try{
       for(const k of [E.key(u.q,u.r),...E.reachable(state,u,allowance).keys()]){
         const [q,r]=E.fromKey(k);Object.assign(u,{q,r});
-        for(const a of A.attacksFrom(state,u,D,E)){const p=best.get(a.target.id);if(!p||a.killChance>p.killChance||(a.killChance===p.killChance&&a.expectedDamage>p.expectedDamage))best.set(a.target.id,a);}
+        for(const a of A.attacksFrom(state,u,D,E)){a.from=[q,r];const p=best.get(a.target.id);
+          if(!p||a.killChance>p.killChance||(a.killChance===p.killChance&&a.expectedDamage>p.expectedDamage))best.set(a.target.id,a);}
       }
     }finally{Object.assign(u,at);}
-    const all=[...best.values()].sort((a,b)=>b.killChance-a.killChance||b.expectedDamage-a.expectedDamage);
+    return [...best.values()];
+  }
+  // A few steps ahead without a search: the best hits a unit can make on its next activation
+  // (free Advance, then a weapon attack). shortcut: ignores Dash-then-no-attack and Slow.
+  function claudeNextHits(u) {
+    const all=claudeReachAttacks(u).sort((a,b)=>b.killChance-a.killChance||b.expectedDamage-a.expectedDamage);
     // Units first (the trades to plan around), then the best Garrison/RWS hit.
     return [...all.filter(a=>a.target.weapons).slice(0,2),...all.filter(a=>!a.target.weapons).slice(0,1)].map(a=>{
       const t=a.target,name=t.weapons?t.name:`${t.entityType==="rws"?`RWS ${t.name}`:"Garrison"} at ${t.q},${t.r}`;
@@ -6182,10 +6209,7 @@
     }finally{Object.assign(unit,at);}
     // shortcut: ignores Shields/Fracture used up by the first hit and enemies acting twice; upgrade if combined odds look off.
     if(hitters.length>1){
-      const killAll=list=>{let hp=new Array(unit.hp+1).fill(0);hp[unit.hp]=1;
-        for(const d of list){const next=new Array(unit.hp+1).fill(0);hp.forEach((p,left)=>{if(!p)return;if(!left){next[0]+=p;return;}d.forEach((q,t)=>{next[Math.max(0,left-t)]+=p*q;});});hp=next;}
-        return hp[0];};
-      const plain=killAll(hitters.map(h=>h.dist)),card=hitters.map((h,i)=>h.boosted?{k:killAll(hitters.map((x,j)=>j===i?x.boosted:x.dist)),name:h.card,by:h.e.name}:null).filter(Boolean).sort((a,b)=>b.k-a.k)[0];
+      const plain=claudeKillAll(unit.hp,hitters.map(h=>h.dist)),card=hitters.map((h,i)=>h.boosted?{k:claudeKillAll(unit.hp,hitters.map((x,j)=>j===i?x.boosted:x.dist)),name:h.card,by:h.e.name}:null).filter(Boolean).sort((a,b)=>b.k-a.k)[0];
       out.push(`COMBINED: ${hitters.map(h=>h.e.name).join(" + ")} all act before you (tick ${myNext}+): kill ${Math.round(plain*100)}%${card?`, ${Math.round(card.k*100)}% if ${card.by} also plays ${card.name}`:""}`);
     }
     const engages=(()=>{try{Object.assign(unit,{q,r});return E.engagedEnemies(state,unit).map(e=>e.name);}finally{Object.assign(unit,at);}})();
@@ -6193,6 +6217,87 @@
     const cover=out.length?(()=>{try{Object.assign(unit,{q,r});return E.challengePairs(state,[unit],unit.team,true).map(p=>`${p.unit.name} HP${p.unit.hp}`);}finally{Object.assign(unit,at);}})():[];
     if(cover.length)out.push(`cover: your ${cover.join(", ")} can Challenge (swap onto this hex before the roll and take the attack; you are asked when an enemy attacks)`);
     return `${flags.length?` | contests ${flags.join(", ")}`:""}${engages.length?` | engages ${engages.join(", ")}`:""} | ${out.length?`danger (your HP ${unit.hp}): ${out.join("; ")}`:"safe: no enemy can attack or push you here next activation"}`;
+  }
+  // Probability of being defeated by a sequence of hits (takenDist arrays); shared by the
+  // full hex stakes and the one-line brief.
+  function claudeKillAll(hpMax,list) {
+    let hp=new Array(hpMax+1).fill(0);hp[hpMax]=1;
+    for(const d of list){const next=new Array(hpMax+1).fill(0);hp.forEach((p,left)=>{if(!p)return;if(!left){next[0]+=p;return;}d.forEach((q,t)=>{next[Math.max(0,left-t)]+=p*q;});});hp=next;}
+    return hp[0];
+  }
+  // Timeline-gap pricing (user 2026-12-20): after an action costing `cost` TL, how many enemy
+  // activations happen before this unit acts again, and their combined kill chance on it where
+  // it stands. This is the cost a failed big shot hands the enemy for free - and the reason a
+  // skilled player sometimes chips with TL2 instead of killing with TL4.
+  function claudeGap(unit,cost,reach,memo) {
+    reach=reach||claudeEnemyReach(unit);memo=memo||new Map();
+    const end=(state.currentTick||0)+Math.max(1,cost||1);
+    const inGap=state.units.filter(e=>e.team!==unit.team&&e.zone==="board"&&e.weapons&&e.nextAt<=end);
+    const hitters=[];
+    for(const {e,hexes,range} of reach){
+      if(!inGap.some(x=>x.id===e.id))continue;
+      if(memo.has(e.id)){const m=memo.get(e.id);if(m)hitters.push(m);continue;}
+      const eat={q:e.q,r:e.r},ews=e.weapons;let top=null;
+      try{
+        for(const h of hexes){
+          if(E.distance(h,unit)>range+1)continue;
+          Object.assign(e,h);
+          for(const a of A.attacksFrom(state,e,D,E)){
+            if(a.target!==unit&&!(a.aoeTargets||[]).includes(unit.id))continue;
+            const own=a.perTarget?.[unit.id],kill=own?own.kill:a.target===unit?a.killChance:0;
+            if(!top||kill>top.kill)top={kill,dist:a.takenDist};
+          }
+        }
+      }finally{Object.assign(e,eat);e.weapons=ews;}
+      const dist=top?(top.dist||A.attackOutcomeStats?.(state,e,unit,e.weapons.find(w=>w.name===top.w)||e.weapons[0],E)?.takenDist):null;
+      memo.set(e.id,dist);if(dist)hitters.push(dist);
+    }
+    return {n:inGap.length,kill:hitters.length?Math.round(claudeKillAll(unit.hp,hitters.filter(Boolean))*100):0};
+  }
+  // One gap lookup per distinct TL cost per prompt.
+  function claudeGapMemo(unit,reach) {
+    const cache=new Map(),memo=new Map();
+    return tl=>{tl=Math.max(1,tl|0);if(!cache.has(tl))cache.set(tl,claudeGap(unit,tl,reach,memo));return cache.get(tl);};
+  }
+  // Compact one-line hex brief for the FREQUENT prompts (activation, action, free moves):
+  // position, what the hex contests, engagement, the single worst enemy hit and one combined
+  // number — instead of the per-enemy prose wall, which grew the prompts and made weak models
+  // over-react to small percentages (user 2026-12-20: drop/optimize the risk percentages).
+  function claudeBrief(unit,q,r,reach) {
+    const supply=E.supplyScenario(state);
+    const flags=state.objectives.filter(o=>E.distance({q,r},o)<=(supply?0:1)).map(o=>`${o.id}(${E.objectiveVp(o)}VP,${o.owner?(o.owner===unit.team?"ours":"enemy"):"open"})`);
+    const crate=E.carriedObjective(state,unit),at={q:unit.q,r:unit.r},hitters=[];
+    let worst=null;
+    try{
+      Object.assign(unit,{q,r});
+      for(const {e,hexes,range} of reach){
+        const eat={q:e.q,r:e.r},ews=e.weapons;let top=null;
+        try{
+          for(const h of hexes){
+            if((h.q===q&&h.r===r)||E.distance(h,{q,r})>range+1)continue;
+            Object.assign(e,h);
+            for(const a of A.attacksFrom(state,e,D,E)){
+              if(a.target!==unit&&!(a.aoeTargets||[]).includes(unit.id))continue;
+              const own=a.perTarget?.[unit.id],dmg=own?own.dmg:a.expectedDamage,kill=own?own.kill:a.target===unit?a.killChance:0;
+              if(!top||kill>top.kill||(kill===top.kill&&dmg>top.dmg))top={kill,dmg,w:a.weapon.name,dist:a.takenDist};
+            }
+          }
+        }finally{Object.assign(e,eat);e.weapons=ews;}
+        if(top){hitters.push({e,dist:top.dist||A.attackOutcomeStats?.(state,e,unit,e.weapons.find(w=>w.name===top.w)||e.weapons[0],E)?.takenDist});
+          if(!worst||top.kill>worst.kill||(top.kill===worst.kill&&top.dmg>worst.dmg))worst={...top,who:e.name,tick:e.nextAt};}
+      }
+    }finally{Object.assign(unit,at);}
+    const engages=(()=>{try{Object.assign(unit,{q,r});return E.engagedEnemies(state,unit).map(e=>e.name);}finally{Object.assign(unit,at);}})();
+    const myNext=Math.max(unit.nextAt||0,(state.currentTick||0)+2),before=hitters.filter(h=>h.e.nextAt<=myNext&&h.dist);
+    const parts=[claudeHexNote(q,r)];
+    if(flags.length)parts.push(`contests ${flags.join(", ")}`);
+    if(engages.length)parts.push(`engages ${engages.join(", ")}`);
+    if(worst)parts.push(`worst: ${worst.who} (tick ${worst.tick}) ${worst.w} ~${worst.dmg.toFixed(1)} dmg kill ${Math.round(worst.kill*100)}%`);
+    // The crate-drop trap kept from the full stakes: a Push/Pull hex can cost the carried Objective with no kill at all.
+    const push=reach.some(x=>x.push&&x.hexes.some(h=>E.distance(h,{q,r})===1&&!(h.q===q&&h.r===r)));
+    if(push)parts.push(crate?`Push/Pull here DROPS your carried crate (-${E.objectiveVp(crate)} VP)`:"Push/Pull here deals collision damage");
+    if(before.length>1)parts.push(`combined kill ${Math.round(claudeKillAll(unit.hp,before.map(h=>h.dist))*100)}% if all ${before.length} act before you`);
+    return parts.join(" | ");
   }
   // Response timing: what happens to the AI's defender if it passes now. Who can hit it again before it acts,
   // with kill chances at its HP after this hit, and which of them ban Responses (Unicorn's Newtype Destroyer):
@@ -6212,10 +6317,11 @@
     }finally{def.hp=hp0;}
   }
   function claudeRepositionOptions(unit,m) {
-    const reach=claudeEnemyReach(unit),foes=[...state.units.filter(u=>u.zone==="board"),...(state.garrisons||[]),...E.deployedRws(state)].filter(t=>t.team!==unit.team);
-    const note=(q,r)=>{const adj=foes.filter(t=>E.distance({q,r},t)===1).map(t=>t.weapons?t.name:t.entityType==="rws"?`RWS ${t.name}`:"Garrison");return `${claudeHexNote(q,r)}${adj.length?` | adjacent enemies: ${adj.join(", ")}`:""}${claudeHexStakes(unit,q,r,reach)}`;};
+    const reach=claudeEnemyReach(unit);
     return {step:"free move",unit:unit.name,hp:unit.hp,move:m.label||"Move",at:[unit.q,unit.r],
-      stay:m.allowStay?`allowed: ${note(unit.q,unit.r)}`:"not allowed",hexes:[...m.targets].map(k=>note(...E.fromKey(k))),lookahead:claudeLookahead(unit)};
+      stay:m.allowStay?`allowed: ${claudeBrief(unit,unit.q,unit.r,reach)}`:"not allowed",
+      hexes:[...m.targets].map(k=>{const [q,r]=E.fromKey(k);return claudeBrief(unit,q,r,reach);}),
+      dossier:claudeDossier(unit),objectives:claudeLookahead(unit).objectives};
   }
   // Cards that move several units ("Each allied ... unit Moves 1"): each unit's end hexes go in the activation
   // prompt, so one answer (freeMoves) moves them all instead of one prompt per unit (user 2026-12-19).
@@ -6228,8 +6334,8 @@
       const trait=m[1]?.toLowerCase(),ignore=/ignoring/i.test(t),hexes={};
       for(const u of state.units.filter(u=>u.team===unit.team&&u.zone==="board"&&u.weapons&&(!trait||dxTraits(u).some(x=>String(x).toLowerCase()===trait)))){
         const reach=claudeEnemyReach(u),at=`${u.id} (${u.name}${u.id===unit.id?", active: counted from its hex AFTER your Advance":""})`;
-        hexes[at]=u.id===unit.id?`Move ${m[2]} from your Advance hex`:[`stay ${claudeHexNote(u.q,u.r)}${claudeHexStakes(u,u.q,u.r,reach)}`,
-          ...[...E.reachable(state,u,+m[2],ignore?{ignoreEngagement:true,ignoreElevation:true,ignoreWater:true}:{}).keys()].map(k=>{const [q,r]=E.fromKey(k);return claudeHexNote(q,r)+claudeHexStakes(u,q,r,reach);})];
+        hexes[at]=u.id===unit.id?`Move ${m[2]} from your Advance hex`:[`stay ${claudeHexNote(u.q,u.r)}${claudeBrief(u,u.q,u.r,reach)}`,
+          ...[...E.reachable(state,u,+m[2],ignore?{ignoreEngagement:true,ignoreElevation:true,ignoreWater:true}:{}).keys()].map(k=>{const [q,r]=E.fromKey(k);return claudeHexNote(q,r)+claudeBrief(u,q,r,reach);})];
       }
       out[c.id]=hexes;
     }
@@ -6247,70 +6353,122 @@
       flags:JSON.stringify((state.objectives||[]).map(o=>[o.id,o.owner??o.team??null,o.carrierId||null])),garrisons:(state.garrisons||[]).map(g=>`${g.id}:${g.hp}`).join(),
       units:Object.fromEntries(state.units.map(u=>[u.id,{zone:u.zone,q:u.q,r:u.r,hp:u.hp,nextAt:u.nextAt,statuses:Object.keys(u.statuses||{}).filter(k=>u.statuses[k]).sort().join()}]))};
   }
-  function claudeForecastCheck(unit,f) {
-    if(!f?.snap)return {tier:"off",why:["no forecast"]};
-    const s0=f.snap,s1=claudeSnap(),why=[],hard=[],find=id=>state.units.find(u=>u.id===id||u.name===id);
-    if(find(f.unit)?.id!==unit.id)hard.push(`forecast was for ${f.unit}, ${unit.name} acts`);
+  // One plan, not branches: the AI's "next" activation replays without a prompt while nothing
+  // on its trigger list happened. The AI itself decides how much enemy deviation it accepts
+  // ("flex" ignores positions; "strict" also re-asks when an expected enemy drifts 2+ hexes).
+  // Hard triggers for both: new Phase, a defeat or deploy, an enemy Tactics card, an Objective
+  // or Garrison change, a new status on the planned unit, an unexpected enemy acting, or an
+  // unreachable planned hex.
+  function claudeNextCheck(unit,f) {
+    if(!f?.snap)return {ok:false,why:["no plan"]};
+    const s0=f.snap,s1=claudeSnap(),hard=[],find=id=>state.units.find(u=>u.id===id||u.name===id);
+    if(find(f.unit)?.id!==unit.id)hard.push(`plan was for ${f.unit}, ${unit.name} acts`);
     if(s1.phase!==s0.phase)hard.push("new Phase");
-    if(claudeForecastStreak>=2)hard.push("2 forecast activations in a row: time to review");
+    if(claudeForecastStreak>=3)hard.push("3 replays in a row: review the plan");
     if(s1.foeCards!==s0.foeCards)hard.push("the enemy played a Tactics card");
     if(s1.flags!==s0.flags||s1.garrisons!==s0.garrisons)hard.push("an Objective or Garrison changed");
-    const expect={};for(const [k,v] of Object.entries(f.expect||{})){const e=find(k);if(e)expect[e.id]=v||{};}
-    const hits=new Set(),hitNow=new Set();let tier="exact";
+    const expect={};
+    for(const x of f.expect||[]){
+      if(typeof x==="string"){const e=find(x);if(e)expect[e.id]=null;}
+      else if(x&&typeof x==="object"&&find(x.id))expect[find(x.id).id]=Array.isArray(x.to)?{q:+x.to[0],r:+x.to[1]}:null;
+    }
     for(const u of state.units){
       const a=s0.units[u.id],b=s1.units[u.id];if(!a)continue;
       if(a.zone!==b.zone){hard.push(`${u.name} ${b.zone==="board"?"deployed":"defeated"}`);continue;}
-      if(u.team===unit.team){if(b.hp<a.hp)hitNow.add(u.id);if(u.id===unit.id&&b.statuses!==a.statuses)hard.push(`${u.name} statuses changed`);continue;}
-      if(b.hp!==a.hp)hard.push(`${u.name} HP changed`);
-      const acted=b.nextAt!==a.nextAt||b.q!==a.q||b.r!==a.r,x=expect[u.id];
+      if(u.team===unit.team){if(u.id===unit.id&&b.statuses!==a.statuses)hard.push(`${u.name} statuses changed`);continue;}
+      const acted=b.nextAt!==a.nextAt||b.q!==a.q||b.r!==a.r;
       if(!acted)continue;
-      if(!x){hard.push(`${u.name} acted, not in the forecast`);continue;}
-      const hit=x.hits&&find(x.hits);if(hit)hits.add(hit.id);
-      const to=Array.isArray(x.to)?{q:+x.to[0],r:+x.to[1]}:{q:a.q,r:a.r},d=E.distance(to,u);
-      if(d>1){tier="off";why.push(`${u.name} ended at ${u.q},${u.r}, guessed ${to.q},${to.r}`);}
-      else if(d===1){if(tier==="exact")tier="close";
-        const m=Array.isArray(f.move)?{q:+f.move[0],r:+f.move[1]}:unit;if((E.distance(m,to)===1)!==(E.distance(m,u)===1)){tier="off";why.push(`${u.name} is ${E.distance(m,u)===1?"now":"no longer"} next to your planned hex`);}}
+      if(!(u.id in expect)){hard.push(`${u.name} acted, not in expect`);continue;}
+      const to=expect[u.id];
+      if(f.variability==="strict"&&to){const d=E.distance(to,u);if(d>1)hard.push(`${u.name} ended ${d} hexes from your guess`);}
     }
-    if([...hits].sort().join()!==[...hitNow].sort().join()){tier="off";why.push(`your units hit: ${[...hitNow].map(id=>find(id)?.name).join(", ")||"none"}, guessed ${[...hits].map(id=>find(id)?.name).join(", ")||"none"}`);}
-    if(!hard.length&&tier!=="off"&&Array.isArray(f.move)){
+    if(!hard.length&&Array.isArray(f.move)){
       const allowance=D.rules.advance.distance+(unit.upgrades.speed||0)+(unit.movementBonus||0);
       if(unit.statuses.slow||!E.reachable(state,unit,allowance).has(E.key(+f.move[0],+f.move[1])))hard.push(`planned hex ${f.move} not reachable`);
     }
-    return hard.length?{tier:"off",why:[...hard,...why]}:{tier,why};
+    return {ok:!hard.length,why:hard};
+  }
+  // The engine-computed legal actions of EVERY unit on the board, both sides, in activation
+  // order — the AI decides top-down from this instead of prose per hex. Enemy hits use printed
+  // weapons only; their hidden hand never leaves the engine. enemyCards lists the unplayed cards
+  // of their OPEN deck a board unit could legally use, with the chance each is still in hand.
+  function claudeDossier(active) {
+    const me=aiTeam,foe=me==="fed"?"zeon":"fed",c=globalThis.GA_CUSTOM;
+    const board=state.units.filter(u=>u.zone==="board"&&u.weapons).sort((a,b)=>a.nextAt-b.nextAt||String(a.id).localeCompare(String(b.id)));
+    const upg=u=>Object.values(u.upgrades||{}).reduce((s,v)=>s+v,0);
+    const gapCount=(u,tl)=>{const end=(state.currentTick||0)+Math.max(1,tl||1);
+      return state.units.filter(x=>x.zone==="board"&&x.weapons&&x.team!==u.team&&x.nextAt<=end).length;};
+    const hits=(u)=>{
+      const here=A.attacksFrom(state,u,D,E).sort((a,b)=>(b.score||0)-(a.score||0)).map(a=>({...a,from:[u.q,u.r]}));
+      const key=a=>`${a.weapon.id}|${a.target.id}|${a.rotation??""}|${a.tactic?.id||""}`,seen=new Set(here.map(key));
+      const best=claudeReachAttacks(u).filter(a=>a.from&&(a.from[0]!==u.q||a.from[1]!==u.r)&&!seen.has(key(a)));
+      // Every legal weapon-target pair, in the bot's own evaluation order; pointless shots
+      // (no kill chance, no damage, no AoE spread) are dropped, not capped.
+      const all=[...here,...best].sort((a,b)=>(b.score||0)-(a.score||0))
+        .filter(a=>(a.killChance||0)>0||(+a.expectedDamage||0)>=0.5||(a.aoeTargets||[]).filter(id=>state.units.some(x=>x.id===id&&x.team!==u.team)).length>1);
+      return all.map((a,i)=>({w:a.weapon.name,tl:a.weapon.timeline,s:a.weapon.strength,
+        tgt:a.target.weapons?a.target.name:a.entityType==="rws"?`RWS ${a.target.name}`:"Garrison",at:[a.target.q,a.target.r],
+        kill:Math.round((a.killChance||0)*100),dmg:+(+a.expectedDamage||0).toFixed(1),from:a.from,gap:gapCount(u,a.weapon.timeline),
+        sc:Math.round(a.score||0),top:i===0||undefined}));
+    };
+    const units=board.filter(u=>u.id!==active?.id).map(u=>({id:u.id,side:u.team===me?"you":"enemy",name:u.name,hp:u.hp,max:u.maxHp,
+      at:[u.q,u.r],tl:u.nextAt,st:Object.keys(u.statuses||{}).filter(k=>u.statuses[k]),upg:upg(u),
+      reach:D.rules.advance.distance+(u.upgrades?.speed||0)+(u.movementBonus||0),dash:D.rules.dash.distance+dashBonus(u),hits:hits(u)}));
+    const open=deckList(foe).filter(id=>!isUsed(id,foe)),inHand=(state.hands?.[foe]||[]).length;
+    const foeIds=board.filter(u=>u.team===foe).map(u=>u.originalId||u.id);
+    const enemyCards=open.filter(id=>{const k=getTactic(id);return k&&(!c?.eligible||c.eligible(k,foeIds));}).slice(0,9)
+      .map(id=>{const k=getTactic(id);return {id,n:k.name,t:k.timing,x:String(k.textEn||k.text||"").slice(0,120),p:Math.round(100*Math.min(1,inHand/Math.max(1,open.length)))};});
+    return {units,enemyCards};
   }
   // One prompt plans the whole activation: Advance hex, Tactic, Command and Primary Action.
-  // Attack ids (A0, A1...) are unique across all hexes; claudePrimary matches them again after the move.
+  // Board context = the engine-computed dossier (both sides' legal actions) + one-line hex
+  // briefs. Attack ids (A0, A1...) are unique across the whole payload; claudePrimary matches
+  // them again after the move.
   function claudeMoveOptions(unit) {
-    const allowance=D.rules.advance.distance+(unit.upgrades.speed||0)+(unit.movementBonus||0),list=[],reach=claudeEnemyReach(unit);
-    const label=a=>{list.push(a);return claudeAttackText(a,list.length-1,unit);};
-    // Best 3 by score, plus every AoE that hits 2+ enemy units (the bot's score can miss a lined-up group).
-    const pick=all=>{const top=[...all].sort((a,b)=>(b.score||0)-(a.score||0)).slice(0,3);return [...top,...all.filter(a=>!top.includes(a)&&(a.aoeTargets||[]).filter(id=>state.units.some(u=>u.id===id&&u.team!==unit.team)).length>1)];};
-    const attacksFromCurrentHex=pick(claudeAttacks(unit)).map(label);
-    const advanceHexes=[...E.reachable(state,unit,allowance).keys()].map(k=>{
-      const [q,r]=E.fromKey(k),at={q:unit.q,r:unit.r};
-      // What this hex would allow: the attacks from there, and enemies that could reach it next.
-      Object.assign(unit,{q,r});let best=[];
-      try{best=pick(claudeAttacks(unit)).map(label);}finally{Object.assign(unit,at);}
-      return `${claudeHexNote(q,r)}${claudeHexStakes(unit,q,r,reach)}${best.length?` | attacks: ${best.join(" / ")}`:" | no attack from here"}`;
-    });
-    const {tacticsUsableNow,commandsUsableNow,canRescue,freeMoveHexes}=claudeActionOptions(unit);
+    const allowance=D.rules.advance.distance+(unit.upgrades.speed||0)+(unit.movementBonus||0),list=[],reach=claudeEnemyReach(unit),memo=new Map();
+    const gap=claudeGapMemo(unit,reach),ctx={memo,gap};
+    const label=(a,fromHex)=>{list.push(a);return claudeAttackLine(unit,a,list.length-1,fromHex,ctx);};
+    const all=claudeAttacks(unit),top=all.slice().sort((a,b)=>(b.score||0)-(a.score||0)).slice(0,6);
+    const here=[...top,...all.filter(a=>!top.includes(a)&&(a.aoeTargets||[]).filter(id=>state.units.some(x=>x.id===id&&x.team!==unit.team)).length>1)];
+    const seen=new Set(here.map(a=>`${a.weapon.id}|${a.target.id}|${a.rotation??""}|${a.tactic?.id||""}`));
+    const attacksHere=here.map(a=>label(a));
+    const attacksAfterMove=claudeReachAttacks(unit).filter(a=>a.from&&(a.from[0]!==unit.q||a.from[1]!==unit.r)&&!seen.has(`${a.weapon.id}|${a.target.id}|${a.rotation??""}|${a.tactic?.id||""}`))
+      .sort((a,b)=>(b.score||0)-(a.score||0)).slice(0,6).map(a=>label(a,`${a.from[0]},${a.from[1]}`));
     claudeAttackList=list;
-    return {step:"activation",unit:unit.name,hp:unit.hp,at:[unit.q,unit.r],ifYouStay:claudeHexStakes(unit,unit.q,unit.r,reach).slice(3),mustLeaveBase:onBase(unit),allowance,attacksFromCurrentHex,advanceHexes,
-      dash:`after the move: "dash q,r" up to ${D.rules.dash.distance+dashBonus(unit)} hexes from the new hex (+${D.rules.dash.timeline} TL)`,
-      canRescueFromCurrentHex:canRescue,tacticsUsableNow,commandsUsableNow,freeMoveHexes,lookahead:claudeLookahead(unit)};
+    const {tacticsUsableNow,commandsUsableNow,canRescue,freeMoveHexes}=claudeActionOptions(unit,true);
+    // The deterministic bot's own pick (it once beat a human): a strong default the model can override.
+    const botHex=A.chooseMove(state,unit,E.reachable(state,unit,allowance).keys(),D,E,!onBase(unit));
+    const botSuggest=(()=>{
+      const probe=botHex?{...unit,q:botHex.q,r:botHex.r}:unit;
+      const sim=botHex?{...state,units:state.units.map(x=>x.id===unit.id?probe:x)}:state;
+      const atk=A.chooseAttack(sim,probe,D,E);
+      const tac=A.chooseCommandTactic(state,unit,D,E,c=>!commandTacticIssue(c,unit));
+      return {move:botHex&&(botHex.q!==unit.q||botHex.r!==unit.r)?[botHex.q,botHex.r]:null,
+        primary:atk?`attack ${atk.weapon.name} -> ${atk.target.weapons?atk.target.name:atk.target.entityType==="rws"?`RWS ${atk.target.name}`:"Garrison"}`:"energize",
+        tactic:tac?tac.id:null,sc:atk?Math.round(atk.score||0):0};})();
+    const challengeRisk=[...new Map(here.filter(a=>a.target?.team!==unit.team).map(a=>[a.target.id,a])).values()]
+      .map(a=>claudeChallengeNote(unit,a)).filter(Boolean).slice(0,3).join(" / ")||undefined;
+    return {step:"activation",you:{id:unit.id,name:unit.name,hp:unit.hp,max:unit.maxHp,at:[unit.q,unit.r],tl:unit.nextAt,
+        st:Object.keys(unit.statuses||{}).filter(k=>unit.statuses[k]),upg:totalUpgrades(unit)},
+      mustLeaveBase:onBase(unit),allowance,
+      dash:`"dash q,r" up to ${D.rules.dash.distance+dashBonus(unit)} hexes from your NEW hex (+${D.rules.dash.timeline} TL) - only with a job`,
+      advanceHexes:[...E.reachable(state,unit,allowance).keys()].map(k=>{const [q,r]=E.fromKey(k);return claudeBrief(unit,q,r,reach);}),
+      attacksHere,attacksAfterMove,challengeRisk,botSuggest,canRescueFromCurrentHex:canRescue,tacticsUsableNow,commandsUsableNow,freeMoveHexes,
+      dossier:claudeDossier(unit),objectives:claudeLookahead(unit).objectives};
   }
-  // Enemy HP: if it changes before the planned Primary Action, a roll this activation changed the plan.
-  const claudeHp=unit=>state.units.filter(u=>u.team!==unit.team).map(u=>`${u.id}:${u.zone}:${u.hp}`).join();
-  function claudeActionOptions(unit) {
-    claudeAttackList=claudeAttacks(unit);
+  function claudeActionOptions(unit,skipList=false) {
     const dashAllowance=D.rules.dash.distance+dashBonus(unit);
     const tactics=state.activation.tacticUsed[unit.team]?[]:(state.hands?.[unit.team]||[]).map(id=>getTactic(id,unit.team)).filter(c=>c&&c.timing!=="RESPONSE"&&!commandTacticIssue(c,unit));
+    let attacks;
+    if(skipList)attacks=[]; // the move prompt builds its own attack lists; nothing to reuse here
+    else{const l=claudeAttacks(unit);claudeAttackList=l;const gap=claudeGapMemo(unit,claudeEnemyReach(unit));attacks=l.map((a,i)=>claudeAttackLine(unit,a,i,undefined,{gap}));}
     return {step:"action",unit:unit.name,
-      attacks:claudeAttackList.map((a,i)=>claudeAttackText(a,i,unit)),
-      dashHexes:(reach=>[...E.reachable(state,unit,dashAllowance).keys()].map(k=>{const [q,r]=E.fromKey(k);return claudeHexNote(q,r)+claudeHexStakes(unit,q,r,reach);}))(claudeEnemyReach(unit)),
+      attacks,dicePath:"per attack: kill %, average damage, what a kill gains, what the target does back if it survives",
+      dashHexes:(reach=>[...E.reachable(state,unit,dashAllowance).keys()].map(k=>{const [q,r]=E.fromKey(k);return claudeBrief(unit,q,r,reach);}))(claudeEnemyReach(unit)),
       canRescue:state.garrisons.some(g=>g.team===unit.team&&E.distance(unit,g)<=1),
       tacticsUsableNow:tactics.map(c=>`${c.id}: ${c.name} - ${c.textEn||c.text}`),freeMoveHexes:claudeFreeMoveHexes(tactics,unit),
-      commandsUsableNow:[1,2].filter(slot=>canUseCommandAbility(unit,slot===2?unit.command2:unit.command)).map(slot=>{const a=slot===2?unit.command2:unit.command;return `${slot}: ${a.name} (${a.energy||0} Energy) - ${a.textEn||a.text}`;}),lookahead:claudeLookahead(unit)};
+      commandsUsableNow:[1,2].filter(slot=>canUseCommandAbility(unit,slot===2?unit.command2:unit.command)).map(slot=>{const a=slot===2?unit.command2:unit.command;return `${slot}: ${a.name} (${a.energy||0} Energy) - ${a.textEn||a.text}`;}),
+      dossier:claudeDossier(unit),objectives:claudeLookahead(unit).objectives};
   }
   function claudePrimary(unit,choice) {
     // Forecast plans name the attack ("attack Beam Rifle -> vidar"): attack ids only exist inside one prompt.
@@ -6352,11 +6510,11 @@
   }
 
   function aiFinishTurn(unit) {
-    // Keep the forecast only if this activation went as planned (no replan after a roll, attack target as assumed).
+    // Keep the next-activation plan when this activation went as planned (no replan);
+    // ifTarget ("killed"/"alive") drops it when the attack's outcome broke its premise.
     if(claudeForecast&&!claudeForecast.snap){
       const tgt=state.units.find(u=>u.id===claudeForecast.targetId),dead=tgt&&tgt.zone!=="board";
-      claudeForecast.branches=claudeForecast.branches.filter(b=>!(b.ifTarget==="killed"&&!dead||b.ifTarget==="alive"&&dead));
-      if(claudePlan?.replanned||!claudeForecast.branches.length)claudeForecast=null;
+      if(claudePlan?.replanned||(claudeForecast.ifTarget==="killed"&&!dead)||(claudeForecast.ifTarget==="alive"&&dead))claudeForecast=null;
       else claudeForecast.snap=claudeSnap();
     }
     claudePlan=null;
@@ -6375,23 +6533,28 @@
     const afterAdvance=()=>aiWaitForSettled(unit,()=>{if(unit.rwsType)aiUseAbility(unit,()=>aiWaitForSettled(unit,()=>aiUseTactic(unit,primary)));else aiUseTactic(unit,()=>aiWaitForSettled(unit,()=>aiUseAbility(unit,primary)));});
     if(claudeActive(unit.team)){
       claudePlan={};
-      const tried=claudeForecast?.snap?claudeForecast.branches.map(b=>({b:{...b,snap:claudeForecast.snap},c:claudeForecastCheck(unit,{...b,snap:claudeForecast.snap})})):[];claudeForecast=null;
-      const hit=tried.find(x=>x.c.tier==="exact")||tried.find(x=>x.c.tier==="close"),f=hit?.b,check=hit?.c;
-      if(check){
+      const check=claudeForecast?.snap?claudeNextCheck(unit,claudeForecast):null,f=check?.ok?claudeForecast:null;
+      if(f){
         claudeForecastStreak++;
-        addLog(`AI · ${unit.name} เล่นตามแผนที่เดาไว้ (${check.tier==="exact"?"ตรงเป๊ะ":"ใกล้เคียง"}) ไม่ต้องถาม AI ใหม่${f.note?` · ${f.note}`:""}`);
-        claudePlan={move:Array.isArray(f.move)?f.move:null,action:{tactic:f.tactic||null,command:f.command||null,commandHex:f.commandHex||null,primary:f.primary||"energize",freeMoves:f.freeMoves},hp:claudeHp(unit),fromForecast:true};
+        addLog(`AI · ${unit.name} เล่นตามแผนที่เดาไว้ ไม่ต้องถาม AI ใหม่${f.note?` · ${f.note}`:""}`);
+        claudePlan={move:Array.isArray(f.move)?f.move:null,action:{tactic:f.tactic||null,command:f.command||null,commandHex:f.commandHex||null,primary:f.primary||"energize",freeMoves:f.freeMoves},fromForecast:true};
         aiAdvance(unit,()=>aiWaitForSettled(unit,afterAdvance));
-        return;
+        return; // the plan survives (aiFinishTurn re-snapshots it), so it can replay again
       }
+      claudeForecast=null; // a plan that did not hold is not kept: the fresh answer replaces it
       claudeForecastStreak=0;
-      const missed=tried.length?`your forecast did not hold: ${tried.map((x,i)=>`branch ${i+1}: ${x.c.why.join("; ")}`).join(" | ")}`:undefined;
-      const advance=()=>claudeAsk("move",{...claudeMoveOptions(unit),forecastMissed:missed},answer=>{
+      const missed=check?.why?.length?`your last plan did not hold: ${check.why.join("; ")}`:undefined;
+      const advance=()=>claudeAsk("move",{...claudeMoveOptions(unit),variabilityMissed:missed},answer=>{
         if(answer&&"move" in answer)claudePlan.move=answer.move;
-        if(answer){claudePlan.action=answer;claudePlan.hp=claudeHp(unit);}
-        // forecast: up to 3 branches the AI weighed (user 2026-12-19): a line it ranked lower may be the one the human plays.
-        const fc=answer?.forecast,branches=(Array.isArray(fc)?fc:[fc]).filter(b=>b&&typeof b==="object"&&b.unit).slice(0,3);
-        if(branches.length){const id=/^A(\d+)$/i.exec(String(answer.primary||""));claudeForecast={branches,targetId:id?claudeAttackList[+id[1]]?.target?.id:undefined};}
+        if(answer)claudePlan.action=answer;
+        const n=answer?.next;
+        if(n&&(n.unit||n.primary)){
+          const pid=/^A(\d+)$/i.exec(String(n.primary||"")),named=/^attack\s+.+?\s*->\s*(.+)$/i.exec(String(n.primary||""));
+          const tgt=pid?claudeAttackList[+pid[1]]?.target?.id:named?state.units.find(u=>String(u.name).toLowerCase()===named[1].trim().toLowerCase())?.id:undefined;
+          claudeForecast={unit:n.unit||answer?.you?.id,move:n.move??null,tactic:n.tactic||null,command:n.command||null,commandHex:n.commandHex||null,
+            primary:n.primary||"energize",freeMoves:n.freeMoves||null,expect:Array.isArray(n.expect)?n.expect:[],variability:n.variability==="strict"?"strict":"flex",
+            ifTarget:n.ifTarget||null,targetId:tgt,note:n.note||"",snap:null};
+        }
         aiAdvance(unit,()=>aiWaitForSettled(unit,answer?afterAdvance:askAction));
       });
       const askAction=()=>claudeAsk("action",claudeActionOptions(unit),plan=>{if(plan)claudePlan.action=plan;afterAdvance();});
@@ -6697,6 +6860,34 @@
     btn.textContent=`⏵ CONTINUE · เล่นต่อ — ${name(m.matchFactions.fed)} ${st.vp.fed} : ${st.vp.zeon} ${name(m.matchFactions.zeon)} · P${st.phase} R${st.round}${st.training?" · TRAINING":""}`;
   }
   addEventListener("storage",e=>{if(e.key===SAVE_KEY)renderContinue();});
+
+  // --- Cross-device save status (sync.js drives it): one small pill in the top bar ---
+  // The save (ga-save-v1) and TRAINING history follow the account; this shows what the cloud copy
+  // is doing: waiting, syncing, synced, offline (this device only), or a save arriving from elsewhere.
+  function syncPillText(s) {
+    if(!s)return null;
+    if(s.pulled&&Date.now()-s.pulled<12000)return {t:"☁ รับเซฟจากอีกเครื่องแล้ว",c:"pulled"};
+    if(s.phase==="syncing")return {t:"⟳ ซิงก์…",c:"busy"};
+    if(s.phase==="offline")return {t:"☁ ออฟไลน์ · เซฟเฉพาะเครื่องนี้",c:"off"};
+    if(s.dirty>0)return {t:"☁ รอซิงก์",c:"wait"};
+    if(s.phase==="ok")return {t:"☁ ซิงก์แล้ว",c:"ok"};
+    return null;
+  }
+  const syncEl=$("#sync-state");
+  function renderSync() {
+    if(!syncEl)return;
+    const inGame=state&&state.status&&!document.body.classList.contains("title-active");
+    syncEl.hidden=!inGame||!globalThis.GA_SYNC?.state;
+    if(syncEl.hidden)return;
+    const pill=syncPillText(globalThis.GA_SYNC.state());
+    syncEl.hidden=!pill;
+    if(!pill)return;
+    syncEl.textContent=pill.t;syncEl.className=`sync-pill ${pill.c}`;
+    const s=globalThis.GA_SYNC.state();
+    syncEl.title=s.at?`ซิงก์ล่าสุด ${new Date(s.at).toLocaleTimeString([],{hour:"2-digit",minute:"2-digit"})} · เซฟ: ${s.dirty?"รอส่ง":"พร้อมบนทุกเครื่อง"}`:"เซฟเกมตามบัญชี (sync.js)";
+  }
+  addEventListener("ga-sync",renderSync);
+  setInterval(renderSync,5000);
   new MutationObserver(()=>{if(document.body.classList.contains("title-active"))renderContinue();}).observe(document.body,{attributes:true,attributeFilter:["class"]});
   renderContinue();
   $("#restart-btn").addEventListener("click",()=>{window.GA_CUSTOM_UI.confirm(window.GA_I18N.t("เริ่มเกมใหม่และล้างสถานะปัจจุบัน?"),resetGame);});

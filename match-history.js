@@ -69,7 +69,7 @@
         final: units.map(u => ({ id: u.originalId || u.id, name: u.name, hp: u.hp, maxHp: u.maxHp, zone: u.zone })),
       }];
     }));
-    return { mode, aiMode: mode === "ai" ? info.aiMode : undefined, ccEnforce: mode === "cc" ? info.ccEnforce : undefined,
+    return { mode, training: !!st.training, aiMode: mode === "ai" ? info.aiMode : undefined, ccEnforce: mode === "cc" ? info.ccEnforce : undefined,
       scenario: st.scenarioId, scenarioName: d.maps?.[st.scenarioId]?.name || st.scenarioId, winner: st.winner, vp: { ...st.vp },
       durationMs: Date.now() - (st.startedAt || startedAt), session, sides, log: st.history || [] };
   }
@@ -91,7 +91,8 @@
       track("phase", String(st.phase), { hands: { fed: st.hands?.fed?.length, zeon: st.hands?.zeon?.length }, decks: { fed: st.tacticDecks?.fed?.length, zeon: st.tacticDecks?.zeon?.length }, humanTeam: hum, shown: document.querySelectorAll("#tactic-hand .tactic-card").length, title: $("#hand-title")?.textContent }); }, 3000);  // after the Phase banner, once the hand has rendered
     }
     lastPhase = st?.status === "playing" ? st.phase : null;
-    if (st && st === lastState && st.status === "finished" && lastStatus === "playing" && !st.training) {
+    // Training games (undo/rollback) are saved too, flagged training: the review loop in claude-ai.js still skips them.
+    if (st && st === lastState && st.status === "finished" && lastStatus === "playing") {
       const rec = buildRecord(st);
       track("game_end", rec.winner, { vp: rec.vp });
       flush();
@@ -176,7 +177,7 @@
   // AI usage of one game (record.usage from the server: total tokens, USD cost; 0 cost = provider gave none)
   const fmtTok = n => n >= 1e6 ? (n / 1e6).toFixed(2) + "M" : n >= 1e3 ? (n / 1e3).toFixed(1) + "k" : String(n);
   const usageText = (tokens, cost) => tokens ? `${fmtTok(tokens)} tokens${cost ? ` · $${cost < 0.01 ? cost.toFixed(4) : cost.toFixed(2)}` : ""}` : "";
-  const filter = { mine: false, q: "" };
+  const filter = { mine: false, q: "", kind: "match" };  // training games hidden by default: the filter shows them
   let lastList = [];
   const humanSides = g => SIDES.filter(s => g.sides[s].player === "human");
   const slotOptions = () => [0, 1, 2, 3, 4].map(i => `<option value="${i}">SLOT 0${i + 1} · ${esc(C().loadSlot(i)?.name || "ว่าง")}</option>`).join("");
@@ -185,7 +186,7 @@
     if (!dialog.open) dialog.showModal();
     if (id) return showGame(id);
     dialog.innerHTML = `<header><h2>ประวัติการเล่น</h2><button type="button" data-mh="close" aria-label="ปิด">×</button></header>
-      <div class="mh-filter"><input type="search" placeholder="ค้นชื่อผู้เล่น" aria-label="ค้นชื่อผู้เล่น" value="${esc(filter.q)}"><label><input type="checkbox" ${filter.mine ? "checked" : ""}> เฉพาะฉัน</label></div><p>กำลังโหลด…</p>`;
+      <div class="mh-filter"><input type="search" placeholder="ค้นชื่อผู้เล่น" aria-label="ค้นชื่อผู้เล่น" value="${esc(filter.q)}"><label><input type="checkbox" ${filter.mine ? "checked" : ""}> เฉพาะฉัน</label><select aria-label="ประเภทเกม" data-kind><option value="all"${filter.kind === "all" ? " selected" : ""}>ทุกเกม</option><option value="match"${filter.kind === "match" ? " selected" : ""}>เกมจริง</option><option value="training"${filter.kind === "training" ? " selected" : ""}>TRAINING</option></select></div><p>กำลังโหลด…</p>`;
     bindClose();
     const list = await api("/api/history");
     if (Array.isArray(list)) lastList = list;
@@ -194,9 +195,10 @@
     dialog.querySelector("p").replaceWith(box);
     const render = () => {
       const q = filter.q.trim().toLowerCase();
-      const shown = list.filter(g => (!filter.mine || g.mine) && (!q || String(g.playerName || "").toLowerCase().includes(q)));
+      const shown = list.filter(g => (!filter.mine || g.mine) && (!q || String(g.playerName || "").toLowerCase().includes(q))
+        && (filter.kind === "all" || (filter.kind === "training") === !!g.training));
       box.innerHTML = shown.length ? `<ul class="mh-list">${shown.map(g => { const by = g.mine ? "คุณ" : g.playerName || "ไม่ทราบชื่อ", h = humanSides(g); return `<li><button type="button" data-game="${esc(g.id)}">
-      <small>${esc(g.saved)} · <b class="mh-by">${esc(by)}</b> · ${esc(MODES[g.mode] || g.mode)}${g.model ? ` · ${esc(g.model)}` : ""} · ${esc(g.scenarioName || "")}${g.tokens ? ` · <b class="mh-cost">${esc(usageText(g.tokens, g.cost))}</b>` : ""}</small>
+      <small>${esc(g.saved)} · <b class="mh-by">${esc(by)}</b> · ${esc(MODES[g.mode] || g.mode)}${g.training ? " · <b class=mh-train>TRAINING</b>" : ""}${g.model ? ` · ${esc(g.model)}` : ""} · ${esc(g.scenarioName || "")}${g.tokens ? ` · <b class="mh-cost">${esc(usageText(g.tokens, g.cost))}</b>` : ""}</small>
       <span class="${g.winner === "fed" ? "mh-win" : ""}">${esc(g.sides.fed.name)} <i>${who(g.sides.fed.player, g)}</i> <b>${g.vp.fed ?? "?"}</b></span>
       <span class="${g.winner === "zeon" ? "mh-win" : ""}"><b>${g.vp.zeon ?? "?"}</b> ${esc(g.sides.zeon.name)} <i>${who(g.sides.zeon.player, g)}</i></span></button>
       ${h.length && !g.legacy ? `<div class="mh-copy"><select aria-label="ช่องทีม">${slotOptions()}</select>${h.map(s => `<button type="button" data-copy-game="${esc(g.id)}" data-side="${s}">คัดลอกทีม ${esc(g.sides[s].name)}</button>`).join("")}<small class="mh-msg" aria-live="polite"></small></div>` : ""}</li>`; }).join("")}</ul>`
@@ -211,8 +213,11 @@
       });
     };
     const [search, mine] = dialog.querySelectorAll(".mh-filter input");
+    const kind = dialog.querySelector(".mh-filter [data-kind]");
+    kind.value = filter.kind;
     search.oninput = () => { filter.q = search.value; render(); };
     mine.onchange = () => { filter.mine = mine.checked; render(); };
+    kind.onchange = () => { filter.kind = kind.value; render(); };
     render();
   }
   function bindClose() { dialog.querySelector('[data-mh="close"]').onclick = () => dialog.close(); }
@@ -257,7 +262,7 @@
         <div class="mh-copy"><select aria-label="ช่องทีม">${slotOptions()}</select><button type="button" class="action-btn" data-copy="${s}">คัดลอกทีมนี้</button><small class="mh-msg" aria-live="polite"></small></div></section>`;
     };
     const legacy = g.result || {};
-    dialog.innerHTML = `<header><button type="button" data-mh="back">‹ ประวัติ</button><h2>${esc(g.saved)} · ${esc(MODES[g.mode] || g.mode)} · ${esc(g.scenarioName || legacy.map || "")}</h2><button type="button" data-mh="close" aria-label="ปิด">×</button></header>
+    dialog.innerHTML = `<header><button type="button" data-mh="back">‹ ประวัติ</button><h2>${esc(g.saved)} · ${esc(MODES[g.mode] || g.mode)}${g.training ? " · TRAINING" : ""} · ${esc(g.scenarioName || legacy.map || "")}</h2><button type="button" data-mh="close" aria-label="ปิด">×</button></header>
       ${g.usage?.total ? `<p class="mh-usage">AI: ${esc(g.model || "")} · ${esc(usageText(g.usage.total, g.usage.cost))} · ${g.usage.calls || 0} calls (input ${fmtTok(g.usage.input || 0)}, cache ${fmtTok((g.usage.cacheRead || 0) + (g.usage.cacheWrite || 0))}, output ${fmtTok(g.usage.output || 0)})</p>` : ""}
       ${full ? `<div class="mh-actions"><button type="button" class="primary-btn" data-mh="rematch">${g.mode === "cc" ? "REMATCH สู้ซ้ำ (เลือกด่าน + ทีมจาก pool ใหม่)" : "REMATCH สู้ซ้ำ (ทีมเดิม แผนที่เดิม)"}</button><a class="action-btn" href="/api/history/${esc(g.id)}" target="_blank" rel="noopener">JSON</a></div>
         <div class="mh-sides">${side("fed")}${side("zeon")}</div>`
