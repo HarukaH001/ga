@@ -56,7 +56,7 @@
     const info = B().matchInfo();
     return info.ccClock ? "cc" : B().claudeMatch() ? "claude" : info.mode;
   }
-  function buildRecord(st) {
+  async function buildRecord(st) {
     const info = B().matchInfo(), mode = modeOf(), d = D();
     const player = s => mode === "hotseat" || s === info.humanTeam ? "human" : mode === "claude" || mode === "cc" ? "claude" : "bot";
     const sides = Object.fromEntries(SIDES.map(s => {
@@ -69,9 +69,21 @@
         final: units.map(u => ({ id: u.originalId || u.id, name: u.name, hp: u.hp, maxHp: u.maxHp, zone: u.zone })),
       }];
     }));
-    return { mode, training: !!st.training, aiMode: mode === "ai" ? info.aiMode : undefined, ccEnforce: mode === "cc" ? info.ccEnforce : undefined,
+    const rec = { mode, training: !!st.training, aiMode: mode === "ai" ? info.aiMode : undefined, ccEnforce: mode === "cc" ? info.ccEnforce : undefined,
       scenario: st.scenarioId, scenarioName: d.maps?.[st.scenarioId]?.name || st.scenarioId, winner: st.winner, vp: { ...st.vp }, phaseHands: st.phaseHands,
       durationMs: Date.now() - (st.startedAt || startedAt), session, sides, log: st.history || [] };
+    const raw = B().replayLog?.();
+    let replay = null;
+    if (raw && raw.length) {  // gzipped activation snapshots (user 2026-12-20); halve until it fits the record
+      let list = raw;
+      for (let i = 0; i < 4; i++) {
+        replay = await B().gzipText(JSON.stringify(list), "gzip");
+        if (replay.length <= 1500000) break;
+        list = list.filter((_, k) => k % 2 === 0);
+      }
+      if (replay.length > 1500000) replay = null;
+    }
+    return { ...rec, replay };
   }
 
   let lastState = null, lastStatus = "", lastActive = null, lastPhase = null, startedAt = Date.now(), lastRecord = null;
@@ -269,8 +281,9 @@
         ${hands(s, used)}
         <div class="mh-copy"><select aria-label="ช่องทีม">${slotOptions()}</select><button type="button" class="action-btn" data-copy="${s}">คัดลอกทีมนี้</button><small class="mh-msg" aria-live="polite"></small></div></section>`;
     };
+    dialog.querySelector("[data-replay]")?.addEventListener("click", () => { dialog.close(); globalThis.GA_REPLAY_OPEN?.(g.replay); });
     const legacy = g.result || {};
-    dialog.innerHTML = `<header><button type="button" data-mh="back">‹ ประวัติ</button><h2>${esc(g.saved)} · ${esc(MODES[g.mode] || g.mode)}${g.training ? " · TRAINING" : ""} · ${esc(g.scenarioName || legacy.map || "")}</h2><button type="button" data-mh="close" aria-label="ปิด">×</button></header>
+    dialog.innerHTML = `<header><button type="button" data-mh="back">‹ ประวัติ</button><h2>${esc(g.saved)} · ${esc(MODES[g.mode] || g.mode)}${g.training ? " · TRAINING" : ""} · ${esc(g.scenarioName || legacy.map || "")}</h2><span class="mh-head-actions">${g.replay ? `<button type="button" class="action-btn" data-replay>▶ REPLAY</button>` : ""}</span><button type="button" data-mh="close" aria-label="ปิด">×</button></header>
       ${g.usage?.total ? `<p class="mh-usage">AI: ${esc(g.model || "")} · ${esc(usageText(g.usage.total, g.usage.cost))} · ${g.usage.calls || 0} calls (input ${fmtTok(g.usage.input || 0)}, cache ${fmtTok((g.usage.cacheRead || 0) + (g.usage.cacheWrite || 0))}, output ${fmtTok(g.usage.output || 0)})</p>` : ""}
       ${full ? `<div class="mh-actions"><button type="button" class="primary-btn" data-mh="rematch">${g.mode === "cc" ? "REMATCH สู้ซ้ำ (เลือกด่าน + ทีมจาก pool ใหม่)" : "REMATCH สู้ซ้ำ (ทีมเดิม แผนที่เดิม)"}</button><a class="action-btn" href="/api/history/${esc(g.id)}" target="_blank" rel="noopener">JSON</a></div>
         <div class="mh-sides">${side("fed")}${side("zeon")}</div>`

@@ -395,6 +395,14 @@ body.modal-open { overflow: hidden; overscroll-behavior: none; }
 .garrison-record.destroyed b { color:#ff9aaa; }
 .garrison-record.rescued { border-color:rgba(94,209,255,.25); }
 .garrison-record.rescued b { color:#84e0ff; }
+#replay-hud { position:fixed; top:52px; left:50%; transform:translateX(-50%); z-index:45; box-sizing:border-box; width:min(680px,96vw); display:flex; flex-wrap:wrap; align-items:center; gap:6px; padding:8px 10px; background:rgba(6,17,29,.96); border:1px solid #3e9ed2; border-radius:10px; box-shadow:0 8px 28px #000c; }
+#replay-hud button { font:inherit; font-weight:700; min-width:38px; padding:6px 10px; border-radius:8px; border:1px solid #2f5f86; background:#0d1a26; color:#e6f2ff; cursor:pointer; }
+#replay-hud button:hover { border-color:#5fd0ff; }
+#replay-hud select { font:inherit; padding:5px 6px; border-radius:8px; border:1px solid #2f5f86; background:#0d1a26; color:#e6f2ff; }
+#replay-hud .replay-cap { font-weight:900; font-size:.62rem; letter-spacing:.14em; color:#5fd0ff; }
+#replay-hud .replay-count { color:#8fa9bf; font-size:.8rem; }
+#replay-hud .replay-delta { flex-basis:100%; margin:4px 0 0; padding:6px 10px; max-height:30dvh; overflow:auto; border-top:1px solid #23435c; font-size:.8rem; color:#c7dbec; }
+#replay-hud .replay-delta li { margin:2px 0; }
 .log-toggle {
   display: flex;
   align-items: center;
