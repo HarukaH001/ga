@@ -119,8 +119,30 @@
     el.dataset.fork ??= el.textContent.trim();
     el.textContent = `Fork ${el.dataset.fork}${remix ? ` Remix ${remix}` : ""}`;
   });
+  // Deploy self-heal (user 2026-12-20): a tab left open across a deploy keeps running the old JS, so
+  // new buttons (the mid-game model switch, the fallback picker) never appear in a continued game.
+  // When the tab comes back into view, compare the server's build with ours: auto-reload from the
+  // title screen where nothing is in flight, otherwise offer a one-tap reload banner.
+  let bootRemix = null;
+  const staleBanner = () => {
+    if (document.getElementById("ga-stale")) return;
+    const b = document.createElement("button");
+    b.id = "ga-stale";
+    b.type = "button";
+    b.textContent = "เกมอัปเดตเวอร์ชันใหม่ — แตะเพื่อรีโหลด (เซฟเดิมกลับมาได้)";
+    b.onclick = () => location.reload();
+    document.body.appendChild(b);
+  };
+  document.addEventListener("visibilitychange", async () => {
+    if (document.hidden || !bootRemix) return;
+    const me = await api("/api/me").catch(() => null);
+    if (!me?.remix || me.remix === bootRemix) return;
+    if (document.body.classList.contains("title-active") || !globalThis.GA_BRIDGE?.state?.()) location.reload();
+    else staleBanner();
+  });
   version();
   api("/api/me").then(me => {
+    bootRemix = me?.remix || null;
     version(me?.remix);
     if (!me?.role) return; // not served by remote_server.py
     document.body.classList.add(me.role === "owner" ? "ga-owner" : "ga-guest");
@@ -152,4 +174,7 @@
     .ga-users{list-style:none;padding:0;margin:4px 0;max-height:30dvh;overflow:auto}.ga-users li{padding:3px 0}.ga-users small{color:#8fa9bf}
     .ga-invite-dialog h3{margin:10px 0 2px;font-size:.9rem;color:#d9b76a}`;
   document.head.appendChild(style);
+  const staleStyle = document.createElement("style");
+  staleStyle.textContent = `#ga-stale{position:fixed;top:10px;left:50%;transform:translateX(-50%);z-index:10001;padding:8px 14px;border-radius:12px;background:#e0b030;color:#111;font:700 13px system-ui;border:0;cursor:pointer}`;
+  document.head.appendChild(staleStyle);
 })();
