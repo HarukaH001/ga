@@ -633,14 +633,25 @@
   debugBtn.type = "button"; debugBtn.className = "ai-debug-btn"; debugBtn.textContent = "🐞"; debugBtn.setAttribute("aria-label", "AI call log");
   const debugDlg = document.createElement("dialog");
   debugDlg.className = "cc-dialog ai-debug";
-  debugBtn.onclick = () => {
+  debugBtn.onclick = async () => {
     const row = e => `<details${e.error ? " class='bad'" : ""}><summary>${ccEsc(e.at.slice(11, 19))} · ${ccEsc(e.kind || e.path)} · ${(e.ms / 1000).toFixed(1)} s · HTTP ${e.status}${e.error ? " · " + ccEsc(e.error.slice(0, 160)) : e.fallback ? " · " + ccEsc(e.fallback) : " · ok"}</summary>
       <h3>Request</h3><pre>${ccEsc(e.request)}</pre><h3>Response</h3><pre>${ccEsc(e.response || "(none)")}</pre></details>`;
+    // Server audit (user 2026-12-20): every model call with its full prompt, raw thinking and tokens.
+    const tok = u => u ? `in ${(u.input + u.cacheWrite) / 1e6 | 0 || "<1"}M${u.cacheRead ? ` (cached ${(u.cacheRead / 1e6).toFixed(2)}M)` : ""} out ${(u.output / 1e3).toFixed(1)}k` : "no usage";
+    const auditRow = e => `<details${e.err ? " class='bad'" : ""}><summary>${ccEsc(e.t.slice(11, 19))} · ${ccEsc(e.kind || "?")}${Number.isInteger(e.try) ? ` #${e.try + 1}` : ""} · ${ccEsc(shortModel(e))} · ${(e.ms / 1000).toFixed(1)} s · ${tok(e.usage)} · ${e.systemChars}+${e.promptChars} chars${e.err ? " · " + ccEsc(e.err.slice(0, 120)) : ""}</summary>
+      <h3>Thinking</h3><pre>${ccEsc(e.thinking || "(none)")}</pre><h3>Answer</h3><pre>${ccEsc(e.out || "(none)")}</pre><h3>Prompt</h3><pre>${ccEsc(e.prompt)}</pre></details>`;
     debugDlg.innerHTML = `<h2>AI calls (last ${debugLog.length})</h2>${debugLog.map(row).join("") || "<p>No AI calls yet.</p>"}
+      <h2>Server audit <small>· prompt/thinking/tokens ต่อ call</small></h2><p class="ga-audit-loading">กำลังโหลด…</p>
       <menu><button type="button" data-clear>Clear</button><button type="button" class="primary-btn" data-close>Close</button></menu>`;
     debugDlg.querySelector("[data-close]").onclick = () => debugDlg.close();
     debugDlg.querySelector("[data-clear]").onclick = () => { debugLog.length = 0; localStorage.removeItem(DEBUG_KEY); debugDlg.close(); };
     debugDlg.showModal();
+    try {
+      const r = await fetch("/api/claude/audit?n=25", { cache: "no-store" });
+      const list = r.ok ? await r.json() : [];
+      const box = debugDlg.querySelector(".ga-audit-loading");
+      if (box) box.outerHTML = list.length ? `<details class="ga-audit-list">${list.map(auditRow).join("")}</details>` : "<p class='home-hint'>ยังไม่มี audit (ต้อง deploy หลัง PR #104 แล้วมีการเล่นก่อน)</p>";
+    } catch { /* offline: the client log above still shows */ }
   };
   document.body.append(debugBtn, debugDlg);
   setInterval(squadTick, 600);
