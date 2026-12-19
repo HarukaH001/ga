@@ -350,3 +350,16 @@ assert rs.settings()["effort"] == "high", rs.settings()  # guests never above hi
 access.set_current({})
 assert all(u["effort"] == "high" for u in rs.fallbacks()[1:] if "haiku" in u["model"])  # Claude fallback = Haiku high
 print("claude code efforts ok")
+
+# Training games are saved into history with their flag, so the list can filter them (user 2026-12-20).
+st, res = api("POST", "/api/history", {"record": {"mode": "claude", "training": True, "winner": "fed", "vp": {"fed": 10, "zeon": 4},
+    "sides": {"fed": {"name": "T", "player": "human"}, "zeon": {"name": "AI", "player": "claude"}}}})
+assert st == 200 and res.get("id"), res
+lst = api("GET", "/api/history")[1]
+row = next(g for g in lst if g["id"] == res["id"])
+assert row["training"] is True and row["mode"] == "claude", row
+plain = api("POST", "/api/history", {"record": {"mode": "ai", "winner": "zeon", "vp": {"fed": 3, "zeon": 9},
+    "sides": {"fed": {"name": "T2", "player": "human"}, "zeon": {"name": "B", "player": "bot"}}}})[1]
+row = next(g for g in api("GET", "/api/history")[1] if g["id"] == plain["id"])
+assert not row["training"], row
+print("training history ok")

@@ -152,8 +152,8 @@ def listing(limit=200, me=None):
     """Everyone's games, newest first. me: the viewer's player id, so their own games get mine=True (pids stay on the server)."""
     with db() as con:
         rows = con.execute("SELECT id,saved,mode,ai_mode,model,scenario,winner,fed_name,zeon_name,fed_player,zeon_player,fed_vp,zeon_vp,pid,player_name, "
-                           "json_extract(record,'$.usage.total') AS tokens, json_extract(record,'$.usage.cost') AS cost FROM games ORDER BY saved DESC LIMIT ?", (limit,)).fetchall()
-    return [{"id": r["id"], "playerName": r["player_name"], "tokens": r["tokens"], "cost": r["cost"], "mine": bool(me) and r["pid"] == me, "saved": r["saved"], "mode": r["mode"], "aiMode": r["ai_mode"], "model": r["model"], "scenarioName": r["scenario"], "winner": r["winner"],
+                           "json_extract(record,'$.usage.total') AS tokens, json_extract(record,'$.usage.cost') AS cost, json_extract(record,'$.training') AS training FROM games ORDER BY saved DESC LIMIT ?", (limit,)).fetchall()
+    return [{"id": r["id"], "playerName": r["player_name"], "tokens": r["tokens"], "cost": r["cost"], "mine": bool(me) and r["pid"] == me, "saved": r["saved"], "mode": r["mode"], "aiMode": r["ai_mode"], "model": r["model"], "scenarioName": r["scenario"], "winner": r["winner"], "training": bool(r["training"]),
              "vp": {"fed": r["fed_vp"], "zeon": r["zeon_vp"]},
              "sides": {"fed": {"name": r["fed_name"], "player": r["fed_player"]}, "zeon": {"name": r["zeon_name"], "player": r["zeon_player"]}}} for r in rows]
 
