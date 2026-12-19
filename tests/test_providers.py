@@ -429,3 +429,25 @@ assert rs.chain_status()[0] and not any(c["state"] == "failed" for c in rs.chain
 assert api("POST", "/api/claude/skip", {"job": "zz"})[0] == 400
 assert api("POST", "/api/claude/skip", {"job": "a" * 16})[0] == 404
 print("skip ok")
+
+# Reasoning handoff: a model cut mid-thought passes its notes to the next provider (user 2026-12-20).
+rs.DOWN.clear(); rs.SLOW.clear()
+with open(rs.AI_NOW, "w") as f:
+    json.dump({}, f)
+rs.save_settings(provider="anthropic", model="claude-sonnet-5-5", effort="low")
+captured = []
+real_rc = rs.run_claude
+def cut_then_ok(prompt, tok, system="x", timeout=99, use=None, ctx=None):
+    if use["provider"] == "anthropic":
+        rs.LAST_RAW["thinking"] = "conclusion: the only salvage is denying obj-3; commit." + "x" * 400
+        raise ValueError("empty answer (finish_reason=length, reasoning 92418 chars)")  # as run_api raises it
+    captured.append((use["provider"], prompt))
+    return '{"choice": 9, "note": "h"}', ""
+rs.run_claude = cut_then_ok
+res = rs.ask("move", {"options": [1]}, {})
+rs.run_claude = real_rc
+assert res.get("choice") == 9, res
+assert captured and captured[0][0] == "openrouter-play", captured  # chain: anthropic cut -> the GLM last fallback
+assert "ran out of output mid-thought" in captured[0][1] and "denying obj-3" in captured[0][1], captured[0][1][-500:]
+assert "anthropic ran out of output" in res.get("fallback", ""), res
+print("handoff ok")
