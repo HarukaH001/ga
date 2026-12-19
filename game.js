@@ -4626,8 +4626,8 @@
       offerWeaponCriticalFollowUp(attacker,weapon,result,onComplete);return;
     }
     if(weapon.critical==="move2IgnoreEngagement"){
-      addLog("Beam Saber Critical: เคลื่อนที่ได้ 2 ช่องโดยไม่สนใจ Engagement");
-      const started=startMoveFor(attacker,2,0,"Beam Saber Critical Move",moved=>afterUnitMove(attacker,"critical",onComplete,moved),{allowStay:true,ignoreEngagement:true,onCancel:onComplete});
+      addLog(`${weapon.name} Critical: เคลื่อนที่ได้ 2 ช่องโดยไม่สนใจ Engagement`);
+      const started=startMoveFor(attacker,2,0,`${weapon.name} Critical Move`,moved=>afterUnitMove(attacker,"critical",onComplete,moved),{allowStay:true,ignoreEngagement:true,onCancel:onComplete});
       if(started&&isAiTeam(attacker.team))scheduleAiResolveMode();
       if(!started)onComplete();
       return;
@@ -5296,7 +5296,7 @@
   }
 
   function markCommand(card) { const team=tacticOwner(card);const unit=activeUnit();if(unit?.team===team)clearAdvanceUndo(unit);E.retireTacticCard(state,team,card.id);state.activation.tacticUsed[team]=true;addLog(`ใช้ Tactic: ${card.name}`); }
-  function useResponse(card) { const team=tacticOwner(card);E.retireTacticCard(state,team,card.id);state.activation.tacticUsed[team]=true;addLog(`Response: ${card.name}`); }
+  function useResponse(card) { const team=tacticOwner(card);E.retireTacticCard(state,team,card.id);state.activation.tacticUsed[team]=true;addLog(card.timing==="COMMAND"?`ใช้ Tactic: ${card.name}`:`Response: ${card.name}`); }
 
   function continueCrimsonExecution(card,unit) {
     if(!unit||unit.id!==state.activeUnitId||unit.zone!=="board")return false;
@@ -6077,7 +6077,9 @@
     });
   }
   function claudeHexStakes(unit,q,r,reach) {
-    const supply=E.supplyScenario(state),out=[],at={q:unit.q,r:unit.r},crate=E.carriedObjective(state,unit);
+    const supply=E.supplyScenario(state),out=[],at={q:unit.q,r:unit.r},crate=E.carriedObjective(state,unit),hitters=[];
+    // Game 2026-12-19 09:43: Pharact read "2% (49% with Systematic Elimination)" per enemy and stayed; Wing Zero + Vidar together were ~80%+.
+    const myNext=Math.max(unit.nextAt||0,(state.currentTick||0)+2),dist=a=>A.attackOutcomeStats?.(state,a.e,unit,a.weapon,E)?.takenDist;
     const flags=state.objectives.filter(o=>E.distance({q,r},o)<=(supply?0:1)).map(o=>`${o.id} (${E.objectiveVp(o)} VP, ${o.owner?(o.owner===unit.team?"yours":"enemy's"):"open"})`);
     try{
       Object.assign(unit,{q,r});
@@ -6093,7 +6095,7 @@
               // AoE: one roll, every target in the pattern takes its own full damage (game 2026-12-18 21:16: split damage hid a 34-damage Twin Buster on 3 clumped units).
               const own=a.perTarget?.[unit.id],dmg=own?own.dmg:a.expectedDamage,kill=own?own.kill:a.target===unit?a.killChance:0;
               const mates=(a.aoeTargets||[]).map(id=>state.units.find(u=>u.id===id&&u.team===unit.team&&u!==unit)||(state.rws||[]).find(u=>u.id===id&&u.team===unit.team)).filter(Boolean).map(u=>u.name);
-              if(!top||kill>top.kill||(kill===top.kill&&(dmg>top.dmg||dmg===top.dmg&&mates.length>top.mates.length)))top={kill,dmg,w:a.weapon.name,mates};
+              if(!top||kill>top.kill||(kill===top.kill&&(dmg>top.dmg||dmg===top.dmg&&mates.length>top.mates.length)))top={kill,dmg,w:a.weapon.name,mates,dist:dist({e,weapon:a.weapon})};
             }
           }
           return top;};
@@ -6108,10 +6110,19 @@
           pushHit?`${push.name} can Push you and deal 1 + 2 collision damage${unit.hp<=3?" = LETHAL at your HP":""}`:"",
           // game 2026-12-19 04:18: AI called 13,7 "safe" (kill 0%) and Epyon's Heat Rod Pull dropped its 5 VP crate on the last tick.
           crate&&(puller||pushHit)?`its ${puller||push.name} ${puller?"Pull":"Push"} makes you DROP your carried crate (-${E.objectiveVp(crate)} VP at Phase end) even with no kill`:""].filter(Boolean);
+        if(best?.dist&&e.nextAt<=myNext)hitters.push({e,dist:best.dist,boosted:boosted?.dist,card:boost?.name});
         if(best)out.push(`${e.name} (acts tick ${e.nextAt}) ${best.w} ~${best.dmg.toFixed(1)} dmg, kill ${Math.round(best.kill*100)}%${extras.length?` [${extras.join("; ")}]`:""}`);
         else if(pushHit)out.push(`${e.name} (acts tick ${e.nextAt}) no attack, but ${extras.join("; ")}`);
       }
     }finally{Object.assign(unit,at);}
+    // shortcut: ignores Shields/Fracture used up by the first hit and enemies acting twice; upgrade if combined odds look off.
+    if(hitters.length>1){
+      const killAll=list=>{let hp=new Array(unit.hp+1).fill(0);hp[unit.hp]=1;
+        for(const d of list){const next=new Array(unit.hp+1).fill(0);hp.forEach((p,left)=>{if(!p)return;if(!left){next[0]+=p;return;}d.forEach((q,t)=>{next[Math.max(0,left-t)]+=p*q;});});hp=next;}
+        return hp[0];};
+      const plain=killAll(hitters.map(h=>h.dist)),card=hitters.map((h,i)=>h.boosted?{k:killAll(hitters.map((x,j)=>j===i?x.boosted:x.dist)),name:h.card,by:h.e.name}:null).filter(Boolean).sort((a,b)=>b.k-a.k)[0];
+      out.push(`COMBINED: ${hitters.map(h=>h.e.name).join(" + ")} all act before you (tick ${myNext}+): kill ${Math.round(plain*100)}%${card?`, ${Math.round(card.k*100)}% if ${card.by} also plays ${card.name}`:""}`);
+    }
     const engages=(()=>{try{Object.assign(unit,{q,r});return E.engagedEnemies(state,unit).map(e=>e.name);}finally{Object.assign(unit,at);}})();
     return `${flags.length?` | contests ${flags.join(", ")}`:""}${engages.length?` | engages ${engages.join(", ")}`:""} | ${out.length?`danger (your HP ${unit.hp}): ${out.join("; ")}`:"safe: no enemy can attack or push you here next activation"}`;
   }
