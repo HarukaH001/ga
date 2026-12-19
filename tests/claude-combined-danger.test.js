@@ -7,7 +7,7 @@ D.map=D.maps['azure-fang'];
 D.customTeams={...(D.customTeams||{}),tf:{name:'f',units:['wing-zero-ew','gundam-vidar','hero-gundam'],deck:[]},tz:{name:'z',units:['barbatos-lupus-rex','pharact','gundam-epyon'],deck:[]}};
 const state=E.setupGame(()=>.5,{fed:'tf',zeon:'tz'});state.scenarioId='azure-fang';state.garrisons=[];state.energy=[];state.upgrades=[];state.hands={fed:['x','y'],zeon:[]};
 const c={D,E,A,state,Infinity,Math,Map,isAiTeam:t=>t==='zeon',deckList:t=>t==='fed'?['systematic-elimination','quick-block']:[],isUsed:()=>false,getTactic:id=>({name:id})};vm.createContext(c);
-for(const name of ['dashBonus','weaponRange','claudeEnemyReach','claudeHexStakes']){const start=src.indexOf('  function '+name+'(');assert(start>=0,name);vm.runInContext(src.slice(start,src.indexOf('\n  function ',start+1)),c);}
+for(const name of ['dashBonus','weaponRange','claudeEnemyReach','claudeKillAll','claudeHexStakes']){const start=src.indexOf('  function '+name+'(');assert(start>=0,name);vm.runInContext(src.slice(start,src.indexOf('\n  function ',start+1)),c);}
 const U=id=>state.units.find(u=>u.originalId===id),put=(id,q,r,x)=>Object.assign(U(id),{q,r,zone:'board'},x);
 const ph=put('pharact',12,7,{hp:11,nextAt:18}),wing=put('wing-zero-ew',7,6,{nextAt:15,energy:0}),vid=put('gundam-vidar',6,5,{nextAt:16,energy:1});
 wing.upgrades={...wing.upgrades,strength:1,shield:1};vid.upgrades={...vid.upgrades,strength:1};

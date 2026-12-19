@@ -92,7 +92,7 @@ calls.clear()
 rs.player["game"] = {}
 rs.post_json = lambda url, body, headers, timeout: (calls.append((url, body)), {"output": [{"type": "message", "content": [{"type": "output_text", "text": '{"choice": 2, "note": "n"}'}]}], "usage": {"input_tokens": 100, "input_tokens_details": {"cached_tokens": 60}, "output_tokens": 9}})[1]
 st, ans = api("POST", "/api/claude/ask", {"kind": "move", "payload": {"options": [1, 2]}, "state": {}})
-assert ans == {"choice": 2, "note": "n"}, ans
+assert {k: ans[k] for k in ("choice", "note")} == {"choice": 2, "note": "n"} and ans["memory"] == {"plan": "", "note": "n"}, ans  # ask() carries plan/note back for the game save
 assert calls[0][1]["reasoning"] == {"effort": "high"} and calls[0][1]["model"] == "gpt-6.2-sol"
 assert rs.player["game"]["cacheRead"] == 60 and rs.player["game"]["input"] == 40
 led = [json.loads(l) for l in open(rs.USAGE_LEDGER)]
@@ -275,7 +275,7 @@ for _ in range(50):
     if not r.get("pending"):
         break
     time.sleep(0.1)
-assert r == {"choice": 1, "note": "slow"}, r
+assert {k: r[k] for k in ("choice", "note")} == {"choice": 1, "note": "slow"}, r  # memory (plan/note) rides along
 print("async job ok")
 
 # GLM game 2026-12-19 04:18: an OpenRouter answer cut at max_tokens (empty content) is still billed: count it.
