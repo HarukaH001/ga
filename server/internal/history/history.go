@@ -104,12 +104,28 @@ type Side struct {
 }
 
 type Row struct {
-	ID, Saved, Mode, AIMode, Model, ScenarioName, Winner, PlayerName string
-	FedName, ZeonName, FedPlayer, ZeonPlayer                         string
-	FedVP, ZeonVP                                                    any
-	Tokens, Cost                                                     any
-	Training                                                         bool
-	Mine                                                             bool
+	ID           string `json:"id"`
+	Saved        string `json:"saved"`
+	Mode         string `json:"mode"`
+	AIMode       string `json:"aiMode"`
+	Model        string `json:"model"`
+	ScenarioName string `json:"scenarioName"`
+	Winner       string `json:"winner"`
+	PlayerName   string `json:"playerName"`
+	FedName      string `json:"fedName"`
+	ZeonName     string `json:"zeonName"`
+	FedPlayer    string `json:"fedPlayer"`
+	ZeonPlayer   string `json:"zeonPlayer"`
+	FedVP        any    `json:"fedVP"`
+	ZeonVP       any    `json:"zeonVP"`
+	Tokens       any    `json:"tokens"`
+	Cost         any    `json:"cost"`
+	Training     bool   `json:"training"`
+	Mine         bool   `json:"mine"`
+	Sides        map[string]struct {
+		Name   string `json:"name"`
+		Player string `json:"player"`
+	} `json:"sides"`
 }
 
 // Listing: everyone's games, newest first; me = the viewer's player id for mine=true.
@@ -134,6 +150,10 @@ func (s *Store) Listing(limit int, me string) []Row {
 		}
 		r.Training = training.Valid && training.Bool
 		r.Mine = me != "" && pid.Valid && pid.String == me
+		r.Sides = map[string]struct {
+			Name   string `json:"name"`
+			Player string `json:"player"`
+		}{"fed": {Name: r.FedName, Player: r.FedPlayer}, "zeon": {Name: r.ZeonName, Player: r.ZeonPlayer}}
 		out = append(out, r)
 	}
 	return out
