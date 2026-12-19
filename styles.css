@@ -171,6 +171,12 @@ body.modal-open { overflow: hidden; overscroll-behavior: none; }
 .topbar-actions { justify-self: end; display: flex; align-items: center; gap: 7px; }
 .topbar-actions .icon-btn { justify-self: auto; }
 .build-version { align-self: center; padding: 3px 6px; color: #7892a7; border: 1px solid rgba(120,146,167,.28); background: rgba(3,12,20,.52); font-size: .56rem; font-weight: 900; line-height: 1; letter-spacing: .08em; text-transform: uppercase; }
+#sync-state { align-self: center; padding: 3px 8px; border: 1px solid rgba(120,146,167,.28); background: rgba(3,12,20,.52); border-radius: 10px; font-size: .56rem; font-weight: 900; line-height: 1; letter-spacing: .04em; color: #8fa9bf; white-space: nowrap; }
+#sync-state.busy { color: #5fd0ff; border-color: rgba(58,160,216,.6); }
+#sync-state.wait { color: #e0b030; border-color: rgba(224,176,48,.5); }
+#sync-state.off { color: #e0483a; border-color: rgba(224,72,58,.5); }
+#sync-state.pulled { color: #3fbf5f; border-color: rgba(63,191,95,.5); }
+#sync-state.ok { opacity: .55; }
 #sound-btn { font-size: 1.05rem; line-height: 1; }
 #sound-btn[aria-pressed="true"] { color: #ff9ca9; border-color: rgba(255,64,90,.58); background: rgba(255,64,90,.1); }
 

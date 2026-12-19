@@ -6860,6 +6860,34 @@
     btn.textContent=`⏵ CONTINUE · เล่นต่อ — ${name(m.matchFactions.fed)} ${st.vp.fed} : ${st.vp.zeon} ${name(m.matchFactions.zeon)} · P${st.phase} R${st.round}${st.training?" · TRAINING":""}`;
   }
   addEventListener("storage",e=>{if(e.key===SAVE_KEY)renderContinue();});
+
+  // --- Cross-device save status (sync.js drives it): one small pill in the top bar ---
+  // The save (ga-save-v1) and TRAINING history follow the account; this shows what the cloud copy
+  // is doing: waiting, syncing, synced, offline (this device only), or a save arriving from elsewhere.
+  function syncPillText(s) {
+    if(!s)return null;
+    if(s.pulled&&Date.now()-s.pulled<12000)return {t:"☁ รับเซฟจากอีกเครื่องแล้ว",c:"pulled"};
+    if(s.phase==="syncing")return {t:"⟳ ซิงก์…",c:"busy"};
+    if(s.phase==="offline")return {t:"☁ ออฟไลน์ · เซฟเฉพาะเครื่องนี้",c:"off"};
+    if(s.dirty>0)return {t:"☁ รอซิงก์",c:"wait"};
+    if(s.phase==="ok")return {t:"☁ ซิงก์แล้ว",c:"ok"};
+    return null;
+  }
+  const syncEl=$("#sync-state");
+  function renderSync() {
+    if(!syncEl)return;
+    const inGame=state&&state.status&&!document.body.classList.contains("title-active");
+    syncEl.hidden=!inGame||!globalThis.GA_SYNC?.state;
+    if(syncEl.hidden)return;
+    const pill=syncPillText(globalThis.GA_SYNC.state());
+    syncEl.hidden=!pill;
+    if(!pill)return;
+    syncEl.textContent=pill.t;syncEl.className=`sync-pill ${pill.c}`;
+    const s=globalThis.GA_SYNC.state();
+    syncEl.title=s.at?`ซิงก์ล่าสุด ${new Date(s.at).toLocaleTimeString([],{hour:"2-digit",minute:"2-digit"})} · เซฟ: ${s.dirty?"รอส่ง":"พร้อมบนทุกเครื่อง"}`:"เซฟเกมตามบัญชี (sync.js)";
+  }
+  addEventListener("ga-sync",renderSync);
+  setInterval(renderSync,5000);
   new MutationObserver(()=>{if(document.body.classList.contains("title-active"))renderContinue();}).observe(document.body,{attributes:true,attributeFilter:["class"]});
   renderContinue();
   $("#restart-btn").addEventListener("click",()=>{window.GA_CUSTOM_UI.confirm(window.GA_I18N.t("เริ่มเกมใหม่และล้างสถานะปัจจุบัน?"),resetGame);});
