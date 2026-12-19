@@ -819,7 +819,7 @@
  "Garrison ฝ่ายเดียวกัน": "Allied Garrison",
  "Garrison ศัตรู": "Enemy Garrison",
  "Checkmate: เป้าหมายไม่มี Upgrade ให้ทำลาย": "Checkmate: Target has no Upgrade to destroy",
- "Beam Saber Critical: เคลื่อนที่ได้ 2 ช่องโดยไม่สนใจ Engagement": "Beam Saber Critical: Move 2 hexes, ignoring Engagement",
+ "{{0}} Critical: เคลื่อนที่ได้ 2 ช่องโดยไม่สนใจ Engagement": "{{0}} Critical: Move 2 hexes, ignoring Engagement",
  "Handgun Critical: โจมตีด้วย Handgun เพิ่มอีก 1 ครั้งที่ Timeline 0": "Handgun Critical: Make an additional Handgun attack at Timeline 0",
  "Progressive Knife Critical: เป้าหมายติด Fracture และโจมตีเพิ่มอีก 1 ครั้งที่ Timeline 0": "Progressive Knife Critical: Target gains Fracture; make an additional attack at Timeline 0",
  "Progressive Knife Critical: เป้าหมายติด Fracture (การโจมตีซ้ำไม่สร้างการโจมตีครั้งที่ 3)": "Progressive Knife Critical: Target gains Fracture (the extra attack cannot trigger a third attack)",

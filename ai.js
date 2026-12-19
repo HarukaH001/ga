@@ -237,6 +237,7 @@
     let killChance = 0;
     let criticalChance = 0;
     let fractureChance = 0;
+    const takenDist = new Array(hp + 1).fill(0); // takenDist[d] = P(takes d), last slot = P(takes >= hp)
 
     for (const [key, probability] of distribution) {
       const [hits, criticals] = key.split(",").map(Number);
@@ -259,11 +260,12 @@
       expectedTaken += probability * taken;
       usefulDamage += probability * Math.min(hp, taken);
       if (taken >= hp) killChance += probability;
+      takenDist[Math.min(hp, taken)] += probability;
       if (criticalEffectsActive) criticalChance += probability;
       if (fractured) fractureChance += probability;
     }
 
-    return { dice, accuracy, critFloor, expectedIncoming, expectedTaken, usefulDamage, killChance, criticalChance, fractureChance, activeShields:effectiveActiveShields };
+    return { dice, accuracy, critFloor, expectedIncoming, expectedTaken, usefulDamage, killChance, criticalChance, fractureChance, activeShields:effectiveActiveShields, takenDist };
   }
 
   function expectedAttackDamage(state, unit, target, weapon, engine) {
@@ -825,7 +827,7 @@
     return false;
   }
 
-  const api = { strategicContext, strategicPrimary, attackBoostValue, damageCardValue, attacksFrom, tacticAttacksFrom, chooseAttack, positionScore, chooseMove, chooseObjectiveMove, objectiveOpportunityAt, commandTacticScore, chooseCommandTactic, chooseModeTarget, choosePushDirection, choosePullDirection, chooseUpgrade, shouldUseResponse };
+  const api = { attackOutcomeStats, strategicContext, strategicPrimary, attackBoostValue, damageCardValue, attacksFrom, tacticAttacksFrom, chooseAttack, positionScore, chooseMove, chooseObjectiveMove, objectiveOpportunityAt, commandTacticScore, chooseCommandTactic, chooseModeTarget, choosePushDirection, choosePullDirection, chooseUpgrade, shouldUseResponse };
   root.GA_AI = api;
   if (typeof module !== "undefined" && module.exports) module.exports = api;
 })(typeof window !== "undefined" ? window : globalThis);
