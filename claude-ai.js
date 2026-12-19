@@ -13,7 +13,7 @@
   const weaponText = w => `${w.name} TL${w.timeline} R${w.range ?? (w.aoe ? "AoE" : "-")} S${w.strength}${w.textEn ? " - " + w.textEn : `${w.critical ? " crit:" + w.critical : ""}${w.effect ? " eff:" + w.effect : ""}`}`;
   const ABILITY_SLOTS = [["command", "Command 1"], ["command2", "Command 2"], ["response", "Response"], ["response2", "Response"], ["response3", "Response"], ["ongoing", "Ongoing"], ["ongoing2", "Ongoing"]];
   const abilityText = u => [...ABILITY_SLOTS.filter(([k]) => u[k]).map(([k, label]) => `${label} ${u[k].name}${/command|response/.test(k) ? ` (${u[k].energy ?? 0} Energy)` : ""}: ${u[k].textEn || u[k].text || ""}`),
-    u.challenge && "Challenge: an adjacent ally can swap in and become the target of an attack"].filter(Boolean);
+    u.challenge && !ABILITY_SLOTS.some(([k]) => u[k]?.id === "challenge") && "Challenge: [Before Attack Roll] If this unit is not defending, swap it with a defending ally within [Range 2]. This unit becomes the defender."].filter(Boolean);
   // Printed English card (card-text.js) when we have it: weapons, Criticals, AoE pattern and every ability as printed.
   const printed = u => globalThis.GA_CARD_TEXT?.[u.originalId || u.id];
   const AOE_NOTE = "AoE (q,r) on a printed card: flat-top axial from the attacker at (0,0), N=(0,-1), NE=(1,-1), SE=(1,0); the attacker may rotate the pattern in 60 degree steps. The engine lists the real legal AoE placements as attack options.";
