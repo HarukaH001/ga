@@ -212,8 +212,7 @@
       : `<p class="home-hint">Set a key to list models.</p>`;
 
     box.querySelector(".guest-allow").innerHTML = all.map(([p, m]) => `<label><input type="checkbox" data-gallow value="${esc(p)}|${esc(m)}" ${allowed.has(`${p}|${m}`) ? "checked" : ""}> ${esc(label(p, m))}</label>`).join("") || `<p class="home-hint">Set a key to list models.</p>`;
-  }
-
+ 
     const lf = st.lastFallback || { provider: "openrouter-play", model: "z-ai/glm-5.3-flash", effort: "medium" };
     const lfOpts = all.some(([p, m]) => p === lf.provider && m === lf.model) ? all : [...all, [lf.provider, lf.model]];
     const lp = lfProv && lfOpts.some(([p]) => p === lfProv) ? lfProv : (lfOpts.some(([p]) => p === lf.provider) ? lf.provider : (lfOpts[0]?.[0] || ""));
@@ -223,6 +222,9 @@
       <select data-lfmodel aria-label="Fallback model">${lfOpts.filter(([p]) => p === lp).map(([p, m]) => `<option value="${esc(p)}|${esc(m)}" ${p === lp && m === lm ? "selected" : ""}>${esc(m)}</option>`).join("")}</select>
       ${lfEfforts.length ? `<select data-lfeff aria-label="Fallback effort">${lfEfforts.map(v => `<option value="${esc(v)}" ${v === lf.effort ? "selected" : ""}>${v}</option>`).join("")}</select>` : ""}
       <button type="button" class="action-btn" data-save-fallback>บันทึก Fallback</button>`;
+  }
+
+
 
   async function saveGuest() {
     const gdefEl = settings.querySelector("[data-gdef]");
