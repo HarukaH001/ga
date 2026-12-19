@@ -12,6 +12,7 @@ import (
 	"os"
 	"regexp"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -458,8 +459,13 @@ func costOf(e CatalogEntry) float64 {
 }
 
 func priceF(v any) float64 {
-	if f, ok := v.(float64); ok {
-		return f
+	switch x := v.(type) {
+	case float64:
+		return x
+	case string: // OpenRouter sends prices as strings ("0.000000042")
+		if f, err := strconv.ParseFloat(x, 64); err == nil {
+			return f
+		}
 	}
 	return 0
 }
