@@ -61,6 +61,7 @@ func main() {
 	chain.MarkOrphans(port)
 
 	catalog := ai.NewCatalog(cfg.ModelsFile, cfg.AAFile)
+	catalog.GameTokens = func() (float64, float64, bool) { return historyStore.TypicalGameTokens() }
 	set := settings.New(cfg.SettingsFile, historyStore)
 	chain.UseSettings(set)
 	chain.RecentGamesFn = func(kind string) string {

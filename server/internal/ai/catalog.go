@@ -27,10 +27,11 @@ type CatalogEntry struct {
 }
 
 type Catalog struct {
-	mu   sync.Mutex
-	path string // ga-models.json
-	aa   string // ga-aa.json
-	http *http.Client
+	GameTokens func() (float64, float64, bool) // measured (input, output) millions per game; nil = constants
+	mu         sync.Mutex
+	path       string // ga-models.json
+	aa         string // ga-aa.json
+	http       *http.Client
 }
 
 func NewCatalog(modelsPath, aaPath string) *Catalog {
@@ -109,6 +110,7 @@ func (c *Catalog) Models(keys map[string]string) map[string][]string {
 				hit.V = 4
 				fresh = true
 			}
+			cache[p] = hit // persist the refetch (was missing: every restart refetched and the file could end up empty)
 		}
 		if fresh {
 			changed = true
@@ -132,7 +134,7 @@ func (c *Catalog) Models(keys map[string]string) map[string][]string {
 			out[p] = []string{}
 			continue
 		}
-		entries := catalogFor(p, ids, cache[p].Catalog, orCatalog)
+		entries := withCost(c, c.catalogFor(p, ids, cache[p].Catalog, orCatalog))
 		out2 := []string{}
 		for _, e := range entries {
 			if e.GameCost != nil && *e.GameCost > 0.50 { // $5 must buy 10 games (user rule 2026-12-18)
@@ -153,9 +155,9 @@ func entryIDs(entries []CatalogEntry) []string {
 	return out
 }
 
-func catalogFor(provider string, ids []string, own []CatalogEntry, orCatalog []CatalogEntry) []CatalogEntry {
+func (c *Catalog) catalogFor(provider string, ids []string, own []CatalogEntry, orCatalog []CatalogEntry) []CatalogEntry {
 	if len(own) > 0 {
-		return withCost(own)
+		return withCost(c, own)
 	}
 	byID := map[string]CatalogEntry{}
 	for _, e := range orCatalog {
@@ -175,13 +177,19 @@ func catalogFor(provider string, ids []string, own []CatalogEntry, orCatalog []C
 		e.ID = id
 		out = append(out, e)
 	}
-	return withCost(out)
+	return withCost(c, out)
 }
 
-func withCost(entries []CatalogEntry) []CatalogEntry {
+func withCost(c *Catalog, entries []CatalogEntry) []CatalogEntry {
+	ti, to := 0.6, 0.4
+	if c != nil && c.GameTokens != nil {
+		if a, b, ok := c.GameTokens(); ok {
+			ti, to = a, b
+		}
+	}
 	for i := range entries {
 		if entries[i].Price != nil && len(entries[i].Price) >= 2 {
-			gc := entries[i].Price[0]*0.6 + entries[i].Price[1]*0.4
+			gc := entries[i].Price[0]*ti + entries[i].Price[1]*to
 			entries[i].GameCost = &gc
 		}
 	}
@@ -551,7 +559,7 @@ func (c *Catalog) Public() map[string][]CatalogEntry {
 	out := map[string][]CatalogEntry{}
 	for p, hit := range f {
 		if len(hit.Catalog) > 0 {
-			out[p] = withCost(hit.Catalog)
+			out[p] = withCost(c, hit.Catalog)
 		}
 	}
 	return out
