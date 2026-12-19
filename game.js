@@ -2157,7 +2157,7 @@
       if(!await scoreClaimedObjectives(claimed,epoch))return;
       state.status="finished";
       state.winner=E.winnerByVp(state);
-      try{localStorage.removeItem(SAVE_KEY);}catch(_){/* private mode */}
+      try{localStorage.removeItem(SAVE_KEY);localStorage.removeItem(TRAIN_KEY);}catch(_){/* private mode */}
       addLog(`จบ Phase ${scoredPhase}: คิดคะแนน Objective ครบแล้ว`);
       const winnerTitle=`${teamName(state.winner)} WINS`;
       updatePhaseTransition({eyebrow:"MISSION COMPLETE",title:winnerTitle,subtitle:`${teamMeta("fed").short} ${state.vp.fed} VP  •  ${teamMeta("zeon").short} ${state.vp.zeon} VP`,winner:state.winner});
@@ -6543,7 +6543,49 @@
   function checkpoint(idle=false) {
     if(!state||state.status!=="playing")return;
     try{localStorage.setItem(SAVE_KEY,JSON.stringify({at:Date.now(),body:packGame(),idle}));}catch(_){/* full or private mode */}
+    persistTraining();
   }
+  // TRAINING history follows the save too (user 2026-12-19): ga-train-v1 holds the UNDO points and SNAPs of the saved game,
+  // gzipped. Undo points drop the board (never changes), squads and history (append-only on the undo path: cut from the
+  // save's own history), so each is ~15 KB and gzip's 32 KB window packs it against the one before.
+  const TRAIN_KEY="ga-train-v1",TRAIN_MAX=590000;
+  const b64=bytes=>{let s="";for(let i=0;i<bytes.length;i+=32768)s+=String.fromCharCode(...bytes.subarray(i,i+32768));return btoa(s);};
+  async function gzipText(text,way) {
+    const S=way==="gzip"?globalThis.CompressionStream:globalThis.DecompressionStream;
+    if(!S)return way==="gzip"?"j"+text:text.slice(1);  // no streams (old browser): plain JSON, marked "j"
+    if(way!=="gzip"&&text[0]==="j")return text.slice(1);
+    const data=way==="gzip"?new TextEncoder().encode(text):Uint8Array.from(atob(text.slice(1)),c=>c.charCodeAt(0));
+    const out=await new Response(new Blob([data]).stream().pipeThrough(new S("gzip"))).arrayBuffer();
+    return way==="gzip"?"z"+b64(new Uint8Array(out)):new TextDecoder().decode(out);
+  }
+  let trainWrite=Promise.resolve();
+  function persistTraining() {
+    if(!state?.training||state.status!=="playing")return;
+    const id=state.startedAt,undo=undoStack.map(e=>{const g=JSON.parse(e.body);g.state.board=undefined;g.state.history=g.state.history?.length||0;g.teams=undefined;return {label:e.label,at:e.at,g};});
+    const snap=pins.map(p=>({label:p.label,body:p.body}));
+    trainWrite=trainWrite.then(async()=>{
+      for(let drop=0;drop<=undo.length;drop+=5){  // too big for one synced value: oldest undo points go first
+        const text=await gzipText(JSON.stringify({id,undo:undo.slice(drop),pins:snap}),"gzip");
+        if(text.length<=TRAIN_MAX){try{localStorage.setItem(TRAIN_KEY,text);}catch(_){/* full or private mode */}return;}
+      }
+    }).catch(()=>{});
+  }
+  async function loadTraining(saveBody) {
+    try{
+      const text=localStorage.getItem(TRAIN_KEY);if(!text)return;
+      const t=JSON.parse(await gzipText(text,"gunzip")),save=JSON.parse(saveBody);
+      if(t.id!==save.state.startedAt)return;  // another game's history
+      undoStack=t.undo.map(e=>{
+        const g=e.g;g.state.board=save.state.board;g.state.history=(save.state.history||[]).slice(0,g.state.history);g.teams=save.teams;
+        const body=JSON.stringify(g),st=JSON.parse(body,unpackReviver).state;
+        return {label:e.label,at:e.at,body,key:JSON.stringify(st,(k,v)=>k==="clock"||k==="log"||k==="history"?undefined:packReplacer(k,v))};
+      });
+      pins=t.pins||[];
+      if(state)renderTraining();
+    }catch(_){/* unreadable: start this device's undo fresh */}
+  }
+  addEventListener("pagehide",persistTraining);
+  document.addEventListener("visibilitychange",()=>{if(document.hidden)persistTraining();});
   function trainingIdle() {
     const u=state?.status==="playing"&&activeUnit();
     return !!u&&!!state.training&&!isAiTeam(u.team)&&!mode&&!movementDraft&&!pendingAttack&&!aiBusy&&!aiPerforming&&!claudeWaiting&&!transitionBusy&&!aiResponsePending&&!aiEffectPending&&!aiAttackResolving&&!attackTargetingBusy
@@ -6625,7 +6667,7 @@
     const u=activeUnit();
     pins.push({body:packGame(),label:`P${state.phase} R${state.round} · ${u.name} · ${new Date().toLocaleTimeString([], {hour:"2-digit",minute:"2-digit",second:"2-digit"})}`});
     if(pins.length>MAX_PINS)pins.shift();
-    addLog(`TRAINING · SNAP ${pins.length}: ${pins.at(-1).label}`);renderAll();
+    addLog(`TRAINING · SNAP ${pins.length}: ${pins.at(-1).label}`);renderAll();persistTraining();
   }
   function trainingRollback() {
     if(!trainingIdle()||!pins.length)return;
@@ -6650,7 +6692,7 @@
     let btn=$("#title-continue");const s=savedGame();
     if(!s){btn?.remove();return;}
     if(!btn){btn=document.createElement("button");btn.id="title-continue";btn.type="button";btn.className="action-btn title-continue";nav.insertBefore(btn,$("#title-play")?.nextSibling||null);
-      btn.addEventListener("click",()=>{const cur=savedGame();if(!cur||!document.body.classList.contains("title-active"))return;SFX.unlock();SFX.menuConfirm();TitleBGM.stop();restoreGame(cur.body,{fromTitle:true,idle:cur.idle});});}
+      btn.addEventListener("click",()=>{const cur=savedGame();if(!cur||!document.body.classList.contains("title-active"))return;SFX.unlock();SFX.menuConfirm();TitleBGM.stop();restoreGame(cur.body,{fromTitle:true,idle:cur.idle});if(cur.g.state.training)loadTraining(cur.body);});}
     const st=s.g.state,name=f=>D.teams?.[f]?.short||s.g.teams?.[f]?.team?.short||f,m=s.g.match;
     btn.textContent=`⏵ CONTINUE · เล่นต่อ — ${name(m.matchFactions.fed)} ${st.vp.fed} : ${st.vp.zeon} ${name(m.matchFactions.zeon)} · P${st.phase} R${st.round}${st.training?" · TRAINING":""}`;
   }
