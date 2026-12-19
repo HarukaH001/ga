@@ -476,6 +476,60 @@
     d.showModal();
   }
 
+  // Mid-game model switch (user 2026-12-20): tap the usage bar on the game screen to move the AI to
+  // another provider/model; the next decision uses it, no restart. Owner: every enabled provider with
+  // its models, efforts and est. per-game cost. Guest: only the owner's allow list (the server enforces
+  // that too). The per-game AI memory (plan/note) carries over: it is not provider-specific.
+  function modelDialog(onSaved) {
+    status().then(now => {
+      if (!now) { ccNotice("<h2>AI is not reachable</h2><p>The game server did not answer.</p><form method='dialog'><button class='primary-btn'>OK</button></form>"); return; }
+      const owner = !!now.owner, esc = ccEsc;
+      const providers = owner ? Object.keys(now.enabledProviders || {}).filter(p => now.enabledProviders[p]) : [...new Set((now.guestAllow || []).map(a => a[0]))];
+      const modelsOf = p => owner ? (now.models?.[p] || []) : (now.guestAllow || []).filter(a => a[0] === p).map(a => a[1]);
+      if (!providers.length) { ccNotice("<h2>No other model available</h2><p>No other provider has a key saved (owner) and the allow list is empty (guest).</p><form method='dialog'><button class='primary-btn'>OK</button></form>"); return; }
+      const entry = (p, m) => (now.modelCatalog?.[p] || []).find(x => x.id === m);
+      const curLabel = `${PROVIDERS[now.provider]?.label || now.provider} · ${now.model}${now.effort ? " · " + now.effort : ""}`;
+      const d = document.createElement("dialog");
+      d.className = "cc-dialog";
+      d.innerHTML = `<form method="dialog"><h2>เปลี่ยน AI กลางเกม</h2>
+        <p>ใช้ตั้งแต่ decision ถัดไป · ตอนนี้: <b>${esc(curLabel)}</b></p>
+        <label>Provider <select name="provider">${providers.map(p => `<option value="${esc(p)}" ${p === now.provider ? "selected" : ""}>${esc(PROVIDERS[p]?.label || p)}</option>`).join("")}</select></label>
+        <label>Model <select name="model"></select></label>
+        <label class="cc-effort" hidden>Effort <select name="effort"></select></label>
+        <p class="cc-msg" aria-live="polite"></p>
+        <menu><button value="cancel" formnovalidate>ยกเลิก</button><button value="ok" class="primary-btn">เปลี่ยน</button></menu></form>`;
+      const form = d.querySelector("form"), msg = d.querySelector(".cc-msg"), effLabel = d.querySelector(".cc-effort");
+      const fillEffort = () => {
+        const e = entry(form.provider.value, form.model.value), eff = e?.efforts?.length ? e.efforts : (owner ? ["low", "medium", "high"] : []);
+        effLabel.hidden = !owner || !eff.length;
+        form.effort.innerHTML = eff.map(x => `<option value="${esc(x)}">${esc(x)}</option>`).join("");
+        if (eff.includes(now.effort)) form.effort.value = now.effort;
+      };
+      const fillModels = () => {
+        const p = form.provider.value, ms = modelsOf(p);
+        form.model.innerHTML = ms.map(m => { const e = entry(p, m);
+          return `<option value="${esc(m)}">${esc(m.split("/").pop())}${e?.gameCost != null ? ` · ~$${e.gameCost}/เกม` : ""}${e?.aa ? ` · II ${e.aa}` : ""}</option>`; }).join("");
+        if (p === now.provider && ms.includes(now.model)) form.model.value = now.model;
+        fillEffort();
+      };
+      form.provider.onchange = fillModels;
+      form.model.onchange = fillEffort;
+      fillModels();
+      form.onsubmit = async e => {
+        if (e.submitter?.value !== "ok") { d.close(); return; }
+        e.preventDefault();
+        msg.textContent = "กำลังบันทึก...";
+        const body = { provider: form.provider.value, model: form.model.value };
+        if (!effLabel.hidden) body.effort = form.effort.value;
+        const res = await post("/api/claude/settings", body);
+        if (res?.ok) { d.close(); onSaved?.(); } else msg.textContent = res?.error || "บันทึกไม่ได้";
+      };
+      d.addEventListener("close", () => d.parentNode && d.parentNode.removeChild(d));
+      document.body.appendChild(d);
+      d.showModal();
+    });
+  }
+
   // PLAY (home-menu.js) picks the AI's team style; every decision carries it so squad and play follow it.
   const STYLE_KEY = "ga-ai-style-v1";
   const STYLES = { aggro: "Aggro: attack early, trade hits, push into the enemy side.", mid: "Midrange: flexible, fight for the centre and objectives, punish mistakes.",
@@ -524,6 +578,8 @@
   const usageBadge = document.createElement("div");
   usageBadge.className = "remote-seat-usage";
   usageBadge.hidden = true;
+  usageBadge.title = "แตะเพื่อเปลี่ยนโมเดล/สลับ AI กลางเกม";
+  usageBadge.onclick = () => modelDialog();
   document.body.appendChild(usageBadge);
   setInterval(async () => {
     if (document.hidden) return; // no network wake-ups while the phone is locked or the tab is in the background

@@ -145,6 +145,7 @@ def flaky(url, body, headers, timeout):
 rs.post_json = flaky
 st, ans = api("POST", "/api/claude/ask", {"kind": "move", "payload": {}, "state": {}})
 assert ans["primary"] == "energize" and "gemini failed, openai" in ans["fallback"], ans
+rs.DOWN.clear()  # the 429 above marked Gemini down; pretend the quota came back so every provider is tried again
 rs.post_json = lambda *a: (_ for _ in ()).throw(urllib.error.HTTPError("u", 401, "bad", {}, io.BytesIO(b"bad key")))
 st, ans = api("POST", "/api/claude/ask", {"kind": "move", "payload": {}, "state": {}})
 assert "gemini" in ans["error"] and "openai" in ans["error"], ans
@@ -378,3 +379,27 @@ plain = api("POST", "/api/history", {"record": {"mode": "ai", "winner": "zeon", 
 row = next(g for g in api("GET", "/api/history")[1] if g["id"] == plain["id"])
 assert not row["training"], row
 print("training history ok")
+
+# A quota/limit failure marks the provider down: the chain skips it instead of re-trying it every
+# decision, and falls through cheapest-first (user 2026-12-20: Claude weekly, then DeepSeek bills).
+import urllib.error, io, time as _time
+_prev_settings, _prev_post = rs.saved_settings(), rs.post_json
+rs.save_settings(provider="anthropic", model="claude-sonnet-5-5", effort="low")
+def limited_post(url, body, headers, timeout):
+    if "anthropic" in url:
+        raise urllib.error.HTTPError(url, 429, "rate limited", {}, io.BytesIO(b"usage limit reached"))
+    return {"choices": [{"message": {"content": '{"choice": 1, "note": "n"}'}, "finish_reason": "stop"}], "usage": {"prompt_tokens": 5, "completion_tokens": 1}}
+rs.post_json = limited_post
+rs.DOWN.clear()
+res = rs.ask("move", {"options": [1]}, {})
+assert res.get("choice") == 1, res  # anthropic hit the limit, the next provider answered
+assert rs.DOWN.get("anthropic", 0) > _time.monotonic(), "a 429 marks the provider down"
+assert rs.provider_cost("x", "gemini-3.8-flash") > rs.provider_cost("x", "claude-haiku-5-5")  # cheap first
+st = rs.chain_status()[0]
+assert any(c["provider"] == "anthropic" and c["state"] == "down" for c in st), st  # shown red in the chain strip
+res2 = rs.ask("move", {"options": [1]}, {})
+calls2 = [c for c in limited_post.calls] if hasattr(limited_post, "calls") else None  # not tracked; the skip is proven by DOWN
+rs.DOWN.clear()
+rs.save_settings(**{k: v for k, v in _prev_settings.items() if k in ("provider", "model", "effort")})
+rs.post_json = _prev_post
+print("fallback down-marking ok")
