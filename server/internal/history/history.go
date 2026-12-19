@@ -127,10 +127,12 @@ func (s *Store) Listing(limit int, me string) []Row {
 	for rows.Next() {
 		var r Row
 		var pid sql.NullString
+		var training sql.NullBool
 		if err := rows.Scan(&r.ID, &r.Saved, &r.Mode, &r.AIMode, &r.Model, &r.ScenarioName, &r.Winner, &r.FedName, &r.ZeonName, &r.FedPlayer, &r.ZeonPlayer,
-			&r.FedVP, &r.ZeonVP, &pid, &r.PlayerName, &r.Tokens, &r.Cost, &r.Training); err != nil {
+			&r.FedVP, &r.ZeonVP, &pid, &r.PlayerName, &r.Tokens, &r.Cost, &training); err != nil {
 			continue
 		}
+		r.Training = training.Valid && training.Bool
 		r.Mine = me != "" && pid.Valid && pid.String == me
 		out = append(out, r)
 	}
