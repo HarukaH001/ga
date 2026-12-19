@@ -175,8 +175,8 @@ func (s *Store) RecentGames(h *history.Store) string {
 			break
 		}
 		line := g.Saved[:10] + " " + g.ScenarioName + ": " +
-			"fed " + g.FedName + " (" + g.FedPlayer + ") " + fmtVP(g.FedVP) +
-			" - zeon " + g.ZeonName + " (" + g.ZeonPlayer + ") " + fmtVP(g.ZeonVP) +
+			"fed " + g.Sides["fed"].Name + " (" + g.Sides["fed"].Player + ") " + fmtVP(g.VP.Fed) +
+			" - zeon " + g.Sides["zeon"].Name + " (" + g.Sides["zeon"].Player + ") " + fmtVP(g.VP.Zeon) +
 			", winner " + orDash(g.Winner)
 		lines = append(lines, line)
 	}

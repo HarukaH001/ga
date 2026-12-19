@@ -103,6 +103,16 @@ type Side struct {
 	Player  string `json:"player"`
 }
 
+type RowSide struct {
+	Name   string `json:"name"`
+	Player string `json:"player"`
+}
+
+type RowVP struct {
+	Fed  any `json:"fed"`
+	Zeon any `json:"zeon"`
+}
+
 type Row struct {
 	ID           string `json:"id"`
 	Saved        string `json:"saved"`
@@ -112,20 +122,17 @@ type Row struct {
 	ScenarioName string `json:"scenarioName"`
 	Winner       string `json:"winner"`
 	PlayerName   string `json:"playerName"`
-	FedName      string `json:"fedName"`
-	ZeonName     string `json:"zeonName"`
-	FedPlayer    string `json:"fedPlayer"`
-	ZeonPlayer   string `json:"zeonPlayer"`
-	FedVP        any    `json:"fedVP"`
-	ZeonVP       any    `json:"zeonVP"`
 	Tokens       any    `json:"tokens"`
 	Cost         any    `json:"cost"`
 	Training     bool   `json:"training"`
 	Mine         bool   `json:"mine"`
-	Sides        map[string]struct {
-		Name   string `json:"name"`
-		Player string `json:"player"`
-	} `json:"sides"`
+
+	fedVP, zeonVP         any
+	fedName, zeonName     string
+	fedPlayer, zeonPlayer string
+
+	VP    RowVP              `json:"vp"`
+	Sides map[string]RowSide `json:"sides"`
 }
 
 // Listing: everyone's games, newest first; me = the viewer's player id for mine=true.
@@ -144,16 +151,14 @@ func (s *Store) Listing(limit int, me string) []Row {
 		var r Row
 		var pid sql.NullString
 		var training sql.NullBool
-		if err := rows.Scan(&r.ID, &r.Saved, &r.Mode, &r.AIMode, &r.Model, &r.ScenarioName, &r.Winner, &r.FedName, &r.ZeonName, &r.FedPlayer, &r.ZeonPlayer,
-			&r.FedVP, &r.ZeonVP, &pid, &r.PlayerName, &r.Tokens, &r.Cost, &training); err != nil {
+		if err := rows.Scan(&r.ID, &r.Saved, &r.Mode, &r.AIMode, &r.Model, &r.ScenarioName, &r.Winner, &r.fedName, &r.zeonName, &r.fedPlayer, &r.zeonPlayer,
+			&r.fedVP, &r.zeonVP, &pid, &r.PlayerName, &r.Tokens, &r.Cost, &training); err != nil {
 			continue
 		}
 		r.Training = training.Valid && training.Bool
 		r.Mine = me != "" && pid.Valid && pid.String == me
-		r.Sides = map[string]struct {
-			Name   string `json:"name"`
-			Player string `json:"player"`
-		}{"fed": {Name: r.FedName, Player: r.FedPlayer}, "zeon": {Name: r.ZeonName, Player: r.ZeonPlayer}}
+		r.VP = RowVP{Fed: r.fedVP, Zeon: r.zeonVP}
+		r.Sides = map[string]RowSide{"fed": {Name: r.fedName, Player: r.fedPlayer}, "zeon": {Name: r.zeonName, Player: r.zeonPlayer}}
 		out = append(out, r)
 	}
 	return out
