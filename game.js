@@ -6083,11 +6083,14 @@
   }
   // One compact attack line: identity, dice paths, and (own attacks) who could Challenge the
   // target before the roll. Replaces the old verbose attack prose.
-  function claudeAttackLine(attacker,a,i,fromHex,memo) {
+  function claudeAttackLine(attacker,a,i,fromHex,ctx) {
+    ctx=ctx||{};
     const t=a.target,name=t.weapons?t.name:t.entityType==="rws"?`RWS ${t.name}`:"Garrison";
-    const p=claudeDicePath(attacker,a,memo),aoe=(a.aoeTargets||[]).length>1?` AoE×${a.aoeTargets.length}`:"";
+    const p=claudeDicePath(attacker,a,ctx.memo),aoe=(a.aoeTargets||[]).length>1?` AoE×${a.aoeTargets.length}`:"";
     const chal=fromHex===undefined?claudeChallengeNote(attacker,a):"";
-    return `A${i}${fromHex?` (from ${fromHex})`:""}: ${a.tactic?`[Tactic ${a.tactic.name}] `:""}${a.weapon.name} TL${a.weapon.timeline} S${a.weapon.strength} -> ${name} at ${t.q},${t.r} HP${t.hp} VP${t.vp??(t.weapons||t.entityType==="rws"?0:2)}${aoe} | kill ${Math.round((a.killChance||0)*100)}% avg ${(+a.expectedDamage||0).toFixed(1)} | if kill: ${p.onKill}${p.onFail?` | if fail: ${p.onFail}`:""}${chal?` | ${chal}`:""}`;
+    const g=ctx.gap?.(a.weapon.timeline);
+    const gapTxt=g&&g.n?` | gap: ${g.n} enemy act${g.n>1?"s":""} before you again${g.kill?`, counter-kill ${g.kill}%`:": no kill threat"}`:"";
+    return `A${i}${fromHex?` (from ${fromHex})`:""}: ${a.tactic?`[Tactic ${a.tactic.name}] `:""}${a.weapon.name} TL${a.weapon.timeline} S${a.weapon.strength} -> ${name} at ${t.q},${t.r} HP${t.hp} VP${t.vp??(t.weapons||t.entityType==="rws"?0:2)}${aoe} | kill ${Math.round((a.killChance||0)*100)}% avg ${(+a.expectedDamage||0).toFixed(1)} | if kill: ${p.onKill}${p.onFail?` | if fail: ${p.onFail}`:""}${gapTxt}${chal?` | ${chal}`:""}`;
   }
   function claudeAttacks(unit) { return [...A.attacksFrom(state,unit,D,E),...(A.tacticAttacksFrom?.(state,unit,D,E)||[])]; }
   // Best attack per target over the unit's whole free Advance, kept as attack objects with the
@@ -6221,6 +6224,40 @@
     let hp=new Array(hpMax+1).fill(0);hp[hpMax]=1;
     for(const d of list){const next=new Array(hpMax+1).fill(0);hp.forEach((p,left)=>{if(!p)return;if(!left){next[0]+=p;return;}d.forEach((q,t)=>{next[Math.max(0,left-t)]+=p*q;});});hp=next;}
     return hp[0];
+  }
+  // Timeline-gap pricing (user 2026-12-20): after an action costing `cost` TL, how many enemy
+  // activations happen before this unit acts again, and their combined kill chance on it where
+  // it stands. This is the cost a failed big shot hands the enemy for free - and the reason a
+  // skilled player sometimes chips with TL2 instead of killing with TL4.
+  function claudeGap(unit,cost,reach,memo) {
+    reach=reach||claudeEnemyReach(unit);memo=memo||new Map();
+    const end=(state.currentTick||0)+Math.max(1,cost||1);
+    const inGap=state.units.filter(e=>e.team!==unit.team&&e.zone==="board"&&e.weapons&&e.nextAt<=end);
+    const hitters=[];
+    for(const {e,hexes,range} of reach){
+      if(!inGap.some(x=>x.id===e.id))continue;
+      if(memo.has(e.id)){const m=memo.get(e.id);if(m)hitters.push(m);continue;}
+      const eat={q:e.q,r:e.r},ews=e.weapons;let top=null;
+      try{
+        for(const h of hexes){
+          if(E.distance(h,unit)>range+1)continue;
+          Object.assign(e,h);
+          for(const a of A.attacksFrom(state,e,D,E)){
+            if(a.target!==unit&&!(a.aoeTargets||[]).includes(unit.id))continue;
+            const own=a.perTarget?.[unit.id],kill=own?own.kill:a.target===unit?a.killChance:0;
+            if(!top||kill>top.kill)top={kill,dist:a.takenDist};
+          }
+        }
+      }finally{Object.assign(e,eat);e.weapons=ews;}
+      const dist=top?(top.dist||A.attackOutcomeStats?.(state,e,unit,e.weapons.find(w=>w.name===top.w)||e.weapons[0],E)?.takenDist):null;
+      memo.set(e.id,dist);if(dist)hitters.push(dist);
+    }
+    return {n:inGap.length,kill:hitters.length?Math.round(claudeKillAll(unit.hp,hitters.filter(Boolean))*100):0};
+  }
+  // One gap lookup per distinct TL cost per prompt.
+  function claudeGapMemo(unit,reach) {
+    const cache=new Map(),memo=new Map();
+    return tl=>{tl=Math.max(1,tl|0);if(!cache.has(tl))cache.set(tl,claudeGap(unit,tl,reach,memo));return cache.get(tl);};
   }
   // Compact one-line hex brief for the FREQUENT prompts (activation, action, free moves):
   // position, what the hex contests, engagement, the single worst enemy hit and one combined
@@ -6359,16 +6396,21 @@
     const me=aiTeam,foe=me==="fed"?"zeon":"fed",c=globalThis.GA_CUSTOM;
     const board=state.units.filter(u=>u.zone==="board"&&u.weapons).sort((a,b)=>a.nextAt-b.nextAt||String(a.id).localeCompare(String(b.id)));
     const upg=u=>Object.values(u.upgrades||{}).reduce((s,v)=>s+v,0);
+    const gapCount=(u,tl)=>{const end=(state.currentTick||0)+Math.max(1,tl||1);
+      return state.units.filter(x=>x.zone==="board"&&x.weapons&&x.team!==u.team&&x.nextAt<=end).length;};
     const hits=(u,cap)=>{
-      const all=claudeReachAttacks(u).sort((a,b)=>(b.score||0)-(a.score||0));
+      const here=A.attacksFrom(state,u,D,E).sort((a,b)=>(b.score||0)-(a.score||0)).map(a=>({...a,from:[u.q,u.r]}));
+      const key=a=>`${a.weapon.id}|${a.target.id}|${a.rotation??""}|${a.tactic?.id||""}`,seen=new Set(here.map(key));
+      const best=claudeReachAttacks(u).filter(a=>a.from&&(a.from[0]!==u.q||a.from[1]!==u.r)&&!seen.has(key(a)));
+      const all=[...here,...best];
       const top=all.slice(0,cap),extra=all.filter(a=>!top.includes(a)&&(a.aoeTargets||[]).filter(id=>state.units.some(x=>x.id===id&&x.team!==u.team)).length>1);
       return [...top,...extra].map(a=>({w:a.weapon.name,tl:a.weapon.timeline,s:a.weapon.strength,
         tgt:a.target.weapons?a.target.name:a.entityType==="rws"?`RWS ${a.target.name}`:"Garrison",at:[a.target.q,a.target.r],
-        kill:Math.round((a.killChance||0)*100),dmg:+(+a.expectedDamage||0).toFixed(1),from:a.from}));
+        kill:Math.round((a.killChance||0)*100),dmg:+(+a.expectedDamage||0).toFixed(1),from:a.from,gap:gapCount(u,a.weapon.timeline)}));
     };
     const units=board.filter(u=>u.id!==active?.id).map(u=>({id:u.id,side:u.team===me?"you":"enemy",name:u.name,hp:u.hp,max:u.maxHp,
       at:[u.q,u.r],tl:u.nextAt,st:Object.keys(u.statuses||{}).filter(k=>u.statuses[k]),upg:upg(u),
-      reach:D.rules.advance.distance+(u.upgrades?.speed||0)+(u.movementBonus||0),dash:D.rules.dash.distance+dashBonus(u),hits:hits(u,3)}));
+      reach:D.rules.advance.distance+(u.upgrades?.speed||0)+(u.movementBonus||0),dash:D.rules.dash.distance+dashBonus(u),hits:hits(u,8)}));
     const open=deckList(foe).filter(id=>!isUsed(id,foe)),inHand=(state.hands?.[foe]||[]).length;
     const foeIds=board.filter(u=>u.team===foe).map(u=>u.originalId||u.id);
     const enemyCards=open.filter(id=>{const k=getTactic(id);return k&&(!c?.eligible||c.eligible(k,foeIds));}).slice(0,9)
@@ -6381,11 +6423,13 @@
   // them again after the move.
   function claudeMoveOptions(unit) {
     const allowance=D.rules.advance.distance+(unit.upgrades.speed||0)+(unit.movementBonus||0),list=[],reach=claudeEnemyReach(unit),memo=new Map();
-    const label=(a,fromHex)=>{list.push(a);return claudeAttackLine(unit,a,list.length-1,fromHex,memo);};
+    const gap=claudeGapMemo(unit,reach),ctx={memo,gap};
+    const label=(a,fromHex)=>{list.push(a);return claudeAttackLine(unit,a,list.length-1,fromHex,ctx);};
     const all=claudeAttacks(unit),top=all.slice().sort((a,b)=>(b.score||0)-(a.score||0)).slice(0,6);
     const here=[...top,...all.filter(a=>!top.includes(a)&&(a.aoeTargets||[]).filter(id=>state.units.some(x=>x.id===id&&x.team!==unit.team)).length>1)];
+    const seen=new Set(here.map(a=>`${a.weapon.id}|${a.target.id}|${a.rotation??""}|${a.tactic?.id||""}`));
     const attacksHere=here.map(a=>label(a));
-    const attacksAfterMove=claudeReachAttacks(unit).filter(a=>a.from&&(a.from[0]!==unit.q||a.from[1]!==unit.r))
+    const attacksAfterMove=claudeReachAttacks(unit).filter(a=>a.from&&(a.from[0]!==unit.q||a.from[1]!==unit.r)&&!seen.has(`${a.weapon.id}|${a.target.id}|${a.rotation??""}|${a.tactic?.id||""}`))
       .sort((a,b)=>(b.score||0)-(a.score||0)).slice(0,6).map(a=>label(a,`${a.from[0]},${a.from[1]}`));
     claudeAttackList=list;
     const {tacticsUsableNow,commandsUsableNow,canRescue,freeMoveHexes}=claudeActionOptions(unit,true);
@@ -6404,7 +6448,7 @@
     const tactics=state.activation.tacticUsed[unit.team]?[]:(state.hands?.[unit.team]||[]).map(id=>getTactic(id,unit.team)).filter(c=>c&&c.timing!=="RESPONSE"&&!commandTacticIssue(c,unit));
     let attacks;
     if(skipList)attacks=[]; // the move prompt builds its own attack lists; nothing to reuse here
-    else{const l=claudeAttacks(unit);claudeAttackList=l;attacks=l.map((a,i)=>claudeAttackLine(unit,a,i));}
+    else{const l=claudeAttacks(unit);claudeAttackList=l;const gap=claudeGapMemo(unit,claudeEnemyReach(unit));attacks=l.map((a,i)=>claudeAttackLine(unit,a,i,undefined,{gap}));}
     return {step:"action",unit:unit.name,
       attacks,dicePath:"per attack: kill %, average damage, what a kill gains, what the target does back if it survives",
       dashHexes:(reach=>[...E.reachable(state,unit,dashAllowance).keys()].map(k=>{const [q,r]=E.fromKey(k);return claudeBrief(unit,q,r,reach);}))(claudeEnemyReach(unit)),

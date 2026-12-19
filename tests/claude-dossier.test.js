@@ -29,4 +29,5 @@ assert(wh.some(h=>h.from&&h.from[0]!==wing.q),'hits include after-Advance option
 assert(!enemy.some(u=>u.hits.some(h=>/tactic/i.test(h.w))),'enemy hits use printed weapons only');
 assert(Array.isArray(d.enemyCards)&&d.enemyCards.length===2,'unplayed open-deck cards listed');
 assert(d.enemyCards.every(k=>typeof k.p==='number'&&k.p>0&&k.t),'each with an in-hand chance and timing');
+assert(wh.every(h=>typeof h.gap==='number'&&h.gap>=0),'each enemy hit prices the TL gap it opens');
 console.log('✓ dossier: both sides\' legal actions, activation order, open-deck possible cards');
