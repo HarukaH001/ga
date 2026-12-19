@@ -85,7 +85,17 @@ func (c *Catalog) Models(keys map[string]string) map[string][]string {
 		if p == "ollama" {
 			ttl = 300
 		}
-		if hit.V != 4 || time.Now().Unix()-hit.At > ttl || len(hit.Models) == 0 {
+		// staleness per provider, like the Python server: openrouter/deepinfra/openrouter-play
+		// cache their catalog (not models) — checking models would refetch live on EVERY status
+		// poll and hang the whole UI (user 2026-12-20).
+		stale := hit.V != 4 || time.Now().Unix()-hit.At > ttl
+		switch p {
+		case "openrouter", "deepinfra", "openrouter-play":
+			stale = stale || len(hit.Catalog) == 0
+		default:
+			stale = stale || len(hit.Models) == 0
+		}
+		if stale {
 			if res, err := c.fetchModels(p, key); err == nil && res != nil {
 				if p == "openrouter" {
 					hit.Catalog = res.entries
