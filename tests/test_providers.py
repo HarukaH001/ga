@@ -141,14 +141,14 @@ import urllib.error, io
 def flaky(url, body, headers, timeout):
     if "googleapis" in url:
         raise urllib.error.HTTPError(url, 429, "quota", {}, io.BytesIO(b"quota exhausted"))
-    return {"output": [{"type": "message", "content": [{"type": "output_text", "text": '{"primary": "energize"}'}]}], "usage": {}}
+    return {"content": [{"type": "text", "text": '{"primary": "energize"}'}], "usage": {}}
 rs.post_json = flaky
 st, ans = api("POST", "/api/claude/ask", {"kind": "move", "payload": {}, "state": {}})
-assert ans["primary"] == "energize" and "gemini failed, openai" in ans["fallback"], ans
+assert ans["primary"] == "energize" and "gemini failed, anthropic" in ans["fallback"], ans  # next = the Claude Haiku stage
 rs.DOWN.clear()  # the 429 above marked Gemini down; pretend the quota came back so every provider is tried again
 rs.post_json = lambda *a: (_ for _ in ()).throw(urllib.error.HTTPError("u", 401, "bad", {}, io.BytesIO(b"bad key")))
 st, ans = api("POST", "/api/claude/ask", {"kind": "move", "payload": {}, "state": {}})
-assert "gemini" in ans["error"] and "openai" in ans["error"], ans
+assert "gemini" in ans["error"] and "anthropic" in ans["error"], ans  # openai is no longer in the chain: the last fallback replaces the crowd
 print("providers ok")
 # Model lists keep only the newest of each family, within one major version of the provider's newest.
 assert rs.latest_only(["claude-3-5-haiku-20241022", "claude-haiku-4-5", "claude-haiku-5-5", "claude-sonnet-4-5", "claude-sonnet-5-5", "claude-opus-4-8", "claude-opus-5-5"]) == ["claude-haiku-5-5", "claude-opus-5-5", "claude-sonnet-5-5"]
@@ -384,19 +384,20 @@ print("training history ok")
 # decision, and falls through cheapest-first (user 2026-12-20: Claude weekly, then DeepSeek bills).
 import urllib.error, io, time as _time
 _prev_settings, _prev_post = rs.saved_settings(), rs.post_json
-rs.save_settings(provider="anthropic", model="claude-sonnet-5-5", effort="low")
+rs.save_settings(provider="gemini", model="gemini-3.8-flash", effort="low")
 def limited_post(url, body, headers, timeout):
-    if "anthropic" in url:
-        raise urllib.error.HTTPError(url, 429, "rate limited", {}, io.BytesIO(b"usage limit reached"))
-    return {"choices": [{"message": {"content": '{"choice": 1, "note": "n"}'}, "finish_reason": "stop"}], "usage": {"prompt_tokens": 5, "completion_tokens": 1}}
+    if "googleapis" in url:
+        raise urllib.error.HTTPError(url, 429, "usage limit reached", {}, io.BytesIO(b"weekly limit"))
+    return {"content": [{"type": "text", "text": '{"choice": 1, "note": "n"}'}], "usage": {}}
 rs.post_json = limited_post
 rs.DOWN.clear()
 res = rs.ask("move", {"options": [1]}, {})
-assert res.get("choice") == 1, res  # anthropic hit the limit, the next provider answered
-assert rs.DOWN.get("anthropic", 0) > _time.monotonic(), "a 429 marks the provider down"
+assert res.get("choice") == 1, res  # gemini hit its limit, the Claude Haiku stage answered
+assert rs.DOWN.get("gemini", 0) > _time.monotonic(), "a 429 marks the provider down"
 assert rs.provider_cost("x", "gemini-3.8-flash") > rs.provider_cost("x", "claude-haiku-5-5")  # cheap first
 st = rs.chain_status()[0]
-assert any(c["provider"] == "anthropic" and c["state"] == "down" for c in st), st  # shown red in the chain strip
+assert any(c["provider"] == "gemini" and c["state"] == "down" and c["why"] == "quota/limit" for c in st), st  # red in the chain strip
+assert any(c["provider"] == "openrouter-play" and "glm" in c["model"] for c in st), st  # the GLM last fallback is in the chain
 res2 = rs.ask("move", {"options": [1]}, {})
 calls2 = [c for c in limited_post.calls] if hasattr(limited_post, "calls") else None  # not tracked; the skip is proven by DOWN
 rs.DOWN.clear()
