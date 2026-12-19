@@ -1582,7 +1582,7 @@ class Handler(SimpleHTTPRequestHandler):
 
     def read_json(self):
         n = int(self.headers.get("content-length") or 0)
-        if n > 2_000_000:
+        if n > 4_000_000:  # records carry the gzipped replay snapshots (user 2026-12-20)
             raise ValueError("body too large")
         return json.loads(self.rfile.read(n) or b"{}")
 
