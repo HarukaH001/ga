@@ -281,9 +281,9 @@
         ${hands(s, used)}
         <div class="mh-copy"><select aria-label="ช่องทีม">${slotOptions()}</select><button type="button" class="action-btn" data-copy="${s}">คัดลอกทีมนี้</button><small class="mh-msg" aria-live="polite"></small></div></section>`;
     };
-    dialog.querySelector("[data-replay]")?.addEventListener("click", () => { dialog.close(); globalThis.GA_REPLAY_OPEN?.(g.replay); });
+    dialog.querySelector("[data-replay]")?.addEventListener("click", () => { dialog.close(); globalThis.GA_REPLAY_OPEN?.(g.replay, g.log); });
     const legacy = g.result || {};
-    dialog.innerHTML = `<header><button type="button" data-mh="back">‹ ประวัติ</button><h2>${esc(g.saved)} · ${esc(MODES[g.mode] || g.mode)}${g.training ? " · TRAINING" : ""} · ${esc(g.scenarioName || legacy.map || "")}</h2><span class="mh-head-actions">${g.replay ? `<button type="button" class="action-btn" data-replay>▶ REPLAY</button>` : ""}</span><button type="button" data-mh="close" aria-label="ปิด">×</button></header>
+    dialog.innerHTML = `<header><button type="button" data-mh="back">‹ ประวัติ</button><h2>${esc(g.saved)} · ${esc(MODES[g.mode] || g.mode)}${g.training ? " · TRAINING" : ""} · ${esc(g.scenarioName || legacy.map || "")}</h2><span class="mh-head-actions">${g.replay ? `<button type="button" class="action-btn" data-replay>▶ REPLAY</button>` : (g.log||[]).length ? `<button type="button" class="action-btn" data-replay>▶ LOG REPLAY</button>` : ""}</span><button type="button" data-mh="close" aria-label="ปิด">×</button></header>
       ${g.usage?.total ? `<p class="mh-usage">AI: ${esc(g.model || "")} · ${esc(usageText(g.usage.total, g.usage.cost))} · ${g.usage.calls || 0} calls (input ${fmtTok(g.usage.input || 0)}, cache ${fmtTok((g.usage.cacheRead || 0) + (g.usage.cacheWrite || 0))}, output ${fmtTok(g.usage.output || 0)})</p>` : ""}
       ${full ? `<div class="mh-actions"><button type="button" class="primary-btn" data-mh="rematch">${g.mode === "cc" ? "REMATCH สู้ซ้ำ (เลือกด่าน + ทีมจาก pool ใหม่)" : "REMATCH สู้ซ้ำ (ทีมเดิม แผนที่เดิม)"}</button><a class="action-btn" href="/api/history/${esc(g.id)}" target="_blank" rel="noopener">JSON</a></div>
         <div class="mh-sides">${side("fed")}${side("zeon")}</div>`
