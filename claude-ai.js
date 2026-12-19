@@ -130,9 +130,15 @@
   // Weaker models copy a whole catalog line ("id: name [timing] ...") or a card name instead of the id.
   function fixIds(s) {
     if (!s || typeof s !== "object") return s;
-    const c = C(), toId = (map, list) => v => {
-      const t = String(v ?? "").trim(), head = t.split(":")[0].trim(), low = t.toLowerCase();
-      return map.has(t) ? t : map.has(head) ? head : list.find(x => x.name?.toLowerCase() === low)?.id ?? t;
+    // Weaker models mistype ids too ("hero-s-might" for heros-might, "Hero's Might" with the punctuation
+    // shifted): match names with every separator and punctuation stripped, not just lowercased.
+    const c = C(), norm = x => String(x ?? "").toLowerCase().replace(/[^a-z0-9]/g, "");
+    const toId = (map, list) => {
+      const byNorm = new Map(list.map(x => [norm(x.name), x.id]));
+      return v => {
+        const t = String(v ?? "").trim(), head = t.split(":")[0].trim(), low = t.toLowerCase(), n = norm(t);
+        return map.has(t) ? t : map.has(head) ? head : list.find(x => x.name?.toLowerCase() === low)?.id ?? byNorm.get(n) ?? byNorm.get(norm(head)) ?? t;
+      };
     };
     return { ...s, units: Array.isArray(s.units) ? s.units.map(toId(c.U, c.units)) : s.units, deck: Array.isArray(s.deck) ? s.deck.map(toId(c.T, c.tactics)) : s.deck };
   }
