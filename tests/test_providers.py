@@ -32,6 +32,7 @@ rs.game_tokens = lambda: rs.GAME_TOKENS_M  # not the machine's real match histor
 rs.USAGE_LEDGER = os.path.join(tmp, "usage.jsonl")
 rs.AI_NOW = os.path.join(tmp, "ai-now.json")
 rs.AI_STATE, rs.DECISION_LOG, rs.PLAYBOOK, rs.USAGE_LOG, rs.JOBS_DIR = (os.path.join(tmp, f) for f in ("ai-state.json", "decisions.log", "playbook.md", "usage.log", "jobs"))  # never the real ~/.config
+rs.AUDIT_LOG = os.path.join(tmp, "audit.jsonl")  # never the real audit trail
 
 srv = ThreadingHTTPServer(("127.0.0.1", 0), rs.Handler)
 threading.Thread(target=srv.serve_forever, daemon=True).start()
@@ -98,6 +99,20 @@ assert rs.player["game"]["cacheRead"] == 60 and rs.player["game"]["input"] == 40
 led = [json.loads(l) for l in open(rs.USAGE_LEDGER)]
 assert led[-1]["provider"] == "openai" and led[-1]["output"] == 9 and led[-1]["cost"] is None  # gpt-6.2-sol has no price: no guess
 assert rs.estimate_cost("claude-sonnet-5-5", {"input": 1e6, "cacheWrite": 0, "cacheRead": 1e6, "output": 1e6}) == 2 + .2 + 10
+
+# Audit trail: one line per model call with the full prompt, raw answer, tokens and duration.
+audits = [json.loads(l) for l in open(rs.AUDIT_LOG)]
+assert audits, "the ask wrote an audit line"
+a = audits[-1]
+assert a["kind"] == "move" and a["provider"] == "openai" and a["model"] == "gpt-6.2-sol" and a["effort"] == "high", a
+assert a["usage"]["input"] == 40 and a["usage"]["cacheRead"] == 60 and a["usage"]["output"] == 9, a["usage"]
+assert a["promptChars"] > 0 and "options" in a["prompt"] and '{"choice": 2' in a["out"] and a["ms"] >= 0, a
+st, res = api("GET", "/api/claude/audit?n=5")
+assert st == 200 and isinstance(res, list) and res and res[-1]["kind"] == "move", res
+access.set_current({"role": "guest", "id": "g1"})
+assert api("GET", "/api/claude/audit", ck=guest)[0] == 403, "audit is owner only"
+access.set_current({})
+print("audit ok")
 u = api("GET", "/api/claude/status")[1]["usage"]
 assert u["openai"]["today"]["calls"] >= 1 and u["openai"]["all"]["tokens"] >= 109, u
 
