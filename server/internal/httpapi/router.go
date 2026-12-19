@@ -1,0 +1,345 @@
+// Package httpapi: every route the Python server exposed — auth gate, static files with the
+// same cache headers, the claude AI endpoints, history/sync/telemetry, settings/token/pubkey,
+// the invite and login pages. Response JSON shapes match the Python server exactly.
+package httpapi
+
+import (
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/HarukaH001/ga-hangar/server/internal/access"
+	"github.com/HarukaH001/ga-hangar/server/internal/ai"
+	"github.com/HarukaH001/ga-hangar/server/internal/config"
+	"github.com/HarukaH001/ga-hangar/server/internal/e2ee"
+	"github.com/HarukaH001/ga-hangar/server/internal/history"
+)
+
+type Server struct {
+	Cfg       *config.Config
+	Access    *access.Access
+	History   *history.Store
+	E2EE      *e2ee.Keys
+	Chain     *ai.Chain
+	Catalog   *ai.Catalog
+	Pod       string
+	APIVer    int
+	APIOld    map[int]time.Time
+	LastAPI   time.Time
+	Remix     string
+	StaticDir string
+}
+
+func writeJSON(w http.ResponseWriter, obj any, code int) {
+	b, _ := json.Marshal(obj)
+	w.Header().Set("content-type", "application/json; charset=utf-8")
+	w.Header().Set("cache-control", "no-store")
+	w.Header().Set("content-length", strconv.Itoa(len(b)))
+	w.WriteHeader(code)
+	_, _ = w.Write(b)
+}
+
+func readJSON(r *http.Request) (map[string]any, error) {
+	if r.ContentLength > 4_000_000 {
+		return nil, fmt.Errorf("body too large")
+	}
+	var m map[string]any
+	if err := json.NewDecoder(io.LimitReader(r.Body, 4_000_000)).Decode(&m); err != nil {
+		return nil, fmt.Errorf("bad json")
+	}
+	return m, nil
+}
+
+func errJSON(w http.ResponseWriter, msg string, code int) {
+	writeJSON(w, map[string]any{"error": msg}, code)
+}
+
+func (s *Server) setSessionCookie(w http.ResponseWriter, r *http.Request, tok string, maxAge int) {
+	secure := ""
+	if r.Header.Get("x-forwarded-proto") == "https" {
+		secure = "; Secure"
+	}
+	http.SetCookie(w, &http.Cookie{Name: access.CookieName, Value: tok, Path: "/", MaxAge: maxAge, HttpOnly: true, SameSite: http.SameSiteLaxMode, Secure: secure != ""})
+}
+
+func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	// global headers (same semantics as the Python end_headers)
+	path := r.URL.Path
+	if path == "/healthz" && isLocal(r) {
+		writeJSON(w, map[string]any{"idle": int(time.Since(s.LastAPI).Seconds()), "remix": s.Remix, "api": s.APIVer, "deprecatedLastUsed": map[string]int{}}, 200)
+		return
+	}
+	user := s.Access.Lookup(r.Header.Get("cookie"))
+	s.Access.SetCurrent(deref(user))
+	w.Header().Set("x-robots-tag", "noindex, nofollow")
+	w.Header().Set("referrer-policy", "strict-origin")
+
+	if user == nil {
+		if strings.HasPrefix(path, "/api/") || strings.HasPrefix(path, "/i/") {
+			if r.Method == http.MethodGet && s.Access.GoogleClientID() != "" {
+				w.Header().Set("location", "/login")
+				w.WriteHeader(303)
+				return
+			}
+			writeJSON(w, map[string]any{"error": "not found"}, 404)
+			return
+		}
+		s.serveStaticOrLogin(w, r, path)
+		return
+	}
+
+	if strings.HasPrefix(path, "/api/") {
+		v := r.Header.Get("x-ga-api")
+		if v != "" && v != strconv.Itoa(s.APIVer) {
+			writeJSON(w, map[string]any{"error": fmt.Sprintf("game updated: page API %s, server API %d; reload", v, s.APIVer), "api": s.APIVer}, 426)
+			return
+		}
+		s.LastAPI = time.Now()
+		s.routeAPI(w, r, *user, path)
+		return
+	}
+	if path == "/" || path == "/index.html" {
+		s.setSessionCookie(w, r, user.Token, access.CookieAge)
+	}
+	s.serveStatic(w, r, path)
+}
+
+func deref(u *access.Session) access.Session {
+	if u == nil {
+		return access.Session{}
+	}
+	return *u
+}
+
+func isLocal(r *http.Request) bool {
+	host := strings.Split(r.Host, ":")[0]
+	return (host == "127.0.0.1" || host == "localhost") && r.Header.Get("cf-connecting-ip") == ""
+}
+
+// routeAPI: every /api endpoint (auth already checked).
+func (s *Server) routeAPI(w http.ResponseWriter, r *http.Request, user access.Session, path string) {
+	owner := user.Role == "owner"
+	ownerOnly := func() bool {
+		if !owner {
+			errJSON(w, "owner only", 403)
+			return false
+		}
+		return true
+	}
+	post := func() map[string]any {
+		m, err := readJSON(r)
+		if err != nil {
+			errJSON(w, err.Error(), 400)
+			return nil
+		}
+		return m
+	}
+	switch {
+	case path == "/api/me":
+		out := map[string]any{"name": user.Name, "role": user.Role, "remix": s.Remix, "google": user.Google, "googleClientId": s.Access.GoogleClientID()}
+		if !owner {
+			out["locked"] = s.guestDefault()
+		}
+		writeJSON(w, out, 200)
+	case path == "/api/logout" && r.Method == http.MethodPost:
+		s.Access.Logout(user.Token)
+		s.setSessionCookie(w, r, "-", 0)
+		writeJSON(w, map[string]any{"ok": true}, 200)
+	case path == "/api/claude/pubkey":
+		writeJSON(w, map[string]any{"spki": s.E2EE.PublicSPKI()}, 200)
+	case path == "/api/claude/status":
+		s.statusAPI(w, user)
+	case path == "/api/claude/audit":
+		if !ownerOnly() {
+			return
+		}
+		n := 50
+		if q := r.URL.Query().Get("n"); q != "" {
+			if v, err := strconv.Atoi(q); err == nil {
+				n = max(1, min(500, v))
+			}
+		}
+		writeJSON(w, tailLines(s.Cfg.AuditLog, n), 200)
+	case path == "/api/claude/settings" && r.Method == http.MethodPost:
+		s.settingsAPI(w, r, user, owner)
+	case path == "/api/claude/guest" && r.Method == http.MethodPost:
+		if !ownerOnly() {
+			return
+		}
+		s.guestAPI(w, r)
+	case path == "/api/claude/token" && r.Method == http.MethodPost:
+		if !ownerOnly() {
+			return
+		}
+		s.tokenAPI(w, r)
+	case path == "/api/claude/ask" && r.Method == http.MethodPost:
+		s.askAPI(w, r, user)
+	case path == "/api/claude/job" && r.Method == http.MethodPost:
+		m := post()
+		if m == nil {
+			return
+		}
+		job, _ := m["job"].(string)
+		writeJSON(w, s.Chain.JobResult(job, user.ID), 200)
+	case path == "/api/claude/skip" && r.Method == http.MethodPost:
+		m := post()
+		if m == nil {
+			return
+		}
+		job, _ := m["job"].(string)
+		writeJSON(w, s.Chain.Skip(job, user.ID), 200)
+	case path == "/api/claude/memory" && r.Method == http.MethodPost:
+		m := post()
+		if m == nil {
+			return
+		}
+		plan, _ := m["plan"].(string)
+		note, _ := m["note"].(string)
+		s.Chain.RestoreMemory(clip(plan, 800), clip(note, 300))
+		writeJSON(w, map[string]any{"ok": true}, 200)
+	case path == "/api/claude/newgame" && r.Method == http.MethodPost:
+		s.Chain.NewGame()
+		writeJSON(w, map[string]any{"ok": true}, 200)
+	case path == "/api/claude/review" && r.Method == http.MethodPost:
+		if !owner {
+			writeJSON(w, map[string]any{"ok": true, "skipped": "guest game"}, 200)
+			return
+		}
+		m := post()
+		if m == nil {
+			return
+		}
+		go s.Chain.Review(m)
+		writeJSON(w, map[string]any{"ok": true}, 200)
+	case path == "/api/history" && r.Method == http.MethodGet:
+		writeJSON(w, s.History.Listing(200, user.ID), 200)
+	case strings.HasPrefix(path, "/api/history/") && r.Method == http.MethodGet:
+		g, err := s.History.Get(strings.TrimPrefix(path, "/api/history/"))
+		if err != nil {
+			errJSON(w, err.Error(), 500)
+			return
+		}
+		if g == nil {
+			errJSON(w, "not found", 404)
+			return
+		}
+		writeJSON(w, g, 200)
+	case path == "/api/history" && r.Method == http.MethodPost:
+		m := post()
+		if m == nil {
+			return
+		}
+		rec, _ := m["record"].(map[string]any)
+		if rec == nil {
+			errJSON(w, "no record", 400)
+			return
+		}
+		extra := map[string]any{}
+		if mode, _ := rec["mode"].(string); mode == "claude" || mode == "cc" {
+			extra = s.Chain.Snapshot()
+		}
+		id := s.History.Save(rec, extra, map[string]string{"id": user.ID, "name": user.Name})
+		writeJSON(w, map[string]any{"id": id}, 200)
+	case path == "/api/sync" && r.Method == http.MethodGet:
+		since, _ := strconv.Atoi(r.URL.Query().Get("since"))
+		writeJSON(w, s.History.KVGet(user.ID, since), 200)
+	case path == "/api/sync" && r.Method == http.MethodPost:
+		m := post()
+		if m == nil {
+			return
+		}
+		items, _ := m["items"].(map[string]any)
+		rev, err := s.History.KVPut(user.ID, items)
+		if err != nil {
+			errJSON(w, err.Error(), 400)
+			return
+		}
+		writeJSON(w, map[string]any{"rev": rev}, 200)
+	case path == "/api/telemetry" && r.Method == http.MethodPost:
+		m := post()
+		if m == nil {
+			return
+		}
+		raw, _ := json.Marshal(m["events"])
+		var evs []history.Event
+		_ = json.Unmarshal(raw, &evs)
+		writeJSON(w, map[string]any{"stored": s.History.AddEvents(evs)}, 200)
+	case path == "/api/access" && r.Method == http.MethodGet:
+		if !ownerOnly() {
+			return
+		}
+		users, pending := s.Access.Listing()
+		writeJSON(w, map[string]any{"users": users, "pendingInvites": pending}, 200)
+	case path == "/api/access/invite" && r.Method == http.MethodPost:
+		if !ownerOnly() {
+			return
+		}
+		code, err := s.Access.InviteCode("guest", "")
+		if err != nil {
+			errJSON(w, err.Error(), 500)
+			return
+		}
+		writeJSON(w, map[string]any{"url": strings.TrimRight(s.Cfg.PublicURL, "/") + "/i/" + code}, 200)
+	case path == "/api/access/revoke" && r.Method == http.MethodPost:
+		if !ownerOnly() {
+			return
+		}
+		m := post()
+		if m == nil {
+			return
+		}
+		id, _ := m["id"].(string)
+		writeJSON(w, map[string]any{"removed": s.Access.Revoke(id)}, 200)
+	case path == "/api/access/device" && r.Method == http.MethodPost:
+		m := post()
+		if m == nil {
+			return
+		}
+		id, _ := m["id"].(string)
+		pid := user.ID
+		if owner && id != "" {
+			pid = id
+		}
+		code, err := s.Access.InviteCode("", pid)
+		if err != nil || code == "" {
+			errJSON(w, "no such player", 404)
+			return
+		}
+		writeJSON(w, map[string]any{"url": strings.TrimRight(s.Cfg.PublicURL, "/") + "/i/" + code}, 200)
+	case path == "/auth/google" && r.Method == http.MethodPost:
+		s.googleAuth(w, r, user)
+	default:
+		writeJSON(w, map[string]any{"error": "not found"}, 404)
+	}
+}
+
+func clip(s string, n int) string {
+	if len(s) > n {
+		return s[:n]
+	}
+	return s
+}
+
+func max(a, b int) int {
+	if a > b {
+		return a
+	}
+	return b
+}
+
+func min(a, b int) int {
+	if a < b {
+		return a
+	}
+	return b
+}
+
+var _ = os.Getenv
+var _ = filepath.Join
+var _ = time.Now

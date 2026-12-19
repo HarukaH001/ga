@@ -1,0 +1,209 @@
+package settings
+
+// settings.go: the owner-wide AI pick + guest policy (ga-player.json) and the per-player
+// guest pick (prefs table), exposed as the ai.SettingsStore interface.
+
+import (
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"strconv"
+	"sync"
+
+	"github.com/HarukaH001/ga-hangar/server/internal/ai"
+	"github.com/HarukaH001/ga-hangar/server/internal/history"
+)
+
+type Store struct {
+	path    string // ga-player.json
+	History *history.Store
+	mu      sync.Mutex
+}
+
+func New(path string, h *history.Store) *Store { return &Store{path: path, History: h} }
+
+type file struct {
+	Provider     string            `json:"provider"`
+	Model        string            `json:"model"`
+	Effort       string            `json:"effort"`
+	GuestDefault *useJSON          `json:"guestDefault,omitempty"`
+	GuestAllow   []guestAllowEntry `json:"guestAllow,omitempty"`
+
+	LastFallback *useJSON `json:"lastFallback,omitempty"`
+}
+
+type useJSON struct {
+	Provider string `json:"provider"`
+	Model    string `json:"model"`
+	Effort   string `json:"effort,omitempty"`
+}
+
+type guestAllowEntry struct {
+	Provider string `json:"provider"`
+	Model    string `json:"model"`
+}
+
+func (s *Store) load() file {
+	b, err := os.ReadFile(s.path)
+	f := file{}
+	if err == nil && json.Unmarshal(b, &f) == nil {
+		return f
+	}
+	return f
+}
+
+func (s *Store) save(f file) {
+	_ = os.MkdirAll(filepath.Dir(s.path), 0o700)
+	b, _ := json.Marshal(f)
+	_ = os.WriteFile(s.path, b, 0o600)
+}
+
+func toUse(u *useJSON) ai.Use {
+	if u == nil {
+		return ai.Use{}
+	}
+	return ai.Use{Provider: u.Provider, Model: u.Model, Effort: u.Effort}
+}
+
+func (s *Store) GetSettings() ai.Use {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	f := s.load()
+	return ai.Use{Provider: f.Provider, Model: f.Model, Effort: f.Effort}
+}
+
+func (s *Store) SaveSettings(u ai.Use) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	f := s.load()
+	f.Provider, f.Model, f.Effort = u.Provider, u.Model, u.Effort
+	s.save(f)
+}
+
+func (s *Store) LastFallbackGet() *ai.Use {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	f := s.load()
+	if f.LastFallback == nil || f.LastFallback.Provider == "" {
+		return nil
+	}
+	u := toUse(f.LastFallback)
+	return &u
+}
+
+func (s *Store) LastFallbackSet(u *ai.Use) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	f := s.load()
+	if u == nil || u.Provider == "" {
+		f.LastFallback = nil
+	} else {
+		f.LastFallback = &useJSON{Provider: u.Provider, Model: u.Model, Effort: u.Effort}
+	}
+	s.save(f)
+}
+
+func (s *Store) GuestDefaultGet() ai.Use {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	f := s.load()
+	if f.GuestDefault != nil {
+		return toUse(f.GuestDefault)
+	}
+	return ai.Use{Provider: "claude-code", Model: "haiku", Effort: "medium"} // access.GUEST
+}
+
+func (s *Store) GuestDefaultSet(u ai.Use) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	f := s.load()
+	f.GuestDefault = &useJSON{Provider: u.Provider, Model: u.Model, Effort: u.Effort}
+	s.save(f)
+}
+
+func (s *Store) GuestAllowGet() [][2]string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	f := s.load()
+	var out [][2]string
+	for _, e := range f.GuestAllow {
+		out = append(out, [2]string{e.Provider, e.Model})
+	}
+	return out
+}
+
+func (s *Store) GuestAllowSet(pairs [][2]string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	f := s.load()
+	f.GuestAllow = nil
+	for _, p := range pairs {
+		f.GuestAllow = append(f.GuestAllow, guestAllowEntry{Provider: p[0], Model: p[1]})
+	}
+	s.save(f)
+}
+
+func (s *Store) GuestPickGet(pid string) *ai.Use {
+	v, ok := s.History.PrefGet(pid, "guestPick")
+	if !ok {
+		return nil
+	}
+	var m map[string]string
+	if json.Unmarshal([]byte(v), &m) != nil {
+		return nil
+	}
+	return &ai.Use{Provider: m["provider"], Model: m["model"], Effort: m["effort"]}
+}
+
+func (s *Store) GuestPickSet(pid string, u ai.Use) {
+	b, _ := json.Marshal(map[string]string{"provider": u.Provider, "model": u.Model, "effort": u.Effort})
+	s.History.PrefSetString(pid, "guestPick", string(b))
+}
+
+// RecentGames: the AI's last few games from match history (squads and results), for the
+// squad/pool prompts — vary the squad instead of repeating one.
+func (s *Store) RecentGames(h *history.Store) string {
+	rows := h.Listing(50, "")
+	var lines []string
+	n := 0
+	for _, g := range rows {
+		if g.Mode != "claude" && g.Mode != "ai" && g.Model == "" {
+			continue
+		}
+		n++
+		if n > 6 {
+			break
+		}
+		line := g.Saved[:10] + " " + g.ScenarioName + ": " +
+			"fed " + g.FedName + " (" + g.FedPlayer + ") " + fmtVP(g.FedVP) +
+			" - zeon " + g.ZeonName + " (" + g.ZeonPlayer + ") " + fmtVP(g.ZeonVP) +
+			", winner " + orDash(g.Winner)
+		lines = append(lines, line)
+	}
+	if len(lines) == 0 {
+		return "(none)"
+	}
+	return join(lines)
+}
+
+func fmtVP(v any) string {
+	if f, ok := v.(float64); ok {
+		return strconv.Itoa(int(f))
+	}
+	return "?"
+}
+
+func orDash(s string) string {
+	if s == "" {
+		return "?"
+	}
+	return s
+}
+
+func join(lines []string) string {
+	out := ""
+	for _, l := range lines {
+		out += l + "\n"
+	}
+	return out
+}
