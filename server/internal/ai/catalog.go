@@ -1,0 +1,584 @@
+package ai
+
+// catalog.go: per-provider model lists with a day cache, the OpenRouter catalog for effort
+// levels and prices, Artificial Analysis scores, and the per-game cost filter — the data
+// behind SETTING > Agent setup. First-cut port: same endpoints, same cache files, same shapes.
+
+import (
+	"encoding/json"
+	"errors"
+	"net/http"
+	"net/url"
+	"os"
+	"regexp"
+	"sort"
+	"strings"
+	"sync"
+	"time"
+)
+
+type CatalogEntry struct {
+	ID           string    `json:"id"`
+	Efforts      []string  `json:"efforts"`
+	WeightedCost *float64  `json:"weightedCost"`
+	Price        []float64 `json:"price,omitempty"`
+	AA           any       `json:"aa,omitempty"`
+	GameCost     *float64  `json:"gameCost,omitempty"`
+}
+
+type Catalog struct {
+	mu   sync.Mutex
+	path string // ga-models.json
+	aa   string // ga-aa.json
+	http *http.Client
+}
+
+func NewCatalog(modelsPath, aaPath string) *Catalog {
+	return &Catalog{path: modelsPath, aa: aaPath, http: &http.Client{Timeout: 30 * time.Second}}
+}
+
+type cacheFile map[string]struct {
+	At      int64          `json:"at"`
+	Models  []string       `json:"models,omitempty"`
+	Catalog []CatalogEntry `json:"catalog,omitempty"`
+	V       int            `json:"v"`
+}
+
+func (c *Catalog) load() cacheFile {
+	b, err := os.ReadFile(c.path)
+	if err != nil {
+		return cacheFile{}
+	}
+	var f cacheFile
+	if json.Unmarshal(b, &f) == nil {
+		return f
+	}
+	return cacheFile{}
+}
+
+func (c *Catalog) save(f cacheFile) {
+	b, _ := json.Marshal(f)
+	_ = os.WriteFile(c.path, b, 0o600)
+}
+
+// Models: {provider: [ids]} for every provider with a saved key; cached a day (Ollama: 5 min).
+func (c *Catalog) Models(keys map[string]string) map[string][]string {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	cache := c.load()
+	out := map[string][]string{}
+	changed := false
+	for _, p := range []string{"claude-code", "anthropic", "openai", "gemini", "deepinfra", "openrouter-play", "ollama", "openrouter"} {
+		env := ""
+		for _, ps := range providerOrder {
+			if ps.Name == p {
+				env = ps.Env
+			}
+		}
+		key := keys[env]
+		if key == "" {
+			continue
+		}
+		hit := cache[p]
+		fresh := false
+		ttl := int64(86400)
+		if p == "ollama" {
+			ttl = 300
+		}
+		if hit.V != 4 || time.Now().Unix()-hit.At > ttl || len(hit.Models) == 0 {
+			if res, err := c.fetchModels(p, key); err == nil && res != nil {
+				if p == "openrouter" {
+					hit.Catalog = res.entries
+				} else if p == "deepinfra" || p == "openrouter-play" {
+					hit.Catalog = res.entries
+					hit.Models = entryIDs(res.entries)
+				} else {
+					hit.Models = res.ids
+				}
+				hit.At = time.Now().Unix()
+				hit.V = 4
+				fresh = true
+			}
+		}
+		if fresh {
+			changed = true
+		}
+		if p == "deepinfra" || p == "openrouter-play" {
+			out[p] = entryIDs(hit.Catalog)
+		} else if p != "openrouter" {
+			out[p] = latestOnly(hit.Models)
+		} else {
+			out[p] = hit.Models
+		}
+	}
+	if changed {
+		c.save(cache)
+	}
+	// cost/aa enrichment per provider from its own catalog or the openrouter one
+	orCatalog := cache["openrouter"].Catalog
+	for p, ids := range out {
+		if p == "openrouter" {
+			continue
+		}
+		_ = ids
+		entries := catalogFor(p, out[p], cache[p].Catalog, orCatalog)
+		out2 := []string{}
+		for _, e := range entries {
+			if e.GameCost != nil && *e.GameCost > 0.50 { // $5 must buy 10 games (user rule 2026-12-18)
+				continue
+			}
+			out2 = append(out2, e.ID)
+		}
+		out[p] = out2
+	}
+	return out
+}
+
+func entryIDs(entries []CatalogEntry) []string {
+	out := make([]string, 0, len(entries))
+	for _, e := range entries {
+		out = append(out, e.ID)
+	}
+	return out
+}
+
+func catalogFor(provider string, ids []string, own []CatalogEntry, orCatalog []CatalogEntry) []CatalogEntry {
+	if len(own) > 0 {
+		return withCost(own)
+	}
+	byID := map[string]CatalogEntry{}
+	for _, e := range orCatalog {
+		byID[normID(e.ID)] = e
+	}
+	out := []CatalogEntry{}
+	for _, id := range ids {
+		e, ok := byID[normID(id)]
+		if !ok {
+			efforts := []string{"low", "medium", "high"}
+			if provider == "claude-code" {
+				efforts = []string{"low", "medium", "high", "xhigh", "max"}
+			}
+			out = append(out, CatalogEntry{ID: id, Efforts: efforts})
+			continue
+		}
+		e.ID = id
+		out = append(out, e)
+	}
+	return withCost(out)
+}
+
+func withCost(entries []CatalogEntry) []CatalogEntry {
+	for i := range entries {
+		if entries[i].Price != nil && len(entries[i].Price) >= 2 {
+			gc := entries[i].Price[0]*0.6 + entries[i].Price[1]*0.4
+			entries[i].GameCost = &gc
+		}
+	}
+	return entries
+}
+
+func normID(id string) string {
+	s := strings.SplitN(id, "/", 2)
+	base := id
+	if len(s) == 2 {
+		base = s[1]
+	}
+	return strings.ToLower(strings.ReplaceAll(base, ".", "-"))
+}
+
+type fetchResult struct {
+	ids     []string
+	entries []CatalogEntry
+}
+
+func (c *Catalog) fetchModels(provider, key string) (*fetchResult, error) {
+	get := func(url2 string, headers map[string]string) (map[string]any, error) {
+		req, _ := http.NewRequest(http.MethodGet, url2, nil)
+		for k, v := range headers {
+			req.Header.Set(k, v)
+		}
+		resp, err := c.http.Do(req)
+		if err != nil {
+			return nil, err
+		}
+		defer resp.Body.Close()
+		if resp.StatusCode >= 400 {
+			return nil, errors.New("HTTP " + resp.Status)
+		}
+		var m map[string]any
+		return m, json.NewDecoder(resp.Body).Decode(&m)
+	}
+	switch provider {
+	case "claude-code":
+		return &fetchResult{ids: []string{"haiku", "sonnet", "opus"}}, nil
+	case "openrouter":
+		q := url.Values{"sort": {"pricing-low-to-high"}, "min_price": {"0.000001"}, "endpoints": {"/api/v1/chat/completions"}}
+		m, err := get("https://openrouter.ai/api/v1/models?"+q.Encode(), map[string]string{"Authorization": "Bearer " + key})
+		if err != nil {
+			return nil, err
+		}
+		data, _ := m["data"].([]any)
+		var out []CatalogEntry
+		for _, d := range data {
+			dm, _ := d.(map[string]any)
+			id, _ := dm["id"].(string)
+			if id == "" || strings.HasPrefix(id, "~") {
+				continue
+			}
+			pr, _ := dm["pricing"].(map[string]any)
+			pin, pout := priceF(pr["prompt"]), priceF(pr["completion"])
+			if pin <= 0 || pout <= 0 {
+				continue
+			}
+			eff := orEfforts(dm["reasoning"])
+			if len(eff) == 0 {
+				continue
+			}
+			out = append(out, CatalogEntry{ID: id, Efforts: eff, WeightedCost: ptr(pin + 3*pout), Price: []float64{pin * 1e6, pout * 1e6, pin * 1e6}})
+		}
+		sort.Slice(out, func(i, j int) bool { return costOf(out[i]) < costOf(out[j]) })
+		return &fetchResult{entries: out}, nil
+	case "openrouter-play":
+		res, err := c.fetchModels("openrouter", key)
+		if err != nil {
+			return nil, err
+		}
+		brands := regexp.MustCompile(`^(anthropic|openai|google|deepseek|qwen|z-ai|moonshotai|x-ai|mistralai|minimax|xiaomi)/`)
+		skip := regexp.MustCompile(`(?i)preview|image|search|research|omni|mini|flashx|legal|customtools|multi-agent|cyber|-\d{8}|-\d{2}-\d{2}$|:`)
+		var out []CatalogEntry
+		for _, e := range res.entries {
+			var efforts []string
+			for _, x := range e.Efforts {
+				if x != "none" {
+					efforts = append(efforts, x)
+				}
+			}
+			if len(efforts) == 0 || !brands.MatchString(e.ID) || skip.MatchString(e.ID) {
+				continue
+			}
+			out = append(out, CatalogEntry{ID: e.ID, Efforts: efforts, WeightedCost: e.WeightedCost, Price: e.Price})
+		}
+		out = newestPerFamily(out)
+		return &fetchResult{entries: out}, nil
+	case "deepinfra":
+		m, err := get("https://api.deepinfra.com/v1/openai/models", map[string]string{"Authorization": "Bearer " + key})
+		if err != nil {
+			return nil, err
+		}
+		data, _ := m["data"].([]any)
+		skip := regexp.MustCompile(`(?i)lite|nano|guard|code|coder|exp|vision|gemma|-\d{4}$`)
+		var out []CatalogEntry
+		for _, d := range data {
+			dm, _ := d.(map[string]any)
+			id, _ := dm["id"].(string)
+			md, _ := dm["metadata"].(map[string]any)
+			tags := toStrSlice(md["tags"])
+			if !has(tags, "chat") || !has(tags, "reasoning") || skip.MatchString(id) {
+				continue
+			}
+			pr, _ := md["pricing"].(map[string]any)
+			pin, pout, pcache := priceF(pr["input_tokens"]), priceF(pr["output_tokens"]), priceF(pr["cache_read_tokens"])
+			if pout == 0 {
+				continue
+			}
+			efforts := []string{"low", "medium", "high"}
+			if !has(tags, "reasoning_effort") {
+				efforts = nil
+			}
+			wc := (pin + 3*pout) / 1e6
+			out = append(out, CatalogEntry{ID: id, Efforts: efforts, WeightedCost: &wc, Price: []float64{pin, pout, pcache}})
+		}
+		out = newestPerFamily(out)
+		return &fetchResult{entries: out}, nil
+	case "anthropic":
+		m, err := get("https://api.anthropic.com/v1/models?limit=1000", map[string]string{"x-api-key": key, "anthropic-version": "2023-06-01"})
+		if err != nil {
+			return nil, err
+		}
+		return &fetchResult{ids: modelNames(m["data"], "id")}, nil
+	case "openai":
+		m, err := get("https://api.openai.com/v1/models", map[string]string{"authorization": "Bearer " + key})
+		if err != nil {
+			return nil, err
+		}
+		var ids []string
+		skip := regexp.MustCompile(`audio|realtime|tts|image|transcribe|search|embed|instruct`)
+		for _, id := range modelNames(m["data"], "id") {
+			if strings.HasPrefix(id, "gpt-") && !skip.MatchString(id) {
+				ids = append(ids, id)
+			}
+		}
+		return &fetchResult{ids: ids}, nil
+	case "gemini":
+		m, err := get("https://generativelanguage.googleapis.com/v1beta/models?pageSize=1000", map[string]string{"x-goog-api-key": key})
+		if err != nil {
+			return nil, err
+		}
+		var ids []string
+		for _, id := range modelNames(m["models"], "name") {
+			if strings.HasPrefix(id, "models/gemini-") {
+				ids = append(ids, strings.SplitN(id, "/", 2)[1])
+			}
+		}
+		return &fetchResult{ids: ids}, nil
+	case "ollama":
+		m, err := get(strings.TrimRight(key, "/")+"/api/tags", nil)
+		if err != nil {
+			return nil, err
+		}
+		models, _ := m["models"].([]any)
+		var ids []string
+		for _, mm := range models {
+			mm2, _ := mm.(map[string]any)
+			id := toString(mm2["model"])
+			if id == "" {
+				id = toString(mm2["name"])
+			}
+			ids = append(ids, id)
+		}
+		return &fetchResult{ids: ids}, nil
+	}
+	return nil, errors.New("unknown provider")
+}
+
+func orEfforts(r any) []string {
+	m, ok := r.(map[string]any)
+	if !ok {
+		return nil
+	}
+	order := []string{"none", "minimal", "low", "medium", "high", "xhigh"}
+	sup, has := m["supported_efforts"].([]any)
+	levels := map[string]bool{}
+	if !has {
+		for _, e := range order[:5] {
+			levels[e] = true
+		}
+	} else {
+		for _, s := range sup {
+			if s, ok := s.(string); ok {
+				levels[s] = true
+			}
+		}
+	}
+	if mandatory, _ := m["mandatory"].(bool); mandatory {
+		delete(levels, "none")
+	}
+	var out []string
+	for _, e := range order {
+		if levels[e] {
+			out = append(out, e)
+		}
+	}
+	return out
+}
+
+func newestPerFamily(entries []CatalogEntry) []CatalogEntry {
+	fams := map[string]CatalogEntry{}
+	famVer := map[string][2]int{}
+	re := regexp.MustCompile(`(?i)preview|exp|latest|\d{8}|\d{4}-\d{2}-\d{2}`)
+	for _, e := range entries {
+		if re.MatchString(e.ID) {
+			continue
+		}
+		parts := strings.FieldsFunc(e.ID, func(r rune) bool { return r == '-' || r == '.' })
+		var ver [2]int
+		var famParts []string
+		for _, p := range parts {
+			if n := digits(p); n >= 0 && len(p) <= 2 {
+				if ver[0] == 0 {
+					ver[0] = n
+				} else if ver[1] == 0 {
+					ver[1] = n
+				}
+			} else {
+				famParts = append(famParts, p)
+			}
+		}
+		fam := strings.Join(famParts, "-")
+		if _, ok := fams[fam]; !ok || verGT(ver, famVer[fam]) {
+			fams[fam] = e
+			famVer[fam] = ver
+		}
+	}
+	out := []CatalogEntry{}
+	for _, e := range fams {
+		out = append(out, e)
+	}
+	sort.Slice(out, func(i, j int) bool { return costOf(out[i]) < costOf(out[j]) })
+	return out
+}
+
+func verGT(a, b [2]int) bool {
+	if a[0] != b[0] {
+		return a[0] > b[0]
+	}
+	return a[1] > b[1]
+}
+
+func digits(s string) int {
+	n := 0
+	ok := false
+	for _, r := range s {
+		if r < '0' || r > '9' {
+			return -1
+		}
+		n = n*10 + int(r-'0')
+		ok = true
+	}
+	if !ok {
+		return -1
+	}
+	return n
+}
+
+func costOf(e CatalogEntry) float64 {
+	if e.WeightedCost != nil {
+		return *e.WeightedCost
+	}
+	return 1e9
+}
+
+func priceF(v any) float64 {
+	if f, ok := v.(float64); ok {
+		return f
+	}
+	return 0
+}
+
+func toStrSlice(v any) []string {
+	a, _ := v.([]any)
+	var out []string
+	for _, x := range a {
+		if s, ok := x.(string); ok {
+			out = append(out, s)
+		}
+	}
+	return out
+}
+
+func has(list []string, v string) bool {
+	for _, x := range list {
+		if x == v {
+			return true
+		}
+	}
+	return false
+}
+
+func modelNames(data any, field string) []string {
+	a, _ := data.([]any)
+	var out []string
+	for _, d := range a {
+		m, _ := d.(map[string]any)
+		if s, ok := m[field].(string); ok {
+			out = append(out, s)
+		}
+	}
+	return out
+}
+
+func ptr(f float64) *float64 { return &f }
+
+// latestOnly: the newest chat model of each family, specialised models dropped.
+var specialRE = regexp.MustCompile(`(?i)(^|[-.])(tts|audio|native|realtime|transcribe|image|imagen|veo|lyria|embed\w*|search|instruct|robotics|computer|live|aqa|learnlm|gemma|codex|deep|research|moderation|dall|whisper|sora)([-.]|$)`)
+
+func latestOnly(ids []string) []string {
+	type famEntry struct {
+		ver [2]int
+		id  string
+	}
+	fams := map[string]famEntry{}
+	var order []string
+	for _, id := range ids {
+		if specialRE.MatchString(id) {
+			continue
+		}
+		parts := strings.FieldsFunc(id, func(r rune) bool { return r == '-' || r == '.' })
+		var ver [2]int
+		var famParts []string
+		for _, p := range parts {
+			if n := digits(p); n >= 0 && len(p) <= 2 {
+				if ver[0] == 0 {
+					ver[0] = n
+				} else if ver[1] == 0 {
+					ver[1] = n
+				}
+			} else {
+				famParts = append(famParts, p)
+			}
+		}
+		fam := strings.Join(famParts, "-")
+		if _, ok := fams[fam]; !ok {
+			order = append(order, fam)
+		}
+		if cur, ok := fams[fam]; !ok || verGT(ver, cur.ver) {
+			fams[fam] = famEntry{ver, id}
+		}
+	}
+	var topVer [2]int
+	for _, f := range fams {
+		if verGT(f.ver, topVer) {
+			topVer = f.ver
+		}
+	}
+	out := []string{}
+	for _, fam := range order {
+		f := fams[fam]
+		if f.ver[0] >= topVer[0] { // within one major version of the provider's newest
+			out = append(out, f.id)
+		}
+	}
+	sort.Strings(out)
+	return out
+}
+
+// Public: {provider: [{id, efforts, weightedCost, price, gameCost}]} for the SETTING screens.
+func (c *Catalog) Public() map[string][]CatalogEntry {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	f := c.load()
+	out := map[string][]CatalogEntry{}
+	for p, hit := range f {
+		if len(hit.Catalog) > 0 {
+			out[p] = withCost(hit.Catalog)
+		}
+	}
+	return out
+}
+
+// Cheapest: the cheapest entry with an effort for a provider.
+func (c *Catalog) Cheapest(provider string) *CatalogEntry {
+	entries := c.Public()[provider]
+	if len(entries) == 0 {
+		return nil
+	}
+	best := entries[0]
+	for _, e := range entries[1:] {
+		if costOf(e) < costOf(best) {
+			best = e
+		}
+	}
+	return &best
+}
+
+// ProbeKey: fetch the provider's models with this key (proves it works); returns the ids.
+func (c *Catalog) ProbeKey(provider, key string) ([]string, error) {
+	res, err := c.fetchModels(provider, key)
+	if err != nil {
+		return nil, err
+	}
+	if res.ids != nil {
+		return res.ids, nil
+	}
+	return entryIDs(res.entries), nil
+}
+
+// Refresh: drop the cached list for a provider and refetch with the new key.
+func (c *Catalog) Refresh(provider, key string) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	f := c.load()
+	delete(f, provider)
+	c.save(f)
+	_ = key
+}

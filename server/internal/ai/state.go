@@ -1,0 +1,429 @@
+package ai
+
+// state.go: the settings/persistence surface the routes need — picks, guest policy, last
+// fallback, player state accessors, status helpers. Storage is delegated to a Settings
+// interface so the chain stays transport-agnostic.
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"os"
+	"regexp"
+	"strings"
+	"time"
+)
+
+// SettingsStore: backed by ga-player.json (owner picks) and the prefs table (guest picks).
+type SettingsStore interface {
+	// owner-wide pick
+	GetSettings() Use
+	SaveSettings(u Use)
+	LastFallbackGet() *Use
+	LastFallbackSet(u *Use)
+	// guest policy
+	GuestDefaultGet() Use
+	GuestDefaultSet(u Use)
+	GuestAllowGet() [][2]string
+	GuestAllowSet(pairs [][2]string)
+	GuestPickGet(pid string) *Use
+	GuestPickSet(pid string, u Use)
+}
+
+func (u Use) MarshalJSON() ([]byte, error) {
+	if u.Effort == "" {
+		return json.Marshal(map[string]string{"provider": u.Provider, "model": u.Model})
+	}
+	return json.Marshal(map[string]string{"provider": u.Provider, "model": u.Model, "effort": u.Effort})
+}
+
+var modelShape = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._:/-]{0,119}$`)
+var keyShape = regexp.MustCompile(`^[A-Za-z0-9_.\-]{20,400}$`)
+var tooWeakRE = regexp.MustCompile(`(?i)lite|nano`)
+
+func ValidModelID(m string) bool  { return modelShape.MatchString(m) }
+func TooWeak(m string) bool       { return tooWeakRE.MatchString(m) }
+func ValidKeyShape(k string) bool { return keyShape.MatchString(k) }
+
+func IsDecisionKind(k string) bool {
+	_, ok := StepPrompts[k]
+	return ok && k != "review" || k == "review"
+}
+
+// decisionKinds for the ask route: everything in StepPrompts except review (review has its own route).
+func IsAskable(k string) bool {
+	_, ok := StepPrompts[k]
+	return ok && k != "review"
+}
+
+// ValidateModel: an id the provider accepts, not too weak for this game.
+func (c *Chain) ValidateModel(provider, model string) error {
+	if !ValidModelID(model) {
+		return errors.New("unknown model")
+	}
+	if TooWeak(model) {
+		return errors.New("model too weak for this game: pick a Flash or larger model")
+	}
+	if provider == "claude-code" && !mapHas([]string{"haiku", "sonnet", "opus"}, model) {
+		return errors.New("unknown model")
+	}
+	return nil
+}
+
+func mapHas(list []string, v string) bool {
+	for _, x := range list {
+		if x == v {
+			return true
+		}
+	}
+	return false
+}
+
+var settingsStore SettingsStore
+
+func (c *Chain) UseSettings(s SettingsStore) { settingsStore = s }
+
+func settings() SettingsStore { return settingsStore }
+
+// --- accessors the routes read ---
+
+func (c *Chain) CurrentPick() Use { return settings().GetSettings() }
+func (c *Chain) SaveSettings(provider, model, effort string) {
+	settings().SaveSettings(Use{Provider: provider, Model: model, Effort: effort})
+}
+func (c *Chain) GuestDefault() map[string]any { return useToMap(settings().GuestDefaultGet()) }
+func (c *Chain) SaveGuestDefault(provider, model string) {
+	u := Use{Provider: provider, Model: model, Effort: c.ResolveEffort(provider, model, "")}
+	if provider == "claude-code" && u.Effort == "" {
+		u.Effort = "low"
+	}
+	settings().GuestDefaultSet(u)
+}
+func (c *Chain) GuestAllow() []map[string]string {
+	pairs := settings().GuestAllowGet()
+	out := []map[string]string{}
+	for _, p := range pairs {
+		out = append(out, map[string]string{"provider": p[0], "model": p[1]})
+	}
+	return out
+}
+func (c *Chain) GuestAllowPairs() [][2]string { return settings().GuestAllowGet() }
+func (c *Chain) SaveGuestAllow(pairs [][2]string) {
+	settings().GuestAllowSet(pairs)
+}
+func (c *Chain) GuestPick(pid string) Use {
+	if u := settings().GuestPickGet(pid); u != nil {
+		return *u
+	}
+	return settings().GuestDefaultGet()
+}
+func (c *Chain) SetGuestPick(pid, provider, model, effort string) {
+	settings().GuestPickSet(pid, Use{Provider: provider, Model: model, Effort: effort})
+}
+func (c *Chain) GuestAllowed(provider, model string) bool {
+	for _, p := range settings().GuestAllowGet() {
+		if p[0] == provider && p[1] == model {
+			return true
+		}
+	}
+	return false
+}
+func (c *Chain) LastFallback() map[string]any {
+	if u := settings().LastFallbackGet(); u != nil {
+		return useToMap(*u)
+	}
+	return nil
+}
+func (c *Chain) LastFallbackUse() *Use { return settings().LastFallbackGet() }
+func (c *Chain) SaveLastFallback(provider, model, effort string) {
+	if provider == "" {
+		settings().LastFallbackSet(nil)
+		return
+	}
+	settings().LastFallbackSet(&Use{Provider: provider, Model: model, Effort: c.ResolveEffort(provider, model, effort)})
+}
+func (c *Chain) LastFallbackForRoutes() *Use { return c.LastFallbackUse() }
+
+func useToMap(u Use) map[string]any {
+	m := map[string]any{"provider": u.Provider, "model": u.Model}
+	if u.Effort != "" {
+		m["effort"] = u.Effort
+	}
+	return m
+}
+
+// EffortsFor: what each provider/model accepts.
+func (c *Chain) EffortsFor(provider, model string) []string {
+	switch provider {
+	case "claude-code":
+		return []string{"low", "medium", "high", "xhigh", "max"}
+	case "anthropic":
+		return []string{"low", "medium", "high", "xhigh", "max"}
+	case "openai":
+		return []string{"none", "minimal", "low", "medium", "high", "xhigh"}
+	case "gemini":
+		return []string{"minimal", "low", "medium", "high"}
+	case "ollama":
+		return []string{"medium", "none"}
+	}
+	return []string{"low", "medium", "high"}
+}
+
+// ResolveEffort: the requested effort if the model accepts it, else its lowest.
+func (c *Chain) ResolveEffort(provider, model, requested string) string {
+	efforts := c.EffortsFor(provider, model)
+	if provider == "claude-code" {
+		if has(efforts, requested) {
+			return requested
+		}
+		return "low"
+	}
+	if len(efforts) == 0 {
+		return ""
+	}
+	if has(efforts, requested) {
+		return requested
+	}
+	return efforts[0]
+}
+
+// --- player state accessors ---
+
+func (c *Chain) LastLine() string  { c.mu.Lock(); defer c.mu.Unlock(); return c.player.Last }
+func (c *Chain) LastError() string { c.mu.Lock(); defer c.mu.Unlock(); return c.player.Error }
+func (c *Chain) Note() string      { c.mu.Lock(); defer c.mu.Unlock(); return c.player.Note }
+func (c *Chain) Plan() string      { c.mu.Lock(); defer c.mu.Unlock(); return c.player.Plan }
+func (c *Chain) GameUsage() map[string]any {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.player.Game
+}
+
+// Snapshot: the per-game facts saved with a finished match record.
+func (c *Chain) Snapshot() map[string]any {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	model := ""
+	if g := c.player.Game; g != nil {
+		model, _ = g["model"].(string)
+	}
+	return map[string]any{"model": model, "decisions": c.player.Decisions, "usage": c.player.Game}
+}
+
+// NewGame: a squad request starts a game — log the last game's totals and reset.
+func (c *Chain) NewGame() {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.loadPlayer()
+	if toInt(c.player.Game["calls"]) > 0 {
+		line, _ := json.Marshal(map[string]any{"ended": time.Now().Format("2006-01-02 15:04"), "game": c.player.Game})
+		c.appendLog(c.Files.UsageLog, string(line))
+	}
+	c.player.Game = map[string]any{"started": time.Now().Format("2006-01-02 15:04")}
+	c.player.Note = ""
+	c.player.Decisions = nil
+	c.savePlayer()
+}
+
+// RestoreMemory: a resumed game or a training undo puts back the AI's plan and note.
+func (c *Chain) RestoreMemory(plan, note string) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.loadPlayer()
+	c.player.Plan = clip(plan, 800)
+	c.player.Note = clip(note, 300)
+	c.savePlayer()
+}
+
+// Review: after a finished game, rewrite the strategy notes (runs in a thread in the routes).
+func (c *Chain) Review(data map[string]any) {
+	current := ""
+	if b, err := os.ReadFile(c.Files.Playbook); err == nil {
+		current = string(b)
+	} else {
+		current = "(empty: this is the first game)"
+	}
+	res, _ := json.Marshal(data["result"])
+	log := data["log"]
+	logb, _ := json.Marshal(log)
+	dec := c.player.Decisions
+	decb, _ := json.Marshal(dec)
+	prompt := "Current notes:\n" + current + "\n\nResult (JSON):\n" + string(res) + "\n\nFull game log, oldest first:\n" + clip(string(logb), 60000) +
+		"\n\nAI decisions with reasons:\n" + clip(string(decb), 30000)
+	var out string
+	for _, use := range c.Fallbacks(c.CurrentPick(), false, nil, c.LastFallbackUse()) {
+		if c.Token(use.Provider) == "" {
+			continue
+		}
+		res, err := c.callOne(context2(600*time.Second), use, StepPrompts["review"], prompt)
+		out = res.Text
+		if err == nil && len(strings.TrimSpace(out)) > 200 && strings.Contains(out, "#") {
+			break
+		}
+		out = ""
+	}
+	if out == "" {
+		c.mu.Lock()
+		c.player.Error = "review failed"
+		c.savePlayer()
+		c.mu.Unlock()
+		return
+	}
+	if len(out) > 6000 {
+		if idx := strings.LastIndex(out[:6000], "\n"); idx > 0 {
+			out = out[:idx]
+		} else {
+			out = out[:6000]
+		}
+	}
+	if current != "" && !strings.HasPrefix(current, "(empty") {
+		_ = os.WriteFile(c.Files.Playbook+".prev", []byte(current), 0o600)
+	}
+	_ = os.WriteFile(c.Files.Playbook, []byte(out), 0o600)
+}
+
+func context2(d time.Duration) context.Context {
+	ctx, cancel := context.WithTimeout(context.Background(), d)
+	_ = cancel
+	return ctx
+}
+
+// ChainStatus: the escalation chain with a dot state per provider, for the in-game strip.
+func (c *Chain) ChainStatus() ([]map[string]any, map[string]any) {
+	now := time.Now()
+	cur := settings().GetSettings()
+	uses := []map[string]any{}
+	add := func(u Use, down bool) {
+		last := c.providerLast(u.Provider)
+		state := "ok"
+		why := ""
+		if down {
+			state, why = "down", "asleep"
+		} else if !c.down[u.Provider].IsZero() && c.down[u.Provider].After(now) {
+			state, why = "down", "quota/limit"
+		} else if !c.slow[u.Provider].IsZero() && c.slow[u.Provider].After(now) {
+			state, why = "slow", ""
+		} else if lm, ok := last.(map[string]any); ok {
+			if okv, _ := lm["ok"].(bool); !okv {
+				if at, _ := lm["at"].(float64); now.Unix()-int64(at) < SlowFor {
+					state, why = "failed", toString(lm["why"])
+				}
+			}
+		}
+		active := c.activeNow(u.Provider)
+		uses = append(uses, map[string]any{"provider": u.Provider, "model": u.Model, "state": state, "why": why, "active": active})
+	}
+	add(cur, cur.Provider == "ollama" && !c.ollamaUp())
+	if !curIsOllama(cur) && c.ollamaUp() {
+		add(Use{Provider: "ollama", Model: c.Ollama.Model}, false)
+	} else if !curIsOllama(cur) {
+		add(Use{Provider: "ollama", Model: c.Ollama.Model}, true)
+	}
+	var thinking map[string]any
+	if act := c.nowActive(); act != nil {
+		thinking = map[string]any{"provider": act["provider"], "model": act["model"], "seconds": int(time.Now().Unix() - toInt64(act["since"]))}
+	}
+	return uses, thinking
+}
+
+func curIsOllama(u Use) bool { return u.Provider == "ollama" }
+
+func (c *Chain) providerLast(provider string) any {
+	d := c.aiNow(nil)
+	last, _ := d["last"].(map[string]any)
+	return last[provider]
+}
+
+func (c *Chain) nowActive() map[string]any {
+	d := c.aiNow(nil)
+	act, _ := d["active"].(map[string]any)
+	if act == nil {
+		return nil
+	}
+	since, _ := act["since"].(float64)
+	if time.Now().Unix()-int64(since) > AsyncBudget+60 {
+		return nil
+	}
+	return act
+}
+
+func (c *Chain) activeNow(provider string) bool {
+	act := c.nowActive()
+	if act == nil {
+		return false
+	}
+	p, _ := act["provider"].(string)
+	return p == provider
+}
+
+func toInt64(v any) int64 {
+	if f, ok := v.(float64); ok {
+		return int64(f)
+	}
+	return 0
+}
+
+// KeyMap: env var -> whether a key exists (the catalog needs the actual keys).
+func (c *Chain) KeyMap() map[string]string {
+	out := map[string]string{}
+	for _, p := range providerOrder {
+		if tok := c.Token(p.Name); tok != "" {
+			out[p.Env] = tok
+		}
+	}
+	if c.Ollama.URL != "" {
+		out["OLLAMA_URL"] = c.Ollama.URL
+	}
+	return out
+}
+
+// UsageSummary: {provider: {today, month, all}} from the ledger.
+func (c *Chain) UsageSummary() map[string]map[string]any {
+	b, err := os.ReadFile(c.Files.Ledger)
+	out := map[string]map[string]any{}
+	if err != nil {
+		return out
+	}
+	today := time.Now().Format("2006-01-02")
+	month := time.Now().Format("2006-01")
+	for _, line := range strings.Split(string(b), "\n") {
+		var r struct {
+			T        int64              `json:"t"`
+			Provider string             `json:"provider"`
+			Input    int                `json:"input"`
+			CacheW   int                `json:"cacheWrite"`
+			CacheR   int                `json:"cacheRead"`
+			Output   int                `json:"output"`
+			Cost     *float64           `json:"cost"`
+			Extra    map[string]float64 `json:"-"`
+		}
+		if json.Unmarshal([]byte(line), &r) != nil {
+			continue
+		}
+		day := time.Unix(r.T, 0).Format("2006-01-02")
+		for span, hit := range map[string]bool{"today": day == today, "month": strings.HasPrefix(day, month), "all": true} {
+			if !hit {
+				continue
+			}
+			b, _ := out[r.Provider][span].(map[string]any)
+			if b == nil {
+				b = map[string]any{"calls": 0, "tokens": 0, "cost": 0.0}
+			}
+			b["calls"] = toInt(b["calls"]) + 1
+			b["tokens"] = toInt(b["tokens"]) + r.Input + r.CacheW + r.CacheR + r.Output
+			if r.Cost != nil {
+				b["cost"] = toFloat(b["cost"]) + *r.Cost
+			}
+			if out[r.Provider] == nil {
+				out[r.Provider] = map[string]any{}
+			}
+			out[r.Provider][span] = b
+		}
+	}
+	return out
+}
+
+// LastFallback pointer for Ask.
+func (c *Chain) LF() *Use { return settings().LastFallbackGet() }
+
+// sortNames: deterministic small helper.
