@@ -171,7 +171,7 @@ last_api = [0.0]  # time of the last signed-in /api/ request: the deploy waits u
 USAGE_LOG = os.path.expanduser("~/.config/ga-claude-usage.log")
 DECISION_LOG = os.path.expanduser("~/.config/ga-claude-decisions.log")
 ASK_BUDGET = 90  # seconds for one decision, all providers together (Cloudflare cuts at 100)
-ASYNC_BUDGET = 600  # an async decision answers through polling, so slow models (Gemini 4 Hydrogen) get 10 min (user 2026-12-18)
+ASYNC_BUDGET = 900  # an async decision answers through polling; 15 min fits a 16k think on the Mac Ollama at ~21 tok/s (user 2026-12-20)
 JOBS_DIR = os.path.expanduser("~/.config/ga-ai-jobs")  # shared by both pods, so a poll may reach either one
 
 
@@ -306,7 +306,7 @@ def _secrets_raw():
 
 OLLAMA_URL = os.environ.get("OLLAMA_URL", "http://10.0.4.7:11434")  # fixed LAN IP of the owner's Mac
 OLLAMA_CTX = int(os.environ.get("OLLAMA_CTX", "40960"))  # the context the Mac's Ollama is set to; it cuts longer prompts silently
-OLLAMA_MAX_OUT = int(os.environ.get("OLLAMA_MAX_OUT", "8192"))  # thinking + answer, ~6.5 min at ~21 tok/s: moves may think long (user 2026-12-19), the 10 min budget still fits
+OLLAMA_MAX_OUT = int(os.environ.get("OLLAMA_MAX_OUT", "16384"))  # thinking + answer; 8k cut the Mac mid-thought while the same model on OpenRouter answered in 10-20k (user 2026-12-20). ~13 min at ~21 tok/s
 
 
 def secrets_file():
@@ -1253,6 +1253,8 @@ def ask(kind, payload, state, budget=ASK_BUDGET):
                     ai_now(result=(use["provider"], False, f"{e} {err}".strip()))
                 if "timed out" in str(out + err):
                     SLOW[use["provider"]] = time.monotonic() + SLOW_FOR
+                if "thinking cut" in str(out + err):
+                    SLOW[use["provider"]] = time.monotonic() + SLOW_FOR  # a ~7 min think that got cut: it goes last for a while too
                 if QUOTA.search(f"{e} {err} {out}"):
                     DOWN[use["provider"]] = time.monotonic() + DOWN_FOR  # out of quota/credit: stop spending decisions on it
                 errors.append(f"{use['provider']} {use['model']} after {time.monotonic() - t0:.0f} s: {type(e).__name__}: {e}"[:200] + " | " + (out + err)[-200:])

@@ -339,7 +339,7 @@ assert ans["note"] == "haiku" and "ollama asked anthropic" in ans["fallback"] an
 rs.post_json = real
 assert ol_calls[-1][1]["output_config"] == {"effort": "xhigh"}
 ch, thinking = rs.chain_status()
-assert ch[0]["provider"] == "ollama" and ch[-1]["provider"] == "openrouter-play" and ch[-1]["state"] == "slow" and thinking is None, ch  # same order as ask(): slow goes last
+assert ch[0]["provider"] == "anthropic" and any(c["provider"] == "ollama" and c["state"] == "slow" for c in ch) and thinking is None, ch  # the thinking cut demoted ollama like a timeout
 assert any(c["provider"] == "anthropic" and c["state"] == "ok" for c in ch), ch
 rs.ai_now(active={"provider": "ollama", "model": "qwen3.5:9b", "since": time.time() - 5})
 ch, thinking = rs.chain_status()
