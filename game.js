@@ -407,7 +407,7 @@
       const next=()=>{const r=queue.shift();if(!r){resolve();return;}const cells=E.rwsDestinations(state,unit,r,true);if(!cells.length){next();return;}exSelectHex(unit,cells,`${card.name}: ${r.name} · ${teamName(r.team)}`,h=>{if(!committed){commit();committed=true;}if(E.placeRws(state,r,h.q,h.r))moved.push(r);renderAll();next();},committed?null:finish,h=>exPlacementScore(unit,r,h),r);};next();return;
     }
   }
-  function exOfferChallenge(attacker,targets,done){
+  function exOfferChallenge(attacker,targets,done,weapon=null){
     const side=targets[0]?.team;if(!side||uniCombatBlocked(side)||E.responsesBlocked(attacker,targets,side)){done();return;}
     const native=E.challengePairs(state,targets,side,true);
     const usePair=(pair,next)=>{
@@ -422,6 +422,28 @@
       if(!pairs.length||!responseCardReady(side,"interception")){done();return;}
       const card=getTactic("interception",side);openResponse([card],()=>{closeModal();exChoose(side,pairs,"Interception",pair=>{useResponse(card);usePair(pair,done);},done,p=>`${p.unit.name} → ${p.defender.name||"Garrison"}`,p=>p.unit.hp-p.defender.hp);},done,{attacker,defenders:targets,inspectUnits:pairs.map(p=>p.unit),challengeGain:Math.max(...pairs.map(p=>p.unit.hp-p.defender.hp))});
     };
+    // The AI decides its own Challenge (user 2026-12-19: "it decides life or death, a turning point"): every swap it may make,
+    // with the odds on both units and where each one ends up. Interception swaps cost that card.
+    if(claudeActive(side)){
+      if(timedOut(side)){done();return;} // OPRG 6.9.7
+      const card=responseCardReady(side,"interception")?getTactic("interception",side):null;
+      const opts=[...native.map(p=>({p})),...(card?E.challengePairs(state,targets,side).filter(p=>!p.unit.challenge).map(p=>({p,card})):[])];
+      if(!opts.length){done();return;}
+      const odds=(t,w)=>{const st=w&&A.attackOutcomeStats?.(state,attacker,t,w,E);return st?`~${(+st.expectedTaken||0).toFixed(1)} dmg, kill ${Math.round((st.killChance||0)*100)}%`:"";};
+      const nm=t=>t.weapons?`${t.name} (HP ${t.hp}/${t.maxHp}, VP ${t.vp})`:t.entityType==="rws"?`RWS ${t.name} (HP ${t.hp})`:`your Garrison (HP ${t.hp}, 2 VP to the enemy if destroyed)`;
+      const options=opts.map(({p:{unit:c,defender:d},card:k},i)=>{
+        const before=odds(d,weapon),from={q:c.q,r:c.r},to={q:d.q,r:d.r};let after="",stakes="";
+        try{E.swapChallenge(c,d);after=odds(c,weapon);stakes=`after the swap ${c.name} stands at ${to.q},${to.r}${claudeHexStakes(c,c.q,c.r,claudeEnemyReach(c))}${d.weapons?`; ${d.name} stands at ${from.q},${from.r}${claudeHexStakes(d,d.q,d.r,claudeEnemyReach(d))}`:""}`;}finally{E.swapChallenge(c,d);}
+        return `C${i}: ${k?`[plays your Interception card] `:""}${c.name} (HP ${c.hp}/${c.maxHp}, VP ${c.vp}, at ${from.q},${from.r}) swaps with ${nm(d)} at ${to.q},${to.r} and takes this attack instead. If you pass: ${d.weapons?d.name:"the target"} takes it, ${before}. If you swap: ${c.name} takes it, ${after}. ${stakes}`;
+      });
+      claudeAsk("challenge",{step:"challenge",attacker:`${attacker.name} (HP ${attacker.hp}, team ${attacker.team}, at ${attacker.q},${attacker.r})`,weapon:weapon?`${weapon.name} (TL${weapon.timeline}, Strength ${weapon.strength}${weapon.aoe?", AoE":""})${weapon.textEn?" - "+weapon.textEn:""}`:undefined,
+        defenders:targets.map(nm),options},answer=>{
+        const o=opts[+(/^C(\d+)$/i.exec(String(answer?.use||""))?.[1]??-1)];
+        if(!o){done();return;}
+        if(o.card)showAiTacticCard(o.card,()=>{useResponse(o.card);usePair(o.p,done);});else usePair(o.p,done);
+      });
+      return;
+    }
     if(!native.length){tactic();return;}
     if(isAiTeam(side)&&Math.max(...native.map(p=>p.unit.hp-p.defender.hp))<3){tactic();return;}
     exChoose(side,native,"Challenge",pair=>usePair(pair,done),tactic,p=>`${p.unit.name} → ${p.defender.name||"Garrison"}`,p=>p.unit.hp-p.defender.hp,"Skip Ability");
@@ -1220,7 +1242,7 @@
           const defender=defenders.find(unit=>unit.id===button.dataset.neutralizeDefender);closeModal();resolveWith(defender);
         }));
       },next,{attacker,defenders,attackerHp:attacker.hp,attackerVp:attacker.vp||0,attackerUpgrades:totalUpgrades(attacker),neutralizeValue:isAiTeam(defendingTeam)&&Number.isFinite(weapon.strength)&&A.attackBoostValue?Math.max(...defenders.map(t=>A.attackBoostValue(state,attacker,[t],weapon,E,0,true)))+totalUpgrades(attacker)*18:undefined});
-    }));};
+    },weapon));};
     const attackingWindow=afterAttacker=>{
     if(attacker.zone!=="board"){onComplete(false);return;}
     if(!targets.some(t=>!t.weapons||t.zone==="board")){finishWindow();return;}
@@ -6145,9 +6167,9 @@
       out.push(`COMBINED: ${hitters.map(h=>h.e.name).join(" + ")} all act before you (tick ${myNext}+): kill ${Math.round(plain*100)}%${card?`, ${Math.round(card.k*100)}% if ${card.by} also plays ${card.name}`:""}`);
     }
     const engages=(()=>{try{Object.assign(unit,{q,r});return E.engagedEnemies(state,unit).map(e=>e.name);}finally{Object.assign(unit,at);}})();
-    // Your own Challenge units that could take a hit for this one here (the engine swaps one in when it has 3+ more HP than this unit).
+    // Your own Challenge units that could take a hit for this one here (the AI is asked when the attack comes).
     const cover=out.length?(()=>{try{Object.assign(unit,{q,r});return E.challengePairs(state,[unit],unit.team,true).map(p=>`${p.unit.name} HP${p.unit.hp}`);}finally{Object.assign(unit,at);}})():[];
-    if(cover.length)out.push(`cover: your ${cover.join(", ")} can Challenge (swap onto this hex before the roll and take the attack; the engine does it when that unit has 3+ more HP than you)`);
+    if(cover.length)out.push(`cover: your ${cover.join(", ")} can Challenge (swap onto this hex before the roll and take the attack; you are asked when an enemy attacks)`);
     return `${flags.length?` | contests ${flags.join(", ")}`:""}${engages.length?` | engages ${engages.join(", ")}`:""} | ${out.length?`danger (your HP ${unit.hp}): ${out.join("; ")}`:"safe: no enemy can attack or push you here next activation"}`;
   }
   // Response timing: what happens to the AI's defender if it passes now. Who can hit it again before it acts,
