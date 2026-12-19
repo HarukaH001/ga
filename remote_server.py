@@ -750,6 +750,7 @@ def post_json(url, body, headers, timeout):
 
 def run_api(provider, model, effort, prompt, key, system, timeout):
     """One call to an API provider -> (text, usage in Anthropic field names)."""
+    LAST_RAW["thinking"] = ""
     if provider in ("openrouter", "openrouter-play"):
         body = {
             "model": model,
@@ -772,6 +773,7 @@ def run_api(provider, model, effort, prompt, key, system, timeout):
             "output_tokens": u.get("completion_tokens") or 0,
             "cost": u.get("cost") if isinstance(u.get("cost"), (int, float)) else None,  # OpenRouter reports the USD it charged
         }
+        LAST_RAW["thinking"] = str(msg.get("reasoning") or "")[:40000]  # the raw reasoning, for the audit trail
         if not msg.get("content"):  # thinking models (GLM) can spend max_tokens on reasoning or answer there: say why, not just "no JSON"
             if first_json(str(msg.get("reasoning") or "")) is None:
                 err = ValueError(f"empty answer (finish_reason={choice.get('finish_reason')}, error={res.get('error') or choice.get('error')}, reasoning {len(str(msg.get('reasoning') or ''))} chars)")
@@ -805,6 +807,7 @@ def run_api(provider, model, effort, prompt, key, system, timeout):
             err.usage = usage
             raise err
         text = str((res.get("message") or {}).get("content") or "")
+        LAST_RAW["thinking"] = str((res.get("message") or {}).get("thinking") or "")[:40000]  # Ollama's think= output
         if res.get("done_reason") == "length" and first_json(text) is None:
             err = ValueError(f"thinking cut at {OLLAMA_MAX_OUT} tokens")  # ask() hands this decision to Claude Haiku
             err.usage = usage
@@ -830,6 +833,8 @@ def run_api(provider, model, effort, prompt, key, system, timeout):
         res = post_json("https://api.openai.com/v1/responses", body, {"authorization": "Bearer " + key}, timeout)
         text = "".join(c.get("text", "") for o in res.get("output", []) if o.get("type") == "message"
                        for c in o.get("content", []) if c.get("type") == "output_text")
+        LAST_RAW["thinking"] = "".join(s.get("text", "") for o in res.get("output", []) if o.get("type") == "reasoning"
+                                       for s in (o.get("summary") or []))[:40000]
         u = res.get("usage") or {}
         cached = (u.get("input_tokens_details") or {}).get("cached_tokens") or 0
         return text, {"input_tokens": (u.get("input_tokens") or 0) - cached, "cache_read_input_tokens": cached, "output_tokens": u.get("output_tokens")}
@@ -839,6 +844,7 @@ def run_api(provider, model, effort, prompt, key, system, timeout):
                     {"systemInstruction": {"parts": [{"text": system}]}, "contents": [{"role": "user", "parts": [{"text": prompt}]}], "generationConfig": gen},
                     {"x-goog-api-key": key}, timeout)
     parts = ((res.get("candidates") or [{}])[0].get("content") or {}).get("parts") or []
+    LAST_RAW["thinking"] = "".join(p.get("text", "") for p in parts if p.get("thought"))[:40000]
     u = res.get("usageMetadata") or {}
     cached = u.get("cachedContentTokenCount") or 0
     return "".join(p.get("text", "") for p in parts if not p.get("thought")), {
@@ -846,9 +852,11 @@ def run_api(provider, model, effort, prompt, key, system, timeout):
         "output_tokens": (u.get("candidatesTokenCount") or 0) + (u.get("thoughtsTokenCount") or 0)}
 
 
-def run_claude(prompt, tok, system="You are a helpful assistant.", timeout=240, use=None):
-    """One model call with the provider in use (or `use`: {provider, model, effort}) -> (text, error text)."""
+def run_claude(prompt, tok, system="You are a helpful assistant.", timeout=240, use=None, ctx=None):
+    """One model call with the provider in use (or `use`: {provider, model, effort}) -> (text, error text).
+    ctx: {kind, try} for the audit trail (None for the playbook review)."""
     use = use or settings()
+    t0 = time.monotonic()
     if use["provider"] != "claude-code":
         try:
             try:
@@ -859,14 +867,19 @@ def run_claude(prompt, tok, system="You are a helpful assistant.", timeout=240, 
                 # A guessed effort (no OpenRouter catalog) that this model rejects: ask again at its own default.
                 text, usage = run_api(use["provider"], use["model"], None, prompt, tok, system, timeout)
         except urllib.error.HTTPError as e:
-            return "", f"{use['provider']} HTTP {e.code}: " + e.read().decode(errors="replace")[:300]
+            err = f"{use['provider']} HTTP {e.code}: " + e.read().decode(errors="replace")[:300]
+            audit(use, system, prompt, "", err, t0, ctx)
+            return "", err
         except (OSError, ValueError) as e:
+            err = f"{use['provider']}: {e}"
+            audit(use, system, prompt, "", err, t0, ctx, usage=getattr(e, "usage", None))
             if getattr(e, "usage", None):
                 count_usage(e.usage, use, e.usage.get("cost"))
             elif isinstance(e, TimeoutError) or "timed out" in str(e):
                 # The provider still bills a call we gave up on. shortcut: input guessed at 4 chars/token, output unknown (not counted).
                 count_usage({"input_tokens": (len(system) + len(prompt)) // 4}, use)
-            return "", f"{use['provider']}: {e}"
+            return "", err
+        audit(use, system, prompt, text, "", t0, ctx, usage=usage)
         count_usage(usage, use, usage.get("cost"))  # DeepInfra reports its own cost
         player["game"]["model"] = use["model"]
         return text, ""
@@ -874,18 +887,50 @@ def run_claude(prompt, tok, system="You are a helpful assistant.", timeout=240, 
     eff = use.get("effort") or "low"
     # A bare system prompt, no tools, MCP servers or skills: about 7k tokens a call instead of 25k.
     cmd = [CLAUDE, "-p", "--tools", "", "--system-prompt", system, "--strict-mcp-config", "--disable-slash-commands", "--output-format", "json"] + ["--model", use["model"], "--effort", eff]
-    out = subprocess.run(cmd, input=prompt, capture_output=True, text=True, timeout=timeout, env=env, cwd=os.path.expanduser("~"))
+    try:
+        out = subprocess.run(cmd, input=prompt, capture_output=True, text=True, timeout=timeout, env=env, cwd=os.path.expanduser("~"))
+    except subprocess.TimeoutExpired as e:
+        audit(use, system, prompt, "", f"claude-code: timed out after {timeout} s", t0, ctx)
+        raise
     try:
         res = json.loads(out.stdout)
     except ValueError:
+        audit(use, system, prompt, out.stdout, out.stderr, t0, ctx)
         return out.stdout, out.stderr
     count_usage(res.get("usage") or {}, use, res.get("total_cost_usd"))  # Claude Code reports its own API-equivalent cost
     if res.get("modelUsage"):
         player["game"]["model"] = ", ".join(res["modelUsage"])
-    return str(res.get("result") or ""), out.stderr
+    text = str(res.get("result") or "")
+    audit(use, system, prompt, text, out.stderr, t0, ctx, usage=res.get("usage") or {})
+    return text, out.stderr
 
 
 USAGE_LEDGER = os.path.expanduser("~/.config/ga-usage.jsonl")  # one line per AI call: provider, model, tokens, estimated USD
+AUDIT_LOG = os.path.expanduser("~/.config/ga-ai-audit.jsonl")  # one line per model call: prompt, raw answer, thinking, tokens, duration (the audit trail)
+AUDIT_MAX = 60 * 1024 * 1024  # rotated to .old once, then rewritten: keep the newest audit only
+_audit_lock = threading.Lock()
+LAST_RAW = {"thinking": ""}  # the raw reasoning text of the last call, captured by run_api for the audit
+
+
+def audit(use, system, prompt, text, err, t0, ctx=None, usage=None):
+    """Append one model call to AUDIT_LOG: who, how long, what went in, what came back (thinking included), tokens.
+    The full prompt stays in the line, so prompt sizes and wording can be compared over time when tuning."""
+    entry = {"t": time.strftime("%Y-%m-%d %H:%M:%S"), "kind": (ctx or {}).get("kind"), "try": (ctx or {}).get("try"),
+             "provider": use["provider"], "model": use["model"], "effort": use.get("effort"),
+             "ms": int((time.monotonic() - t0) * 1000), "systemChars": len(system), "promptChars": len(prompt),
+             "usage": {k: int(usage.get(key) or 0) for k, key in (("input", "input_tokens"), ("cacheWrite", "cache_creation_input_tokens"), ("cacheRead", "cache_read_input_tokens"), ("output", "output_tokens"))} if usage else None,
+             "prompt": prompt, "out": str(text or "")[:40000], "thinking": str(LAST_RAW.get("thinking") or "")[:40000],
+             "err": str(err or "")[:400]}
+    try:
+        if os.path.getsize(AUDIT_LOG) > AUDIT_MAX:
+            os.replace(AUDIT_LOG, AUDIT_LOG + ".old")
+    except OSError:
+        pass
+    try:
+        with _audit_lock, open(AUDIT_LOG, "a", encoding="utf-8") as f:
+            f.write(json.dumps(entry, ensure_ascii=False) + "\n")
+    except OSError:
+        pass  # auditing must never break a game
 # Rough USD per million tokens (input, output) by model name; cache reads cost 10% of input, cache writes 125%.
 # shortcut: hand-kept list from public price pages (2026-12); unknown models show no cost. Update when prices change.
 PRICES = [(r"hydrogen", 1.50, 7.50), (r"flash-lite", .30, 2.50), (r"flash", .75, 3.75), (r"haiku", .10, .50), (r"sonnet", 2, 10), (r"opus", 4, 20), (r"fable", 10, 50),
@@ -1153,7 +1198,7 @@ def ask(kind, payload, state, budget=ASK_BUDGET):
             t0 = time.monotonic()
             ai_now(active={"provider": use["provider"], "model": use["model"], "since": time.time(), "kind": kind})
             try:
-                out, err = run_claude(prompt + (ASK_CLAUDE if use["provider"] == "ollama" and not helped else ""), token(use["provider"]), system, timeout=left, use=use)
+                out, err = run_claude(prompt + (ASK_CLAUDE if use["provider"] == "ollama" and not helped else ""), token(use["provider"]), system, timeout=left, use=use, ctx={"kind": kind, "try": n})
                 ans = first_json(out)
                 if not isinstance(ans, dict):
                     raise ValueError("no JSON in answer")
@@ -1351,7 +1396,7 @@ class Handler(SimpleHTTPRequestHandler):
             me = {"name": user["name"], "role": user["role"], "remix": REMIX, "google": user["google"], "googleClientId": access.google_client_id(), **({} if owner else {"locked": guest_default()})}
             self.send_json(me)
             return False
-        if path in ("/api/claude/guest", "/api/claude/token", "/api/access", "/api/access/invite", "/api/access/revoke") and not owner:
+        if path in ("/api/claude/guest", "/api/claude/token", "/api/claude/audit", "/api/access", "/api/access/invite", "/api/access/revoke") and not owner:
             self.send_json({"error": "owner only"}, 403)
             return False
         if path == "/api/claude/review" and not owner:
@@ -1483,6 +1528,23 @@ class Handler(SimpleHTTPRequestHandler):
             }
             chain, thinking = chain_status()
             return self.send_json({"hasToken": bool(token()), "keys": keys, "owner": owner, **cur, **player, **extra, "chain": chain, "thinking": thinking})
+        if url.path == "/api/claude/audit":
+            try:
+                n = min(500, max(1, int((parse_qs(url.query).get("n") or ["50"])[0])))
+            except ValueError:
+                n = 50
+            out = []
+            try:
+                with open(AUDIT_LOG, encoding="utf-8") as f:
+                    lines = f.readlines()
+                for line in lines[-n:]:
+                    try:
+                        out.append(json.loads(line))
+                    except ValueError:
+                        continue
+            except OSError:
+                pass
+            return self.send_json(out)
         if url.path == "/api/history":
             return self.send_json(match_history.listing(me=access.current().get("id")))
         if url.path == "/api/sync":
