@@ -113,12 +113,13 @@ func (c *Catalog) Models(keys map[string]string) map[string][]string {
 		if fresh {
 			changed = true
 		}
+		// never emit null: the page does ms.filter(...) on every value (Python gave [] too)
 		if p == "deepinfra" || p == "openrouter-play" {
 			out[p] = entryIDs(hit.Catalog)
 		} else if p != "openrouter" {
 			out[p] = latestOnly(hit.Models)
 		} else {
-			out[p] = hit.Models
+			out[p] = []string{}
 		}
 	}
 	if changed {
@@ -128,10 +129,10 @@ func (c *Catalog) Models(keys map[string]string) map[string][]string {
 	orCatalog := cache["openrouter"].Catalog
 	for p, ids := range out {
 		if p == "openrouter" {
+			out[p] = []string{}
 			continue
 		}
-		_ = ids
-		entries := catalogFor(p, out[p], cache[p].Catalog, orCatalog)
+		entries := catalogFor(p, ids, cache[p].Catalog, orCatalog)
 		out2 := []string{}
 		for _, e := range entries {
 			if e.GameCost != nil && *e.GameCost > 0.50 { // $5 must buy 10 games (user rule 2026-12-18)
