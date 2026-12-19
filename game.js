@@ -6537,7 +6537,7 @@
       const check=claudeForecast?.snap?claudeNextCheck(unit,claudeForecast):null,f=check?.ok?claudeForecast:null;
       if(f){
         claudeForecastStreak++;
-        addLog(`AI · ${unit.name} เล่นตามแผนที่เดาไว้ ไม่ต้องถาม AI ใหม่${f.note?` · ${f.note}`:""}`);
+        addLog(`AI · ${unit.name} เล่นตามแผนที่เดาไว้ — engine เล่นต่อจากแผนเดิม ไม่ได้ถาม AI รอบใหม่${f.note?` · ${String(f.note).slice(0,120)}${String(f.note).length>120?"…":""}`:""}`);
         claudePlan={move:Array.isArray(f.move)?f.move:null,action:{tactic:f.tactic||null,command:f.command||null,commandHex:f.commandHex||null,primary:f.primary||"energize",freeMoves:f.freeMoves},fromForecast:true};
         aiAdvance(unit,()=>aiWaitForSettled(unit,afterAdvance));
         return; // the plan survives (aiFinishTurn re-snapshots it), so it can replay again
