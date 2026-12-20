@@ -5,6 +5,7 @@ package settings
 
 import (
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -38,9 +39,31 @@ type useJSON struct {
 	Effort   string `json:"effort,omitempty"`
 }
 
-type guestAllowEntry struct {
-	Provider string `json:"provider"`
-	Model    string `json:"model"`
+// guestAllowEntry accepts BOTH on-disk shapes: Python wrote [["provider","model"]] arrays;
+// object forms {"provider","model"} are tolerated too.
+type guestAllowEntry [2]string
+
+func (p *guestAllowEntry) UnmarshalJSON(b []byte) error {
+	var arr []string
+	if err := json.Unmarshal(b, &arr); err == nil {
+		if len(arr) >= 2 {
+			p[0], p[1] = arr[0], arr[1]
+		}
+		return nil
+	}
+	var obj struct {
+		Provider string `json:"provider"`
+		Model    string `json:"model"`
+	}
+	if err := json.Unmarshal(b, &obj); err == nil {
+		p[0], p[1] = obj.Provider, obj.Model
+		return nil
+	}
+	return errors.New("bad guestAllow entry")
+}
+
+func (p guestAllowEntry) MarshalJSON() ([]byte, error) {
+	return json.Marshal([]string{p[0], p[1]})
 }
 
 func (s *Store) load() file {
@@ -125,9 +148,9 @@ func (s *Store) GuestAllowGet() [][2]string {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	f := s.load()
-	var out [][2]string
+	out := make([][2]string, 0, len(f.GuestAllow))
 	for _, e := range f.GuestAllow {
-		out = append(out, [2]string{e.Provider, e.Model})
+		out = append(out, [2]string{e[0], e[1]})
 	}
 	return out
 }
@@ -138,7 +161,7 @@ func (s *Store) GuestAllowSet(pairs [][2]string) {
 	f := s.load()
 	f.GuestAllow = nil
 	for _, p := range pairs {
-		f.GuestAllow = append(f.GuestAllow, guestAllowEntry{Provider: p[0], Model: p[1]})
+		f.GuestAllow = append(f.GuestAllow, guestAllowEntry{p[0], p[1]})
 	}
 	s.save(f)
 }
