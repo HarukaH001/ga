@@ -4,9 +4,11 @@ package main
 
 import (
 	"fmt"
+	"hash/fnv"
 	"net/http"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
@@ -30,8 +32,9 @@ func main() {
 
 	// Remix shown on the title screen ("Fork ... Remix ..."): CodeVersion is bumped manually in
 	// this file per release; the git short hash comes from the repo the server serves, so a stale
-	// page vs a fresh deploy is visible at a glance (user 2026-12-20).
-	remix := CodeVersion + "-" + gitShort(cfg.RepoDir())
+	// page vs a fresh deploy is visible at a glance (user 2026-12-20). The client hash covers the
+	// served JS/HTML/CSS so a JS-only deploy still changes the remix and stale tabs self-heal.
+	remix := CodeVersion + "-" + gitShort(cfg.RepoDir()) + clientHash(cfg.StaticDir)
 
 	accessStore := access.New(cfg.AccessFile)
 	historyStore, err := history.New(cfg.GamesDir)
@@ -99,6 +102,25 @@ func gitShort(repoDir string) string {
 		return "unknown"
 	}
 	return strings.TrimSpace(string(out))
+}
+
+// clientHash: FNV-1a over the relative path, size and mtime of every served .js/.html/.css file,
+// so a JS-only deploy (no binary change, same commit) still shifts the remix and the stale-tab
+// self-heal (probe → reload) kicks in like a full deploy does.
+func clientHash(staticDir string) string {
+	h := fnv.New64a()
+	_ = filepath.Walk(staticDir, func(path string, info os.FileInfo, err error) error {
+		if err != nil || info.IsDir() {
+			return nil
+		}
+		ext := filepath.Ext(path)
+		if ext != ".js" && ext != ".html" && ext != ".css" {
+			return nil
+		}
+		fmt.Fprintf(h, "%s:%d:%d;", path, info.Size(), info.ModTime().UnixNano())
+		return nil
+	})
+	return fmt.Sprintf("%08x", h.Sum64()&0xffffffff)
 }
 
 func homeDir() string {
