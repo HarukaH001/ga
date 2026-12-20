@@ -3,33 +3,7 @@
 // clocks/faction boxes are where the mobile overlap complaints came from — user 2026-12-20).
 import { test, expect } from "@playwright/test";
 import { layoutIssues, fmtIssues, watchErrors, ownerSession } from "./helpers.mjs";
-
-
-// startMatch drives the real start flow; returns the engine state. The 1/2 PLAYER entries are
-// invisible hotspots layered over the title artwork (the browser pane's evaluate-click worked
-// where locator clicks never pass actionability) — that one step goes through the DOM directly.
-export async function startMatch(page) {
-  await page.goto("/");
-  await page.evaluate(() => document.querySelector("#title-one-player")?.click());
-  // my team: the first preset card (E.F.S.F.)
-  await page.getByRole("button", { name: /E\.F\.S\.F\./ }).first().click();
-  // the AI's team: the ZEON card on the opposing-team screen
-  await page.getByRole("button", { name: /^ZEON/ }).first().click();
-  // scenario: Sleeping Leviathan (the map card)
-  await page.getByRole("button", { name: /SLEEPING LEVIATHAN/ }).first().click();
-  // the hot-seat handoff may hold the screen: open commands
-  const pass = page.locator("#pass-overlay");
-  await pass.waitFor({ state: "detached", timeout: 20_000 }).catch(() => {});
-  const openBtn = page.locator("#pass-overlay button:visible");
-  if (await openBtn.count()) await openBtn.first().click();
-  await expect
-    .poll(async () => await page.evaluate(() => globalThis.GA_BRIDGE?.state?.()?.status), { timeout: 20_000 })
-    .toBe("playing");
-  return await page.evaluate(() => {
-    const st = globalThis.GA_BRIDGE.state();
-    return { phase: st.phase, round: st.round, units: st.units.length };
-  });
-}
+import { startMatch } from "./match-helper.mjs";
 
 for (const width of [undefined, 390]) {
   const tag = width ? "390px" : "default";

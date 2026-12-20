@@ -2,7 +2,7 @@
    behind them (user 2026-12-20 — the popup covered the hexes). Verified on a real 390px match. */
 import { test, expect } from "@playwright/test";
 import fs from "node:fs";
-import { startMatch } from "./game.spec.mjs";
+import { startMatch } from "./match-helper.mjs";
 
 test(`choice modal docks to the bottom on a phone`, async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
