@@ -180,6 +180,7 @@
 
   // ---------- SETTING ----------
   function renderAgent() {
+    try {
     const box = settings.querySelector(".agent-setup");
     box.hidden = !st?.owner;
     if (!st?.owner) return;
@@ -196,8 +197,12 @@
     const used = Object.entries(st.usage || {});
     box.querySelector(".agent-usage").innerHTML = used.length ? `<table class="usage-table"><tr><th></th><th>วันนี้</th><th>เดือนนี้</th><th>ทั้งหมด</th></tr>${used.map(([p, u]) => `<tr><th>${esc(P[p]?.label || p)}</th><td>${fmt(u.today)}</td><td>${fmt(u.month)}</td><td>${fmt(u.all)}</td></tr>`).join("")}</table>` : `<p class="home-hint">ยังไม่มีการใช้งาน</p>`;
 
-    const all = Object.entries(st.models || {}).flatMap(([p, ms]) => ms.filter(m => !WEAK.test(m)).map(m => [p, m]));
-    const d = st.guestDefault || {}, allowed = new Set((st.guestAllow || []).map(a => a.join("|")));
+    // models: {provider: [ids]} — tolerate missing providers
+    const all = Object.entries(st.models || {}).flatMap(([p, ms]) => (ms || []).filter(m => !WEAK.test(m)).map(m => [p, m]));
+    const d = st.guestDefault || {};
+    // guestAllow entries: standard {provider, model} objects (arrays from the old API tolerated)
+    const pairKey = a => Array.isArray(a) ? a.join("|") : `${a.provider}|${a.model}`;
+    const allowed = new Set((st.guestAllow || []).map(pairKey));
     const opts = all.length ? all : (d.provider && d.model ? [[d.provider, d.model]] : []);
     const gp = guestProv && opts.some(([p]) => p === guestProv) ? guestProv : (opts.some(([p]) => p === d.provider) ? d.provider : (opts[0]?.[0] || ""));
     const gm = opts.some(([p, m]) => p === gp && p === d.provider && m === d.model)
@@ -222,7 +227,12 @@
       <select data-lfmodel aria-label="Fallback model">${lfOpts.filter(([p]) => p === lp).map(([p, m]) => `<option value="${esc(p)}|${esc(m)}" ${p === lp && m === lm ? "selected" : ""}>${esc(m)}</option>`).join("")}</select>
       ${lfEfforts.length ? `<select data-lfeff aria-label="Fallback effort">${lfEfforts.map(v => `<option value="${esc(v)}" ${v === lf.effort ? "selected" : ""}>${v}</option>`).join("")}</select>` : ""}
       <button type="button" class="action-btn" data-save-fallback>บันทึก Fallback</button>`;
+    } catch (e) {
+      const m = settings.querySelector(".agent-setup .home-msg");
+      if (m) m.textContent = "แสดงผล Agent setup ไม่ได้: " + String(e?.message || e).slice(0, 120);
+    }
   }
+
 
 
 
@@ -276,5 +286,17 @@
   settings.addEventListener("input", e => { const r = e.target.closest("[data-volume]"); if (r) { B().setVolume(r.dataset.volume, r.value / 100); r.nextElementSibling.value = `${r.value}%`; } });
   // Random map on the game's own scenario screen (used when the scenario is chosen after the teams).
   $("#scenario-select-random")?.addEventListener("click", () => document.querySelector(`#scenario-select [data-scenario="${randomMap()}"]`)?.click());
-  $("#title-settings")?.addEventListener("click", async () => { showVolume(); await refresh(); renderAgent(); settings.showModal(); });
+  // SETTING opens immediately; agent data loads into it after (standard dialog practice —
+  // a failed fetch/render must never leave the button dead, user 2026-12-20).
+  $("#title-settings")?.addEventListener("click", () => { showVolume(); settings.showModal(); loadAgent(); });
+  async function loadAgent() {
+    const msg = settings.querySelector(".agent-setup .home-msg");
+    try {
+      await refresh();
+      renderAgent();
+      if (msg) msg.textContent = "";
+    } catch (e) {
+      if (msg) msg.textContent = "โหลดข้อมูล AI ไม่สำเร็จ: " + String(e?.message || e).slice(0, 120);
+    }
+  }
 })();
