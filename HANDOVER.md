@@ -18,18 +18,19 @@
 | `dd0835f` | **Ollama "no key"**: Enabled()/order() ใช้ token file ล้วน แต่ Mac model ไม่มีความลับ (URL คือตัวตน — Keys/KeyMap รู้แล้ว Enabled ไม่รู้) + unit ของ Go ไม่มี env OLLAMA_URL → ตอนนี้ URL-only ผ่านทุกทาง |
 | `e44c1bc` | **แก้ layout มือถือ** ด้วยไม้บรรทัดจริง (spec วัด overflow เชิงตัวเลข): topbar สองบรรทัด นาฬิกาเลิกลอยทับชื่อ, ชื่อทีม ellipsis, pill offline ตัด, modal eyebrow ตัดคำสวย + ปุ่ม wrap, styles.css v54 |
 
-## 1. Playwright e2e (32/32 เขียว: desktop + mobile 390px)
+## 1. Playwright e2e (36/36 เขียว: desktop + mobile 390px)
 
 - `tests/e2e/` — scratch Go server (HOME ใหม่หมด, seed owner session `e2e-owner-token`, fake keys, catalog cache อุ่น, fixture DB จาก Pi ผ่าน `fetch-fixture-db.sh` — gitignored)
 - `layout.spec` — ทุกจอต้อง zero viewport-overflow + zero clipped text (title / PLAY visitor+owner / SETTING / HISTORY × 2 widths)
-- `game.spec` — เริ่มเกม VS BOT จริงผ่าน UI (1 PLAYER = hotspot ล่องหน → คลิกผ่าน DOM) + จอเกมไม่ล้น + **replay จาก snapshot ที่เกมบันทึกเอง จน count = "N / N"** ✓
+- `game.spec` — เริ่มเกม VS BOT จริงผ่าน UI (1 PLAYER = hotspot ล่องหน → คลิกผ่าน DOM) + จอเกมไม่ล้น + **replay จาก snapshot ที่เกมบันทึกเอง จน count = "N / N"** ✓ + **re-run: สตรีมที่บันทึก ย้อนเล่นใหม่ได้ log prefix เดิมเป๊ะ** ✓
 - `old-games-replay.spec` — **log replay จนจบทุกเกมเก่า** (25 เกม, เดินทันทีด้วยการคลิก fwd ซ้ำ, N/N + ไม่มี exception)
-- รัน: `npx playwright test` (webServer บูตเอง) · `--project=mobile/desktop`
+- รัน: `npx playwright test` (webServer บูตเอง) · `--project=mobile/desktop` · owner session ใส่ผ่าน addInitScript (ownerSession helper)
 
 ## 2. คิวที่เหลือ
 
-1. **Re-run driver**: เริ่มเกมใหม่จาก record แล้วป้อน commands+rand ที่บันทึกไว้ (data layer พร้อม: CMD.tape/CMD.log ใน game.js + record fields commands/rand; entry point ต้องเปิด startGame แบบ programmatic) — ระหว่างนี้ replay แบบ snapshot (restoreGame ต่อ activation) ครอบ "replay จนจบ" แล้ว ✓ และ log replay เดินทุกเกมเก่าแล้ว ✓
+1. **Capture ส่วนที่เหลือของ input** เพื่อ re-run เกม claude/cc ได้ด้วย: บันทึกคำตอบของ AI ฝั่ง remote ต่อเทิร์น (ตอนนี้ re-run รองรับ bot/hotseat เท่านั้น — claude/cc ปฏิเสธอย่างสุภาพและชี้ไปที่ snapshot replay) + hook ที่เหลือ: command dock / tactic hand / openResponse (pattern เดียวกับ exChoose/exPickHex/placeMove ที่ทำแล้ว)
 2. จูน threshold ของ AUTO effort จาก log จริง (GA_AUTO_CLEAR_RATIO/GA_AUTO_CLOSE_RATIO/GA_AUTO_ENDGAME_TICKS) หลังมีเกมเล่นด้วย routing สะสมพอ — ประกาศ source-of-truth ระหว่าง allowed actions กับ action sets ใน harness ด้วย (ค้างจาก Gemini spec)
+3. Re-run ของเกมที่ใช้ **custom teams**: record อ้าง faction id ที่อยู่ใน localStorage ของเครื่องตอนเล่น — re-run ข้ามเครื่องต้องฝัง deck ลง record ด้วย (sides[].deck มีอยู่แล้ว รอ driver อ่าน)
 3. ประกาศเลิกใช้ effort ของ guest default ที่เหลือใน SETTING (ตอนนี้ซ่อนเมื่อ AUTO เปิดแล้ว ✓ แต่ field ยังเก็บ — ตัดได้เมื่อยืนยันว่าไม่ rollback)
 
 ## 3. ข้อควรจำ
