@@ -87,7 +87,19 @@ func settings() SettingsStore { return settingsStore }
 
 // --- accessors the routes read ---
 
+// CurrentPick: what the owner last picked.
 func (c *Chain) CurrentPick() Use { return settings().GetSettings() }
+
+// DefaultPick: what status shows before the owner ever picked — Python (remote_server.py:133):
+// the first provider with a key and its default model, else claude-code/sonnet.
+func (c *Chain) DefaultPick() Use {
+	for _, p := range providerOrder {
+		if c.Token(p.Name) != "" {
+			return Use{Provider: p.Name, Model: p.DefaultModel}
+		}
+	}
+	return Use{Provider: "claude-code", Model: "sonnet"}
+}
 func (c *Chain) SaveSettings(provider, model, effort string) {
 	settings().SaveSettings(Use{Provider: provider, Model: model, Effort: effort})
 }
@@ -207,15 +219,15 @@ func (c *Chain) GameUsage() map[string]any {
 	return c.player.Game
 }
 
-// Snapshot: the per-game facts saved with a finished match record.
+// Snapshot: the per-game facts saved with a finished match record — Python writes the CURRENT
+// pick as "<model> <effort>" (remote_server.py:1801), the decisions list and the usage totals.
 func (c *Chain) Snapshot() map[string]any {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	model := ""
-	if g := c.player.Game; g != nil {
-		model, _ = g["model"].(string)
+	cur := settings().GetSettings()
+	return map[string]any{
+		"model":     strings.TrimSpace(cur.Model + " " + cur.Effort),
+		"decisions": c.player.Decisions,
+		"usage":     c.player.Game,
 	}
-	return map[string]any{"model": model, "decisions": c.player.Decisions, "usage": c.player.Game}
 }
 
 // NewGame: a squad request starts a game — log the last game's totals and reset.

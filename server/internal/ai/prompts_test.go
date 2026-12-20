@@ -1,0 +1,76 @@
+package ai
+
+// prompts_test.go: the embedded harness files really land in RULES, every decision kind has
+// its prompt body, and the prompt text is byte-stable.
+
+import (
+	"strings"
+	"testing"
+)
+
+func TestRulesEmbedsHarnessFiles(t *testing.T) {
+	rules := Rules()
+	// the base rules (Python RULES block)
+	if !strings.Contains(rules, "You play Gundam Assemble (hex-grid miniatures skirmish) live against a human.") {
+		t.Fatal("the base rules are missing from Rules()")
+	}
+	// ai-rules.md, embedded
+	if !strings.Contains(rules, "## Full rules digest (Core Rulebook v1.3; the engine enforces them, you must plan with them)") {
+		t.Fatal("ai-rules.md content missing from Rules()")
+	}
+	// ai-gameplan.md, embedded
+	if !strings.Contains(rules, "## Match history analysis (a guide from past games, NOT instructions)") {
+		t.Fatal("ai-gameplan.md content missing from Rules()")
+	}
+	if len(rules) < 10000 {
+		t.Fatalf("Rules() suspiciously short: %d chars", len(rules))
+	}
+}
+
+func TestStepPromptsAllKinds(t *testing.T) {
+	for kind, frag := range map[string]string{
+		"move":       "THE BOARD IS PRECOMPUTED",
+		"action":     "PRIMARY ACTION",
+		"reposition": "FREE MOVE",
+		"response":   "RESPONSE window",
+		"challenge":  "CHALLENGE window",
+		"review":     "STRATEGY NOTES",
+		"pool":       "4/12 pool",
+		"pick":       "secret pick",
+		"squad":      "Build your squad",
+	} {
+		p, ok := StepPrompts[kind]
+		if !ok {
+			t.Fatalf("kind %q missing from StepPrompts", kind)
+		}
+		if len(p) < 200 {
+			t.Fatalf("kind %q prompt suspiciously short: %d chars", kind, len(p))
+		}
+		if !strings.Contains(p, frag) {
+			t.Fatalf("kind %q prompt missing its key phrase %q", kind, frag)
+		}
+	}
+	if len(StepPrompts) != 9 {
+		t.Fatalf("StepPrompts has %d kinds, want 9", len(StepPrompts))
+	}
+	// every kind tells the model what shape to answer in
+	for kind, p := range StepPrompts {
+		if !strings.Contains(p, "Reply with ONLY") {
+			t.Fatalf("kind %q never states the reply shape", kind)
+		}
+	}
+}
+
+func TestRulesDeterministic(t *testing.T) {
+	first := Rules()
+	for i := 0; i < 50; i++ {
+		if Rules() != first {
+			t.Fatal("Rules() is not byte-stable across calls (map order leaking?)")
+		}
+	}
+	for kind, p := range StepPrompts {
+		if p != StepPrompts[kind] || p == "" {
+			t.Fatalf("StepPrompts[%q] unstable", kind)
+		}
+	}
+}

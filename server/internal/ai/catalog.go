@@ -370,7 +370,7 @@ func orEfforts(r any) []string {
 	sup, has := m["supported_efforts"].([]any)
 	levels := map[string]bool{}
 	if !has {
-		for _, e := range order[:5] {
+		for _, e := range order[:6] { // the twin offers EFFORT_ORDER[:6] when the catalog says nothing (xhigh included)
 			levels[e] = true
 		}
 	} else {
@@ -507,6 +507,11 @@ func ptr(f float64) *float64 { return &f }
 // latestOnly: the newest chat model of each family, specialised models dropped.
 var specialRE = regexp.MustCompile(`(?i)(^|[-.])(tts|audio|native|realtime|transcribe|image|imagen|veo|lyria|embed\w*|search|instruct|robotics|computer|live|aqa|learnlm|gemma|codex|deep|research|moderation|dall|whisper|sora)([-.]|$)`)
 
+// latestOnly: the newest chat model of each family, specialised models dropped — and dated
+// snapshots, previews and -latest aliases (the twin drops them BEFORE grouping; if that empties
+// everything, it falls back to every non-special id).
+var datedRE = regexp.MustCompile(`preview|exp|latest|\d{8}|\d{4}-\d{2}-\d{2}`)
+
 func latestOnly(ids []string) []string {
 	type famEntry struct {
 		ver [2]int
@@ -515,7 +520,7 @@ func latestOnly(ids []string) []string {
 	fams := map[string]famEntry{}
 	var order []string
 	for _, id := range ids {
-		if specialRE.MatchString(id) {
+		if specialRE.MatchString(id) || datedRE.MatchString(id) {
 			continue
 		}
 		parts := strings.FieldsFunc(id, func(r rune) bool { return r == '-' || r == '.' })
@@ -546,10 +551,23 @@ func latestOnly(ids []string) []string {
 			topVer = f.ver
 		}
 	}
+	if len(fams) == 0 { // every id was dated/special: keep all non-special ids (the twin's fallback)
+		out := []string{}
+		for _, id := range ids {
+			if !specialRE.MatchString(id) {
+				out = append(out, id)
+			}
+		}
+		sort.Strings(out)
+		return out
+	}
+	// within one major version of the provider's newest (the twin's docstring: a whole major
+	// version behind is dropped — num()'s .9 edge would keep a 4.9 beside a 5.5, but that
+	// contradicts the docstring; the stricter major-gate is the intended rule)
 	out := []string{}
 	for _, fam := range order {
 		f := fams[fam]
-		if f.ver[0] >= topVer[0] { // within one major version of the provider's newest
+		if f.ver[0] >= topVer[0] {
 			out = append(out, f.id)
 		}
 	}

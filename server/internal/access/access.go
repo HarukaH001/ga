@@ -315,12 +315,12 @@ func (a *Access) GoogleLogin(claims map[string]any, code, pid string) (string, e
 		}
 		rec = User{Name: clamp30(strings.Join(strings.Fields(given), " ")), Role: "owner", PID: hashToken(sess)[:12]}
 	} else {
-		inv, hit := d.Invites[code]
+		inv, hit := d.Invites[hashToken(code)] // invites are stored under sha256(code), like the Python twin
 		now := time.Now().Unix()
 		if code == "" || !hit || int64(inv.Expires) <= now || inv.PID != "" {
 			return "", errors.New("not allowed")
 		}
-		delete(d.Invites, code)
+		delete(d.Invites, hashToken(code)) // stored under the hash (single-use)
 		name := toString(claims["given_name"])
 		if name == "" {
 			name = toString(claims["name"])
@@ -369,8 +369,12 @@ func (a *Access) Lookup(cookieHeader string) *Session {
 }
 
 type Person struct {
-	ID, Name, Role, Email, Created string
-	Devices                        int
+	ID      string `json:"id"`
+	Name    string `json:"name"`
+	Role    string `json:"role"`
+	Email   string `json:"email"`
+	Created string `json:"created"`
+	Devices int    `json:"devices"`
 }
 
 // Listing: {users, pendingInvites} — grouped per person, device count excludes logged-out sessions.

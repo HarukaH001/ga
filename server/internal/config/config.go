@@ -99,6 +99,7 @@ func Load() *Config {
 		AAFile:         filepath.Join(cfgDir, "ga-aa.json"),
 		AADefaults:     aaDef,
 		APIVersionJS:   apiJS,
+		StaticDir:      staticDir,
 		OwnerEmail:     os.Getenv("GA_OWNER_EMAIL"),
 		GoogleClientID: os.Getenv("GA_GOOGLE_CLIENT_ID"),
 		PublicURL:      os.Getenv("GA_PUBLIC_URL"),

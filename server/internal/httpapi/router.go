@@ -85,8 +85,15 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("x-robots-tag", "noindex, nofollow")
 	w.Header().Set("referrer-policy", "strict-origin")
 
+	// The invite page serves both signed-in and anonymous visitors (Python remote_server.py:1501):
+	// a friend opens the link before having an account, a player re-opens it after accepting.
+	if strings.HasPrefix(path, "/i/") && (r.Method == http.MethodGet || r.Method == http.MethodPost) {
+		s.invitePage(w, r, strings.TrimPrefix(path, "/i/"))
+		return
+	}
+
 	if user == nil {
-		if strings.HasPrefix(path, "/api/") || strings.HasPrefix(path, "/i/") {
+		if strings.HasPrefix(path, "/api/") {
 			if r.Method == http.MethodGet && s.Access.GoogleClientID() != "" {
 				w.Header().Set("location", "/login")
 				w.WriteHeader(303)
@@ -100,7 +107,23 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if strings.HasPrefix(path, "/api/") {
-		w.Header().Set("x-api-version", strconv.Itoa(s.APIVer)) // standard response header; staleness is handled by the remix self-heal
+		// API version gate (Python end_headers / ROLLOUT.md): current passes; a newer client
+		// gets 426 (the page says "new version" and reloads); an older one is still served with
+		// the deprecated marker (the page reloads itself when no game is running).
+		v := s.APIVer
+		if hv := r.Header.Get("x-ga-api"); hv != "" {
+			if n, err := strconv.Atoi(hv); err == nil {
+				v = n
+			}
+		}
+		w.Header().Set("x-api-version", strconv.Itoa(s.APIVer))
+		if v > s.APIVer {
+			writeJSON(w, map[string]any{"error": "newer version deployed", "api": s.APIVer}, 426)
+			return
+		}
+		if v < s.APIVer {
+			w.Header().Set("x-ga-api-deprecated", strconv.Itoa(s.APIVer))
+		}
 		s.LastAPI = time.Now()
 		s.routeAPI(w, r, *user, path)
 		return
@@ -150,7 +173,7 @@ func (s *Server) routeAPI(w http.ResponseWriter, r *http.Request, user access.Se
 		writeJSON(w, out, 200)
 	case path == "/api/logout" && r.Method == http.MethodPost:
 		s.Access.Logout(user.Token)
-		s.setSessionCookie(w, r, "-", 0)
+		s.setSessionCookie(w, r, "-", -1) // -1 = delete: MaxAge 0 is omitted by Go and clears nothing
 		writeJSON(w, map[string]any{"ok": true}, 200)
 	case path == "/api/claude/pubkey":
 		writeJSON(w, map[string]any{"spki": s.E2EE.PublicSPKI()}, 200)

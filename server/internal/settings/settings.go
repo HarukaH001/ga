@@ -210,8 +210,13 @@ func (s *Store) RecentGames(h *history.Store) string {
 }
 
 func fmtVP(v any) string {
-	if f, ok := v.(float64); ok {
-		return strconv.Itoa(int(f))
+	switch n := v.(type) {
+	case float64:
+		return strconv.Itoa(int(n))
+	case int64: // modernc.org/sqlite returns INTEGER columns as int64 (history.Listing scans vp into any)
+		return strconv.Itoa(int(n))
+	case int:
+		return strconv.Itoa(n)
 	}
 	return "?"
 }

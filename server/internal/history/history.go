@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -79,7 +80,11 @@ func (s *Store) importLegacy() {
 			continue
 		}
 		res, _ := data["result"].(map[string]any)
-		saved := fmt.Sprintf("%s-%s-%s %s:%s:%s", gid[:4], gid[4:6], gid[6:8], gid[9:11], gid[11:13], gid[13:15])
+		// legacy game files may have any name — guard the slice before formatting the saved stamp
+		saved := gid
+		if len(gid) >= 15 && gid[8] == '-' {
+			saved = fmt.Sprintf("%s-%s-%s %s:%s:%s", gid[:4], gid[4:6], gid[6:8], gid[9:11], gid[11:13], gid[13:15])
+		}
 		data["legacy"] = true
 		data["id"] = gid
 		data["saved"] = saved
@@ -179,7 +184,7 @@ func (s *Store) Get(id string) (map[string]any, error) {
 
 // Save stores a finished game and returns its id. extra: server-side facts (decisions, model, usage, replay).
 func (s *Store) Save(record, extra map[string]any, who map[string]string) string {
-	gid := time.Now().Format("20060102-150405") + fmt.Sprintf("-%03d", time.Now().UnixMilli()%1000)
+	gid := time.Now().Format("20060102-150405") + fmt.Sprintf("-%03d", time.Now().UnixMilli()%1000) + "-" + fmt.Sprintf("%03x", time.Now().UnixNano()%4096) // ms + nanos: two saves in one millisecond must not collide
 	data := map[string]any{}
 	for k, v := range record {
 		data[k] = v
@@ -200,7 +205,7 @@ func (s *Store) Save(record, extra map[string]any, who map[string]string) string
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	_, _ = s.db.Exec("INSERT INTO games(id,saved,mode,ai_mode,model,scenario,winner,fed_name,zeon_name,fed_player,zeon_player,fed_vp,zeon_vp,record,pid,player_name) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
-		gid, data["saved"], data["mode"], data["ai_mode"], data["model"], data["scenarioName"], data["winner"],
+		gid, data["saved"], data["mode"], data["aiMode"], data["model"], data["scenarioName"], data["winner"],
 		side("fed", "name"), side("zeon", "name"), side("fed", "player"), side("zeon", "player"), vp["fed"], vp["zeon"],
 		string(rec), who["id"], who["name"])
 	if sess, ok := data["session"].(string); ok && sess != "" {
@@ -228,6 +233,8 @@ func (s *Store) TypicalGameTokens() (float64, float64, bool) {
 	if len(ins) < 3 {
 		return 0, 0, false
 	}
+	sort.Float64s(ins)
+	sort.Float64s(outs) // median of sorted values, like the twin (query order is newest-first)
 	med := func(xs []float64) float64 { return xs[len(xs)/2] / 1e6 }
 	return med(ins), med(outs), true
 }
@@ -535,15 +542,25 @@ func (s *Store) PrefSet(pid, key string, value any) {
 	_, _ = s.db.Exec("INSERT OR REPLACE INTO prefs VALUES(?,?,?)", pid, key, string(b))
 }
 
+// PrefGetString: the row may hold a JSON-encoded string (the old double-encoded shape) or the
+// raw string (PrefSetString stores raw, matching Python's single encode) — decode when it parses,
+// else return the row as-is; both conventions yield the same string to the caller.
 func (s *Store) PrefGetString(pid, key string) string {
 	if v, ok := s.PrefGet(pid, key); ok {
 		var out string
 		if json.Unmarshal([]byte(v), &out) == nil {
 			return out
 		}
+		return v // raw string (PrefSetString): not JSON, hand it back unchanged
 	}
 	return ""
 }
 
 // PrefSetString / PrefSetAny helpers used by the settings routes.
-func (s *Store) PrefSetString(pid, key, value string) { s.PrefSet(pid, key, value) }
+// PrefSetString stores the raw string (Python's pref_set wrote plain strings; PrefSet's json
+// round-trip double-encodes them and the guest-pick reader decodes once — the pick never read back).
+func (s *Store) PrefSetString(pid, key, value string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	_, _ = s.db.Exec("INSERT OR REPLACE INTO prefs VALUES(?,?,?)", pid, key, value)
+}

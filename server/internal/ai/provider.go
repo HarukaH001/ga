@@ -96,6 +96,9 @@ func usageOf(u map[string]any, cost *float64) map[string]int {
 			cached = int(f)
 		}
 	}
+	if cached == 0 { // Anthropic reports cache reads at the top level; the twin normalizes every provider to cached_tokens
+		cached = get("cache_read_input_tokens")
+	}
 	out := map[string]int{
 		"input":      get("input_tokens") - cached,
 		"cacheWrite": get("cache_creation_input_tokens"),
@@ -463,6 +466,14 @@ func toString(v any) string {
 func clip(s string, n int) string {
 	if len(s) > n {
 		return s[:n]
+	}
+	return s
+}
+
+// tail: the LAST n chars — the reasoning handoff sends where the cut model left off, not its opening.
+func tail(s string, n int) string {
+	if len(s) > n {
+		return s[len(s)-n:]
 	}
 	return s
 }

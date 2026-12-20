@@ -385,9 +385,16 @@ func (c *Chain) Ask(ctx context.Context, d Decision) (map[string]any, error) {
 	if !ok {
 		return nil, fmt.Errorf("unknown kind")
 	}
-	system := Rules() + c.gameSetup(fixed) + "\n" + stepBody
+	system := Rules() + c.playbookPrefix() + c.gameSetup(fixed) + "\n\n" + stepBody
 
-	prompt := fmt.Sprintf("Your plan from earlier activations: %s\nYour last note: %s\n\n", c.player.Plan, c.player.Note)
+	plan, note := c.player.Plan, c.player.Note
+	if plan == "" {
+		plan = "(none yet)"
+	}
+	if note == "" {
+		note = "(none)"
+	}
+	prompt := fmt.Sprintf("Your plan from earlier activations: %s\nYour last note: %s\n\n", plan, note)
 	if d.Kind == "squad" || d.Kind == "pool" {
 		if c.RecentGamesFn != nil {
 			prompt += fmt.Sprintf("yourRecentGames:\n%s\n\n", c.RecentGamesFn(d.Kind))
@@ -405,7 +412,7 @@ func (c *Chain) Ask(ctx context.Context, d Decision) (map[string]any, error) {
 	var used Use
 
 	for n, use := range uses {
-		if d.SkipState != nil && d.SkipState.Take() { // a tap waiting between providers skips this one
+		if (d.SkipState != nil && d.SkipState.Take()) || c.jobSkipped(d.JobID) { // a tap here or on the other pod skips this one
 			errorsList = append(errorsList, fmt.Sprintf("%s %s: skipped by the player", use.Provider, use.Model))
 			continue
 		}
@@ -420,7 +427,7 @@ func (c *Chain) Ask(ctx context.Context, d Decision) (map[string]any, error) {
 		attempt := prompt
 		if prevCut != nil {
 			attempt += fmt.Sprintf("\n\nThe previous model (%s %s) ran out of output mid-thought and never answered. The last part of its reasoning, as context only (judge for yourself; do not imitate its length):\n%s",
-				prevCut.Provider, prevCut.Model, clip(prevThinking, 1200))
+				prevCut.Provider, prevCut.Model, tail(prevThinking, 1200))
 			prevCut = nil
 		}
 		if use.Provider == "ollama" && helped == "" {
@@ -431,10 +438,10 @@ func (c *Chain) Ask(ctx context.Context, d Decision) (map[string]any, error) {
 
 		callCtx, cancel := context.WithTimeout(ctx, left)
 		wasSkipped := new(atomic.Bool)
-		if d.SkipState != nil { // the player's tap cancels the current call; the next provider answers
+		if d.SkipState != nil || d.JobID != "" { // the player's tap cancels the current call; the next provider answers
 			go func(ss *SkipState, cf context.CancelFunc, flag *atomic.Bool) {
 				for {
-					if ss.Take() {
+					if (ss != nil && ss.Take()) || c.jobSkipped(d.JobID) {
 						flag.Store(true)
 						cf()
 						return
@@ -461,6 +468,17 @@ func (c *Chain) Ask(ctx context.Context, d Decision) (map[string]any, error) {
 		if err == nil {
 			if v := firstJSON(out); v != nil {
 				if m, ok := v.(map[string]any); ok {
+					// an Ollama-style {"askClaude": "..."} is a handover request, not a decision:
+					// the thought goes to Claude Haiku (the twin raises it before accepting).
+					if help, isAsk := m["askClaude"].(string); isAsk && help != "" && helped == "" && use.Provider != "claude-code" {
+						helped = help
+						helper := Use{Provider: "claude-code", Model: "haiku", Effort: "xhigh"}
+						if !c.Enabled("claude-code") {
+							helper = Use{Provider: "anthropic", Model: "claude-haiku-5-5", Effort: "xhigh"}
+						}
+						uses = insertHelper(uses, n, helper)
+						continue
+					}
 					ans = m
 					used = use
 					c.aiNow(map[string]any{"result": []any{use.Provider, true, ""}})
@@ -474,13 +492,6 @@ func (c *Chain) Ask(ctx context.Context, d Decision) (map[string]any, error) {
 		if strings.Contains(blob, "empty answer") || strings.Contains(blob, "thinking cut") || strings.Contains(blob, "finish_reason=length") {
 			prevCut = &use
 			prevThinking = res.Thinking
-		}
-		if strings.Contains(errText+out, "asked Claude") {
-			if help := extractAskClaude(out); help != "" && helped == "" {
-				helped = help
-				uses = insertHelper(uses, n, Use{Provider: "claude-code", Model: "haiku", Effort: "xhigh"})
-				continue
-			}
 		}
 		if strings.Contains(errText, "timed out") || strings.Contains(out, "timed out") {
 			c.slow[use.Provider] = time.Now().Add(SlowFor * time.Second)
@@ -557,7 +568,8 @@ func (c *Chain) order(d Decision, now time.Time) []Use {
 		}
 	}
 	sort.SliceStable(uses, func(i, j int) bool {
-		return c.slow[uses[i].Provider].After(now) && !c.slow[uses[j].Provider].After(now)
+		// healthy providers first; the recently-timed-out (slow-marked) ones go last (twin: sort by the slow flag ascending)
+		return !c.slow[uses[i].Provider].After(now) && c.slow[uses[j].Provider].After(now)
 	})
 	if (d.Kind == "squad" || d.Kind == "pool") && c.ollamaUp() {
 		// building from the whole catalog took Qwen minutes: Claude Haiku goes first, the Mac last
@@ -573,10 +585,10 @@ func (c *Chain) order(d Decision, now time.Time) []Use {
 			if !c.Enabled("claude-code") {
 				helper = Use{Provider: "anthropic", Model: "claude-haiku-5-5", Effort: "xhigh"}
 			}
+			// the helper takes Ollama's old slot and nothing is removed (twin remote_server.py:1266)
 			for i, u := range uses {
-				if u.Provider == helper.Provider {
-					uses = append(uses[:i], uses[i+1:]...)
-					uses = append(uses[:min(i, len(uses))], insertAt(uses, min(i, len(uses)), helper)...)
+				if u.Provider == "ollama" {
+					uses = insertAt(uses, i, helper)
 					break
 				}
 			}
@@ -625,7 +637,7 @@ func (c *Chain) gameSetup(fixed map[string]any) string {
 	return "\n\n" + string(b)
 }
 
-func (c *Chain) playbookUnused() string {
+func (c *Chain) playbookPrefix() string {
 	b, err := os.ReadFile(c.Files.Playbook)
 	if err != nil {
 		return ""
@@ -653,6 +665,9 @@ func (c *Chain) CountUsage(use Use, usage map[string]int, cost *float64) {
 		costVal = est
 	}
 	g := c.player.Game
+	if g == nil { // no game started yet (the twin starts player["game"]={}; a nil map panics on write)
+		g = map[string]any{}
+	}
 	g["calls"] = toInt(g["calls"]) + 1
 	for _, k := range []string{"input", "cacheWrite", "cacheRead", "output"} {
 		g[k] = toInt(g[k]) + usage[k]
@@ -845,6 +860,30 @@ func (c *Chain) Skip(job, viewer string) map[string]any {
 }
 
 // --- helpers ---
+
+// jobSkipped: the skip flag another pod wrote into the shared job file — the running ask on
+// this pod polls it, so a skip tap anywhere aborts the decision (Python polls ask()'s job file).
+// Consuming clears the flag: one tap skips exactly one provider.
+func (c *Chain) jobSkipped(job string) bool {
+	if job == "" || !regexp.MustCompile(`^[0-9a-f]{16}$`).MatchString(job) {
+		return false
+	}
+	raw, err := os.ReadFile(c.jobPath(job))
+	if err != nil {
+		return false
+	}
+	var d map[string]any
+	if json.Unmarshal(raw, &d) != nil || d["skip"] != true {
+		return false
+	}
+	delete(d, "skip")
+	b, _ := json.Marshal(d)
+	tmp := c.jobPath(job) + ".tmp"
+	if os.WriteFile(tmp, b, 0o600) == nil {
+		_ = os.Rename(tmp, c.jobPath(job))
+	}
+	return true
+}
 
 func (c *Chain) newGameLocked() {
 	if toInt(c.player.Game["calls"]) > 0 {

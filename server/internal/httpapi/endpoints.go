@@ -46,12 +46,22 @@ func (s *Server) statusAPI(w http.ResponseWriter, user access.Session) {
 		}
 	}
 	cur := s.Chain.CurrentPick()
+	if !owner {
+		cur = s.Chain.GuestPick(user.ID) // guests see their own pick, else the guest default
+	}
+	if cur.Provider == "" || cur.Model == "" {
+		cur = s.Chain.DefaultPick() // first-boot status: never blank, like the twin
+	}
 	gd := s.guestDefault()
 	out := map[string]any{
 		"hasToken": keys[cur.Provider], "keys": keys, "owner": owner,
 		"provider": cur.Provider, "model": cur.Model, "effort": cur.Effort,
 		"last": s.Chain.LastLine(), "error": s.Chain.LastError(), "game": s.Chain.GameUsage(),
 		"note": s.Chain.Note(), "plan": s.Chain.Plan(),
+	}
+	if !owner { // the guest screens read the allow list + effort options too (twin remote_server.py:1655)
+		out["guestAllow"] = s.Chain.GuestAllow()
+		out["efforts"] = s.Chain.EffortsFor(cur.Provider, cur.Model)
 	}
 	if owner {
 		models := s.Catalog.Models(s.Chain.KeyMap())
