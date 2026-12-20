@@ -83,7 +83,11 @@
       }
       if (replay.length > 1500000) replay = null;
     }
-    return { ...rec, replay };
+    // the command stream + dice tape: a finished game can be re-run, not only replayed (user 2026-12-20)
+    const cmd = B().cmdDump?.();
+    const commands = cmd?.log?.length ? cmd.log : undefined;
+    const rand = cmd?.tape?.length ? cmd.tape : undefined;
+    return { ...rec, replay, commands, rand };
   }
 
   let lastState = null, lastStatus = "", lastActive = null, lastPhase = null, startedAt = Date.now(), lastRecord = null;

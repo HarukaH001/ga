@@ -11,6 +11,7 @@ function harness(factions={fed:'white-devil',zeon:'zeon'}){
  state.garrisons=[];state.energy=[];state.upgrades=[];
  const c={D,E,state,mode:null,movementDraft:null,advanceUndo:null,pendingAttack:null,lastDice:null,menuOpen:false,menuView:'main',
   Math:Object.create(Math),console,renderAll(){},morph(el,html){if(el)el.innerHTML=html;},addLog(){},focusCameraOnUnit(){},attackResolutionBusy:()=>false,clearAdvanceUndo(){return false;},captureAdvanceUndo(){return null;},playDamageFeedback(){},playPickupFeedback(){},playResolvedAttackFeedback(){},
+  RND(){return Math.random();},cmdRecord(){},
   playCombatFeedback(){},closeModal(){},scheduleAiResolveMode(){},SFX:{dash(){}},isAiTeam:()=>false,
   teamMeta:()=>({short:'TEST'}),teamName:()=>'',queueHackingSystem(){},offerHackingSystem:(u,cb)=>cb?.(),
   openPostCombatResponses:(a,b,d,i,cb)=>cb?.(),offerOmegaPsycommuMove:(u,r,cb)=>cb?.(),
@@ -33,6 +34,10 @@ function harness(factions={fed:'white-devil',zeon:'zeon'}){
   claudeActive:()=>false,claudePlan:null,timedOut:()=>false,
  };
  vm.createContext(c);
+ // RND/cmdRecord are defined INSIDE the context so their Math binds to the context's Math,
+ // which the tests override for deterministic rerolls (the game's slices now route all
+ // randomness through RND — user 2026-12-20 command recording).
+ vm.runInContext('this.RND=function(){return Math.random();};this.cmdRecord=function(){};', c);
  c.load=(...names)=>{for(const name of names){const start=src.indexOf('  function '+name+'(');assert(start>=0,name);let end=src.indexOf('\n  function ',start+1);const asyncEnd=src.indexOf('\n  async function ',start+1);if(asyncEnd>=0&&asyncEnd<end)end=asyncEnd;vm.runInContext(src.slice(start,end),c);}};
  c.load("uniCombatBlocked","uniScopedOptions","uniType","uniInRange","uniTargets","uniReacquisition","uniOfferSynchrony","exPermet","exOfferChallenge","exLockdown","offerBeforeAttackRollTacticsCore","offerWeaponAfterRollEffectCore","onBase","exUnitId","paIs","paTossAway","paInspiringPresence","paCoordinatedPayload","paFormativeReady","paSystematicReady","paInterference","paAfterCombat","paSayla","paProtectiveShot","paCommandIssue","paUseTactic","dxIs","dxTraits","dxEF","dxZeon","dxOnBoard","dxAllies","dxOpponent","dxBlocked","dxSurrogate","dxRun","dxBack","dxDraw","dxPayTimeline","dxJudgement","dxCollisionBonus","dxColonySuppression","dxMines","dxMineSupply","dxMineVictims","dxMineCells","dxMineScore","dxDetonate","dxMineMarkup","gdCharges","vortexScenario","vortex","vortexAffects","vortexSpeed","vortexSingularity","vortexCheckNodes","vortexEndActivation","gdDetonateCharges","dxMovementResponses","dxDetonateMines","dxReactiveFire","dxCowardlyReflex","dxZakuAmbush","dxResetChallenge","dxBoldStand","dxBeforeRoll","dxAfterRoll","dxAfterCombat","dxThreePronged","dxDefeatResponse","dxVernier","dxConsumeNextAttack","dxClearActivation","dxCommand","dxUseCommand","dxMovableGarrisonCells","dxMoveGarrison","dxContest","dxAddReinforcement","dxThreeMan","dxCommandIssue","dxUseTactic");
  c.unit=(id,q,r,hp)=>{const u=state.units.find(u=>u.id===id);assert(u,id);Object.assign(u,{q,r,zone:'board',hp:hp??u.maxHp});return u;};return c;

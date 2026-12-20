@@ -4,6 +4,25 @@
   const E = window.GA_ENGINE;
   const A = window.GA_AI;
   const $ = selector => document.querySelector(selector);
+  // Command recording (user 2026-12-20: replay must be able to RE-RUN a game, not only show it):
+  // every die roll and every player decision is captured. Live games push draws onto the tape and
+  // choices onto the log; a replay consumes them in the same order, so the same game replays to
+  // the same result. The record carries both (match-history buildRecord -> commands/rand).
+  const CMD = { on: false, replay: false, log: [], tape: [], ti: 0 };
+  // RND: THE one randomness source for this game. Never call Math.random directly.
+  function RND() {
+    if (!CMD.on) return Math.random();
+    if (CMD.replay) {
+      if (CMD.ti >= CMD.tape.length) return Math.random(); // tape exhausted: degrade, never crash
+      return CMD.tape[CMD.ti++];
+    }
+    const v = Math.random();
+    CMD.tape.push(v);
+    return v;
+  }
+  function cmdRecord(entry) {
+    if (CMD.on && !CMD.replay) CMD.log.push(entry);
+  }
   // Update an element to new HTML by patching only what changed: renderAll used to rebuild the board, hand, timeline and
   // unit card on every action, so every image reloaded and every animation restarted (the screen flashed). Elements updated
   // this way take clicks through one delegated listener, never per-node listeners added after a render.
@@ -291,7 +310,7 @@
     if((state.factions?.[attacker.team]!=="unicorn"&&!state.hands?.[attacker.team]?.includes("target-reacquisition"))||E.responsesBlocked(attacker,targets,attacker.team)||!responseCardReady(attacker.team,"target-reacquisition")){done();return;}
     const classifications=targets.map(t=>E.attackResultFromDice(state,attacker,t,weapon,result.dice).results);
     const choices=result.dice.map((d,i)=>i).filter(i=>classifications.every(r=>r[i]==="miss"));if(!choices.length){done();return;}
-    const card=getTactic("target-reacquisition",attacker.team),apply=indices=>{if(!indices.length){done();return;}useResponse(card);const dice=[...result.dice];indices.forEach(i=>dice[i]=Math.floor(Math.random()*10)+1);const fresh=E.attackResultFromDice(state,attacker,defender,weapon,dice,{criticalEffectsDisabled:result.criticalEffectsDisabled});Object.assign(result,{dice:fresh.dice,results:fresh.results,hits:fresh.hits,criticals:fresh.criticals,damage:fresh.damage,criticalBonusDamage:fresh.criticalBonusDamage});if(result.sharedThreshold)result.aoeDisplay=sharedAoeDiceDisplay(attacker,weapon,result.dice,targets);if(indices.length>=3&&state.tacticDecks[attacker.team].length){state.hands[attacker.team].push(state.tacticDecks[attacker.team].shift());addLog("Target Reacquisition: Draw 1");}lastDice=result;addLog(`Target Reacquisition: Reroll ${indices.length}`);renderAll();showDiceRoll(result,"TARGET REACQUISITION",done,{sharedThreshold:!!result.sharedThreshold,aoeDisplay:result.aoeDisplay,manualClose:!isAiTeam(attacker.team),aiRoll:isAiTeam(attacker.team)});};
+    const card=getTactic("target-reacquisition",attacker.team),apply=indices=>{if(!indices.length){done();return;}useResponse(card);const dice=[...result.dice];indices.forEach(i=>dice[i]=Math.floor(RND()*10)+1);const fresh=E.attackResultFromDice(state,attacker,defender,weapon,dice,{criticalEffectsDisabled:result.criticalEffectsDisabled});Object.assign(result,{dice:fresh.dice,results:fresh.results,hits:fresh.hits,criticals:fresh.criticals,damage:fresh.damage,criticalBonusDamage:fresh.criticalBonusDamage});if(result.sharedThreshold)result.aoeDisplay=sharedAoeDiceDisplay(attacker,weapon,result.dice,targets);if(indices.length>=3&&state.tacticDecks[attacker.team].length){state.hands[attacker.team].push(state.tacticDecks[attacker.team].shift());addLog("Target Reacquisition: Draw 1");}lastDice=result;addLog(`Target Reacquisition: Reroll ${indices.length}`);renderAll();showDiceRoll(result,"TARGET REACQUISITION",done,{sharedThreshold:!!result.sharedThreshold,aoeDisplay:result.aoeDisplay,manualClose:!isAiTeam(attacker.team),aiRoll:isAiTeam(attacker.team)});};
     openResponse([card],()=>{closeModal();if(isAiTeam(attacker.team)){apply(choices);return;}const selected=new Set(choices),modal=ensureModal();modal.innerHTML=`<div class="modal-card newtype-modal"><h2>Target Reacquisition</h2><p>เลือก Miss ที่ต้องการทอยใหม่</p><div class="reroll-picker">${choices.map(i=>`<button class="selected" data-reacq="${i}"><span class="die miss">${result.dice[i]}</span><small>Die ${i+1}</small></button>`).join("")}</div><div class="modal-actions"><button class="primary-btn" data-reacq-confirm>Confirm Reroll</button><button class="action-btn" data-reacq-cancel>Cancel</button></div></div>`;modal.classList.add("show");lockResolutionModal(modal);modal.querySelectorAll("[data-reacq]").forEach(b=>b.onclick=()=>{const i=Number(b.dataset.reacq);if(selected.has(i))selected.delete(i);else selected.add(i);b.classList.toggle("selected",selected.has(i));});modal.querySelector("[data-reacq-confirm]").onclick=()=>{closeModal();apply([...selected]);};modal.querySelector("[data-reacq-cancel]").onclick=()=>{closeModal();done();};},done,{attacker,defenders:targets,misses:choices.length,damage:result.damage});
   }
   function exUnitId(unit){return unit?.originalId||unit?.id;}
@@ -302,7 +321,7 @@
     const modal=ensureModal();
     modal.innerHTML=`<div class="modal-card"><span class="eyebrow">${label}</span><h2>เลือก / SELECT</h2><div class="modal-actions">${options.map((x,i)=>`<button class="primary-btn" data-ex-choice="${i}">${format(x)}</button>`).join("")}${onSkip?`<button class="action-btn" data-ex-skip>${skipLabel}</button>`:""}</div></div>`;
     modal.classList.add("show");lockResolutionModal(modal);
-    modal.querySelectorAll("[data-ex-choice]").forEach(btn=>btn.addEventListener("click",()=>{closeModal();onChoose(options[Number(btn.dataset.exChoice)]);}));
+    modal.querySelectorAll("[data-ex-choice]").forEach(btn=>btn.addEventListener("click",()=>{closeModal();const i=Number(btn.dataset.exChoice);cmdRecord({t:"choose",label,keys:options.map(x=>String(x.id??format(x))),i});onChoose(options[i]);}));
     modal.querySelector("[data-ex-skip]")?.addEventListener("click",()=>{closeModal();onSkip();});return true;
   }
   function exSelectHex(actor,cells,label,onChoose,onCancel=null,score=null,previewRws=null){
@@ -314,7 +333,7 @@
   function exPickHex(q,r){
     if(mode?.type!=="ex-hex"||!mode.targets.has(E.key(q,r)))return false;
     if(mode.previewRws){mode.previewHex={q,r};renderAll();return true;}
-    const cb=mode.callback;mode=null;cb({q,r});renderAll();return true;
+    const cb=mode.callback,rec={t:"hex",label:mode.hint,keys:[...mode.targets],pick:E.key(q,r)};mode=null;cmdRecord(rec);cb({q,r});renderAll();return true;
   }
   function exConfirmRwsMove(){
     if(mode?.type!=="ex-hex"||!mode.previewRws||!mode.previewHex)return false;
@@ -506,7 +525,7 @@
     if(!misses.length){done();return;}
     const apply=indices=>{
       indices=indices.slice(0,3);if(!indices.length){done();return;}
-      const dice=[...result.dice];indices.forEach(i=>dice[i]=Math.floor(Math.random()*10)+1);
+      const dice=[...result.dice];indices.forEach(i=>dice[i]=Math.floor(RND()*10)+1);
       const fresh=E.attackResultFromDice(state,attacker,defender,weapon,dice,{criticalEffectsDisabled:result.criticalEffectsDisabled});
       Object.assign(result,{dice:fresh.dice,results:fresh.results,hits:fresh.hits,criticals:fresh.criticals,damage:fresh.damage,criticalBonusDamage:fresh.criticalBonusDamage});
       if(result.sharedThreshold)result.aoeDisplay=sharedAoeDiceDisplay(attacker,weapon,result.dice,targets);
@@ -786,7 +805,7 @@
       }
       finish();
     };
-    if(!controller){apply(pulse.options[Math.floor(Math.random()*2)]);return true;}
+    if(!controller){apply(pulse.options[Math.floor(RND()*2)]);return true;}
     exChoose(controller,pulse.options,`SINGULARITY PULSE ${pulse.n} · ${pulse.name} · ${teamName(controller)} เลือกผล`,apply,null,o=>o.name,o=>o.id===vortexAiPick(controller,pulse)?1:0);
     return true;
   }
@@ -2214,6 +2233,7 @@
   function returnToTitle() {
     gameEpoch+=1;
     trainingNext=false;undoStack=[];pins=[];replayBuf.length=0;replayMode=false;
+    CMD.on=true;CMD.replay=false;CMD.log=[];CMD.tape=[];CMD.ti=0; // every real game records its commands and dice (re-run support)
     claudeMatch=false;ccClock=false;ccEnforce=false;claudePlan=null;claudeForecast=null;claudeForecastStreak=0;claudeWaiting=false;document.body.classList.remove("claude-thinking");
     if(aiThinkingTimer){clearTimeout(aiThinkingTimer);aiThinkingTimer=null;}
     aiBusy=false;
@@ -2284,7 +2304,7 @@
     {const diceOverlay=$("#dice-roll-overlay");if(diceOverlay){releaseResolutionModalLock(diceOverlay);diceOverlay.classList.remove("show");}}
     closeModal();
     contextAnchor=null;
-    state = E.setupGame(Math.random,matchFactions);
+    state = E.setupGame(RND,matchFactions);
     state.aiMode = matchMode==="ai"?matchAiMode:"normal";
     state.training=trainingNext;state.startedAt=Date.now();
     undoStack=[];pins=[];
@@ -2346,7 +2366,7 @@
     const bases=E.teamBases(unit.team);
     if(unit.zone==="reserve"&&bases.length>1&&state.deployBase?.unitId!==unit.id){
       const foes=state.units.filter(u=>u.zone==="board"&&u.team!==unit.team),aims=[...foes,...state.objectives.filter(o=>o.owner!==unit.team)];
-      exChoose(unit.team,bases,`DEPLOY · ${unit.name} · เลือก Base`,base=>{state.deployBase={unitId:unit.id,base};startActivation(first);},null,b=>`Base ${b.q<D.map.cols/2?"ซ้าย":"ขวา"} (${b.q},${b.r})`,b=>aims.length?-Math.min(...aims.map(t=>E.distance(b,t))):Math.random());
+      exChoose(unit.team,bases,`DEPLOY · ${unit.name} · เลือก Base`,base=>{state.deployBase={unitId:unit.id,base};startActivation(first);},null,b=>`Base ${b.q<D.map.cols/2?"ซ้าย":"ขวา"} (${b.q},${b.r})`,b=>aims.length?-Math.min(...aims.map(t=>E.distance(b,t))):RND());
       return;
     }
     if (unit.zone === "reserve") {
@@ -3427,7 +3447,7 @@
     const card=getTactic("another-timeline",owner);
     const reroll=()=>{
       useResponse(card);closeModal();
-      const fresh=E.rerollAttackPool(state,attacker,defender,weapon,result);
+      const fresh=E.rerollAttackPool(state,attacker,defender,weapon,result,RND);
       Object.keys(result).forEach(key=>delete result[key]);
       Object.assign(result,fresh);
       lastDice=result;
@@ -3444,7 +3464,7 @@
     if(isAiTeam(attacker.team)){
       const index=choices.sort((a,b)=>result.dice[a]-result.dice[b])[0];
       const previous=result.dice[index];
-      E.rerollAttackDie(state,attacker,defender,weapon,result,index);
+      E.rerollAttackDie(state,attacker,defender,weapon,result,index,RND);
       const rerollView={dice:[result.dice[index]],results:[result.results[index]],hits:result.results[index]==="hit"?1:0,criticals:result.results[index]==="critical"?1:0};
       lastDice=result;addLog(`AI · Newtype Instincts: ทอยลูกที่ ${index+1} ใหม่ ${previous} → ${result.dice[index]}`);renderAll();
       showDiceRoll(rerollView,"NEWTYPE INSTINCTS",onComplete,{manualClose:!isAiTeam(attacker.team),aiRoll:isAiTeam(attacker.team)});
@@ -3455,7 +3475,7 @@
     modal.classList.add("show");lockResolutionModal(modal);
     modal.querySelectorAll("[data-reroll-index]").forEach(button=>button.addEventListener("click",()=>{
       const index=Number(button.dataset.rerollIndex);const previous=result.dice[index];
-      E.rerollAttackDie(state,attacker,defender,weapon,result,index);
+      E.rerollAttackDie(state,attacker,defender,weapon,result,index,RND);
       const rerollView={dice:[result.dice[index]],results:[result.results[index]],hits:result.results[index]==="hit"?1:0,criticals:result.results[index]==="critical"?1:0};
       lastDice=result;addLog(`Newtype Instincts: Gundam ทอยลูกที่ ${index+1} ใหม่ ${previous} → ${result.dice[index]}`);closeModal();renderAll();
       showDiceRoll(rerollView,"NEWTYPE INSTINCTS",onComplete,{manualClose:!isAiTeam(attacker.team),aiRoll:isAiTeam(attacker.team)});
@@ -3467,8 +3487,8 @@
     if(!result?.disarmedPending){onComplete();return;}
     const before=result.dice.slice();
     const sharedTargets=result.sharedThreshold?(attacker.lastAoeTargets||[]):[];
-    if(sharedTargets.length)E.resolveSharedDisarmAttack(state,attacker,sharedTargets,weapon,result);
-    else E.resolveDisarmAttack(state,attacker,defender,weapon,result);
+    if(sharedTargets.length)E.resolveSharedDisarmAttack(state,attacker,sharedTargets,weapon,result,RND);
+    else E.resolveDisarmAttack(state,attacker,defender,weapon,result,RND);
     if(sharedTargets.length)result.aoeDisplay=sharedAoeDiceDisplay(attacker,weapon,result.dice,sharedTargets);
     lastDice=result;
     const changes=(result.disarmRerolled||[]).map(index=>`${before[index]}→${result.dice[index]}`);
@@ -3826,7 +3846,7 @@
     if(primaryAction)state.activation.actionUsed=true;
     if(label==="Advance")state.activation.advanced=true;
     if(wasDeploying)state.justDeployedUnitId=null;
-    mode=null;addLog(`${unit.name} ใช้ ${label} ที่ Hex ${q},${r}`);if(callback)callback(moved);renderAll();
+    mode=null;cmdRecord({t:"move",unit:unit.id,to:[q,r],label});addLog(`${unit.name} ใช้ ${label} ที่ Hex ${q},${r}`);if(callback)callback(moved);renderAll();
     // Keep the camera attached to the active AI after every committed movement.
     // The turn-start focus alone is not enough for long Advance/Dash/Command moves,
     // because the unit can otherwise leave the current board viewport.
@@ -4151,7 +4171,7 @@
       first=targets[0];surrogate=first.weapons?first:{...first,upgrades:{shield:0,speed:0,strength:0},statuses:{slow:false,fracture:false,disarm:false}};
       const priorAoeExploit=attacker.aoeExploitWeakness;
       attacker.aoeExploitWeakness=(attacker?.originalId||attacker?.id)==="gundam-epyon"&&weapon.aoe==="warEdge"&&targets.some(target=>target.weapons&&Object.values(target.statuses||{}).some(Boolean));
-      const master=E.rollAttack(state,attacker,surrogate,weapon);
+      const master=E.rollAttack(state,attacker,surrogate,weapon,RND);
       master.sharedThreshold=true;
       attacker.aoeExploitWeakness=priorAoeExploit;
       attacker.lastAoeTargets=targets;
@@ -4263,7 +4283,7 @@
           return;
         }
         const surrogate={...garrison,upgrades:{shield:0,speed:0,strength:0},statuses:{slow:false,fracture:false,disarm:false}};
-        const result=E.rollAttack(state,attacker,surrogate,weapon);
+        const result=E.rollAttack(state,attacker,surrogate,weapon,RND);
         lastDice=result;
         renderAll();
         showAttackDiceRoll(result,weapon,weapon.name,()=>{
@@ -4409,7 +4429,7 @@
     if(weapon.critical==="extraDice2"&&!lastDice?.disarmedPending&&criticalEffectsActive(lastDice)&&!lastDice.extraDiceResolved){
       const previousDiceCount=lastDice.dice.length;
       lastDice.extraDiceResolved=true;
-      E.addAttackDice(state,attacker,defender,weapon,lastDice,2);
+      E.addAttackDice(state,attacker,defender,weapon,lastDice,2,RND);
       addLog(`${weapon.name} Critical: ทอยลูกเต๋าเพิ่ม 2 ลูก`);
       renderAll();appendDiceRoll(lastDice,previousDiceCount,`${weapon.name.toUpperCase()} · EXTRA DICE`,onComplete,{manualClose:!isAiTeam(attacker.team),aiRoll:isAiTeam(attacker.team)});return;
     }
@@ -4549,7 +4569,7 @@
           if(committedOptions.onComplete)committedOptions.onComplete();
           return;
         }
-        const result=E.rollAttack(state,attacker,defender,weapon);
+        const result=E.rollAttack(state,attacker,defender,weapon,RND);
         lastDice=result;
         pendingAttack={attacker,defender,weapon,result,reductions:{...(weapon.neutralizeReductionByTarget||{})},continuation:options.onComplete||null};
         addLog(`${attacker.name} ใช้ ${weapon.name}: ${result.hits} Hit · ${result.criticals} Critical`);
@@ -4968,7 +4988,7 @@
           if(!canContinue||returningUnit.zone!=="board"||returnTarget.zone!=="board"){
             addLog(`Return Fire · ${weapon.name}: การโจมตีจบก่อน Attack Roll`);renderAll();returnDone();return;
           }
-          const result=E.rollAttack(state,returningUnit,returnTarget,weapon);
+          const result=E.rollAttack(state,returningUnit,returnTarget,weapon,RND);
           result.displayOwnerTeam=returningUnit.team;
           lastDice=result;renderAll();
           showAttackDiceRoll(result,weapon,`RETURN FIRE · ${weapon.name}`,()=>offerNewtypeReroll(returningUnit,returnTarget,weapon,result,()=>offerWeaponAfterRollEffect(returningUnit,returnTarget,weapon,()=>resolveDisarmReroll(returningUnit,returnTarget,weapon,result,()=>{
@@ -5071,7 +5091,7 @@
     } else if ((unit?.originalId||unit?.id)==="guncannon") {
       selectEnemy(unit,3,"Critical Shot: เลือกศัตรู",target=>{spend();applyDebuff(target,"fracture");addLog(`${target.name} ติด Fracture`);});
     } else if ((unit?.originalId||unit?.id)==="guntank") {
-      spend(); const dice=Array.from({length:5},()=>Math.floor(Math.random()*10)+1); const crit=dice.filter(x=>x>=9).length; lastDice={dice,results:dice.map(x=>x>=9?"critical":"miss"),hits:0,criticals:crit,damage:crit,accuracy:0};
+      spend(); const dice=Array.from({length:5},()=>Math.floor(RND()*10)+1); const crit=dice.filter(x=>x>=9).length; lastDice={dice,results:dice.map(x=>x>=9?"critical":"miss"),hits:0,criticals:crit,damage:crit,accuracy:0};
       renderAll();showDiceRoll(lastDice,"SATURATED FIRE",()=>{const targets=E.livingEnemies(state,unit).filter(x=>E.distance(unit,x)<=4&&E.hasLineOfSight(state,unit,x));const entries=targets.map(target=>({source:unit,target,amount:crit,label:"Saturated Fire"}));addLog(`Saturated Fire: ${crit} Critical — สร้าง Damage ${crit} แก่ศัตรู ${targets.length} ตัวใน Range 4 และ Line of Sight`);damageUnitsResolved(entries,()=>renderAll());},{manualClose:!isAiTeam(unit.team),aiRoll:isAiTeam(unit.team)});return;
     } else if ((unit?.originalId||unit?.id)==="chars-zaku") {
       beginAttack(unit.weapons[0],{free:true,onDeclare:spend});
@@ -7091,6 +7111,6 @@
   });
   // Read-only hooks for remote-seat.js (a remote player on a LAN server).
   globalThis.GA_REPLAY_OPEN=(text,logLines)=>replayOpen(text,logLines);  // match-history's battle-report button calls this
-globalThis.GA_BRIDGE={replayLog:()=>replayBuf,gzipText:(t,w)=>gzipText(t,w),replayOpen:(text,logLines)=>replayOpen(text,logLines),volume:()=>({...volume}),setVolume:(kind,v)=>{volume[kind]=Math.max(0,Math.min(1,Number(v)||0));try{localStorage.setItem(VOLUME_KEY,JSON.stringify(volume));}catch(_){/* private mode */}SFX.applyVolume();BGM.applyVolume();TitleBGM.applyVolume();},state:()=>state,activeUnit,featureAt,getTactic,teamName,deckList,setClaudeMatch:on=>{claudeMatch=!!on;},setCcClock:(on,enforce)=>{ccClock=!!on;ccEnforce=!!on&&!!enforce;},setTraining:on=>{trainingNext=!!on;},claudeMatch:()=>claudeMatch,aiTeam:()=>aiTeam,matchInfo:()=>({mode:matchMode,aiMode:matchAiMode,ccClock,ccEnforce,humanTeam,aiTeam})};
+globalThis.GA_BRIDGE={replayLog:()=>replayBuf,gzipText:(t,w)=>gzipText(t,w),replayOpen:(text,logLines)=>replayOpen(text,logLines),cmdDump:()=>({log:CMD.log.slice(),tape:CMD.tape.slice()}),cmdOn:on=>{CMD.on=!!on;if(!on){CMD.log=[];CMD.tape=[];CMD.ti=0;}},volume:()=>({...volume}),setVolume:(kind,v)=>{volume[kind]=Math.max(0,Math.min(1,Number(v)||0));try{localStorage.setItem(VOLUME_KEY,JSON.stringify(volume));}catch(_){/* private mode */}SFX.applyVolume();BGM.applyVolume();TitleBGM.applyVolume();},state:()=>state,activeUnit,featureAt,getTactic,teamName,deckList,setClaudeMatch:on=>{claudeMatch=!!on;},setCcClock:(on,enforce)=>{ccClock=!!on;ccEnforce=!!on&&!!enforce;},setTraining:on=>{trainingNext=!!on;},claudeMatch:()=>claudeMatch,aiTeam:()=>aiTeam,matchInfo:()=>({mode:matchMode,aiMode:matchAiMode,ccClock,ccEnforce,humanTeam,aiTeam})};
   initTitle();
 })();
