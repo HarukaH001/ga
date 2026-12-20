@@ -95,7 +95,7 @@ route() {  # route.conf: every request to the live pod
 
 deploy() {
   local sha=$1 short tmp got
-  short=$(git -C "$REPO" log -1 --format=%h "$sha")
+  short=$(git -C "$REPO" log -1 --format=%h "$sha"); short=${short:0:6}   # the server cuts to 6 (main.go gitShort)
   echo "deploying $short"
   tmp=$(mktemp -d)
   git -C "$REPO" archive "$sha" | tar -x -C "$tmp"
