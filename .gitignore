@@ -8,3 +8,4 @@ parse*.py
 dig*.py
 fix_*.py
 rebuild_*.py
+tests/e2e/.-*-drive.mjs
