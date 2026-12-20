@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 
@@ -33,6 +34,32 @@ func tailLines(path string, n int) []map[string]any {
 		}
 	}
 	return out
+}
+
+// auditView: the 🐞 panel's feed. The phone froze rendering every audit entry with its FULL
+// prompt/thinking/output (a 700 KB response, one <details> per call): brief mode keeps only a
+// short head of each field, and full=<i> returns exactly one entry unabridged for lazy loading.
+func auditView(path string, n int, full string) []map[string]any {
+	if full != "" {
+		if idx, err := strconv.Atoi(full); err == nil {
+			all := tailLines(path, 500)
+			if idx >= 0 && idx < len(all) {
+				return []map[string]any{all[len(all)-1-idx]}
+			}
+			return nil
+		}
+	}
+	all := tailLines(path, n)
+	const head = 240
+	for _, m := range all {
+		for _, k := range []string{"prompt", "thinking", "out"} {
+			if s, ok := m[k].(string); ok && len(s) > head {
+				m[k] = s[:head] + " …[" + strconv.Itoa(len(s)-head) + " more chars — expand for the full text]"
+			}
+		}
+		m["brief"] = true
+	}
+	return all
 }
 
 // statusAPI: everything the SETTING/PLAY screens and the in-game strip read.

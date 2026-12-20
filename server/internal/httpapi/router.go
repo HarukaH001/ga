@@ -226,7 +226,7 @@ func (s *Server) routeAPI(w http.ResponseWriter, r *http.Request, user access.Se
 				n = max(1, min(500, v))
 			}
 		}
-		writeJSON(w, tailLines(s.Cfg.AuditLog, n), 200)
+		writeJSON(w, auditView(s.Cfg.AuditLog, n, r.URL.Query().Get("full")), 200)
 	case path == "/api/claude/settings" && r.Method == http.MethodPost:
 		s.settingsAPI(w, r, user, owner)
 	case path == "/api/claude/guest" && r.Method == http.MethodPost:

@@ -671,8 +671,16 @@
       <h3>Request</h3><pre>${ccEsc(e.request)}</pre><h3>Response</h3><pre>${ccEsc(e.response || "(none)")}</pre></details>`;
     // Server audit (user 2026-12-20): every model call with its full prompt, raw thinking and tokens.
     const tok = u => u ? `in ${(u.input + u.cacheWrite) / 1e6 | 0 || "<1"}M${u.cacheRead ? ` (cached ${(u.cacheRead / 1e6).toFixed(2)}M)` : ""} out ${(u.output / 1e3).toFixed(1)}k` : "no usage";
-    const auditRow = e => `<details${e.err ? " class='bad'" : ""}><summary>${ccEsc(e.t.slice(11, 19))} · ${ccEsc(e.kind || "?")}${Number.isInteger(e.try) ? ` #${e.try + 1}` : ""} · ${ccEsc(shortModel(e))} · ${(e.ms / 1000).toFixed(1)} s · ${tok(e.usage)} · ${e.systemChars}+${e.promptChars} chars${e.err ? " · " + ccEsc(e.err.slice(0, 120)) : ""}</summary>
-      <h3>Thinking</h3><pre>${ccEsc(e.thinking || "(none)")}</pre><h3>Answer</h3><pre>${ccEsc(e.out || "(none)")}</pre><h3>Prompt</h3><pre>${ccEsc(e.prompt)}</pre></details>`;
+    // Brief entries lazily load their full bodies the first time they are expanded — the phone
+    // froze rendering 25 audit entries with all prompt/thinking bodies at once (user 2026-12-21).
+    const auditRow = (e, idx) => {
+      const brief = !!e.brief;
+      const clip = s => { s = s || "(none)"; return ccEsc(s.length > 240 ? s.slice(0, 240) + " …" : s); };
+      const body = brief
+        ? `<h3>Thinking</h3><pre>${clip(e.thinking)}</pre><h3>Answer</h3><pre>${clip(e.out)}</pre><p class='home-hint'>ขยายเพื่อโหลดเนื้อเต็ม…</p>`
+        : `<h3>Thinking</h3><pre>${ccEsc(e.thinking || "(none)")}</pre><h3>Answer</h3><pre>${ccEsc(e.out || "(none)")}</pre><h3>Prompt</h3><pre>${ccEsc(e.prompt)}</pre>`;
+      return `<details data-idx="${idx}"${e.err ? " class='bad'" : ""}><summary>${ccEsc(e.t.slice(11, 19))} · ${ccEsc(e.kind || "?")}${Number.isInteger(e.try) ? ` #${e.try + 1}` : ""} · ${ccEsc(shortModel(e))} · ${(e.ms / 1000).toFixed(1)} s · ${tok(e.usage)} · ${e.systemChars}+${e.promptChars} chars${e.err ? " · " + ccEsc(e.err.slice(0, 120)) : ""}</summary>${body}</details>`;
+    };
     debugDlg.innerHTML = `<header class="ai-debug-head"><h2>AI debug</h2><span class="ai-debug-actions"><button type="button" data-clear title="ล้าง log ฝั่งเครื่องนี้">🗑</button><button type="button" data-close title="ปิด">×</button></span></header>
       <h3>AI calls (last ${debugLog.length})</h3>${debugLog.map(row).join("") || "<p>No AI calls yet.</p>"}
       <h3>Server audit <small>· prompt/thinking/tokens ต่อ call</small></h3><p class="ga-audit-loading">กำลังโหลด…</p>`;
@@ -680,10 +688,29 @@
     debugDlg.querySelector("[data-clear]").onclick = () => { debugLog.length = 0; localStorage.removeItem(DEBUG_KEY); debugDlg.close(); };
     debugDlg.showModal();
     try {
-      const r = await fetch("/api/claude/audit?n=25", { cache: "no-store" });
+      const r = await fetch("/api/claude/audit?n=25&brief=1", { cache: "no-store" });
       const list = r.ok ? await r.json() : [];
       const box = debugDlg.querySelector(".ga-audit-loading");
-      if (box) box.outerHTML = list.length ? `<details class="ga-audit-list">${list.map(auditRow).join("")}</details>` : "<p class='home-hint'>ยังไม่มี audit (ต้อง deploy หลัง PR #104 แล้วมีการเล่นก่อน)</p>";
+      if (box) {
+        if (!list.length) {
+          box.outerHTML = "<p class='home-hint'>ยังไม่มี audit (ต้อง deploy หลัง PR #104 แล้วมีการเล่นก่อน)</p>";
+        } else {
+          box.outerHTML = `<div class="ga-audit-list">${list.map((entry, i) => auditRow(entry, list.length - 1 - i)).join("")}</div>`;
+          // lazy: expanding a brief entry fetches that one entry unabridged
+          debugDlg.querySelectorAll(".ga-audit-list details[data-idx]").forEach(d => {
+            d.addEventListener("toggle", async () => {
+              if (!d.open || d.dataset.loaded) return;
+              d.dataset.loaded = "1";
+              try {
+                const fr = await fetch(`/api/claude/audit?n=25&full=${d.dataset.idx}`, { cache: "no-store" });
+                const full = fr.ok ? (await fr.json())[0] : null;
+                if (full) d.insertAdjacentHTML("beforeend", `<h3>Thinking</h3><pre>${ccEsc(full.thinking || "(none)")}</pre><h3>Answer</h3><pre>${ccEsc(full.out || "(none)")}</pre><h3>Prompt</h3><pre>${ccEsc(full.prompt)}</pre>`);
+                d.querySelector(".home-hint")?.remove();
+              } catch { /* the brief text stays */ }
+            });
+          });
+        }
+      }
     } catch { /* offline: the client log above still shows */ }
   };
   document.body.append(debugBtn, debugDlg);
