@@ -110,14 +110,35 @@
   // --- Challenger Cup (OPRG 6.7.4 / 6.9, Thai event format: one 4/12 pool for every round) ---
   const CC_KEY = "ga-cc-pool-v1";
   const legalUnits = () => C().units.filter(u => !C().isDemo(u));
+  // Aggregated issue text: every retry gets ONE message listing ALL the problems, so a weak
+  // model that fails three ways in a row still hears all three fixes at once instead of one per
+  // attempt burning the whole askValid budget (user 2026-12-20: CC pool never built — 9-card decks,
+  // hallucinated ids, a repeated card; each old message named only the first fault found).
+  // Aggregated issue text: every retry gets ONE message listing ALL the problems at once, so a weak
+  // model that fails three ways in a row hears all three fixes together instead of one per attempt
+  // burning the whole askValid budget (user 2026-12-20: the CC pool never built — one 9-card deck,
+  // hallucinated ids, a repeated card; each old message named only the first fault found).
   function poolIssue(p) {
-    const c = C(), units = p?.units, deck = p?.deck;
-    if (!Array.isArray(units) || units.length !== 4 || units.some(id => !c.U.has(id) || c.isDemo(c.U.get(id)))) return "Pick exactly 4 legal units.";
-    if (units.some((id, i) => units.indexOf(id) !== i && !c.traits(id).includes("Mass Produced"))) return "Duplicate units need Mass Produced.";
-    if (!Array.isArray(deck) || deck.length !== 12 || new Set(deck).size !== 12 || deck.some(id => !c.T.has(id) || c.isDemo(c.T.get(id)))) return "Pick exactly 12 different legal Tactics cards.";
-    if (deck.some(id => !c.eligible(c.T.get(id), units))) return "Every Tactics card must be usable by a unit in the pool.";
-    return "";
+    const c = C();
+    if (!c) return "Team catalog is unavailable.";
+    const units = p?.units, deck = p?.deck;
+    if (!Array.isArray(units) || !Array.isArray(deck)) return "Send both arrays: units = exactly 4 catalog unit ids, deck = exactly 12 DIFFERENT catalog tactic ids.";
+    const issues = [];
+    const dup = list => [...new Set(list.filter((x, i) => list.indexOf(x) !== i))];
+    if (units.length !== 4) issues.push(`units: sent ${units.length}, need exactly 4`);
+    for (const id of dup(units)) if (!c.traits(id).includes("Mass Produced")) issues.push(`units: "${id}" appears twice — only Mass Produced units may repeat`);
+    const badU = [...new Set(units)].filter(id => !c.U.has(id) || c.isDemo(c.U.get(id)));
+    if (badU.length) issues.push(`units: ${badU.map(u => `"${u}"`).join(", ")} are not legal catalog units (unknown or demo)`);
+    if (deck.length !== 12) issues.push(`deck: sent ${deck.length} cards, need exactly 12 DIFFERENT ids`);
+    const dupD = dup(deck);
+    if (dupD.length) issues.push(`deck: ${dupD.map(d => `"${d}"`).join(", ")} listed twice — every card must be different`);
+    const badD = [...new Set(deck)].filter(id => !c.T.has(id) || c.isDemo(c.T.get(id)));
+    if (badD.length) issues.push(`deck: ${badD.map(d => `"${d}"`).join(", ")} are not legal tactic ids (unknown or demo) — copy ids from the catalog lines ("id: name ...")`);
+    const ineligible = [...new Set(deck)].filter(id => c.T.has(id) && !c.isDemo(c.T.get(id)) && !c.eligible(c.T.get(id), units));
+    if (ineligible.length) issues.push(`deck: ${ineligible.join(", ")} cannot be used by any of your 4 units (signature/trait requirement)`);
+    return issues.join("; ");
   }
+
   const pickIssue = (pool, s) => C().pickIssue(pool, s);
   const nameOf = id => C().U.get(id)?.name || C().T.get(id)?.name || id;
   const poolText = p => `${p.units.map(nameOf).join(", ")} | ${p.deck.map(nameOf).join(", ")}`;
