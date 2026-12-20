@@ -6,6 +6,7 @@ package ai
 import (
 	"context"
 	"testing"
+	"time"
 )
 
 func TestAutoEffortEndgameTicksToMax(t *testing.T) {
@@ -70,6 +71,30 @@ func TestAutoEffortExplicitRequestWins(t *testing.T) {
 	}
 	if got := pa.attempts[len(pa.attempts)-1].Effort; got != "xhigh" {
 		t.Fatalf("an explicitly requested effort must win over the routing, got %q", got)
+	}
+}
+
+// TestOllamaKeylessStillChained: the Mac model carries no secret — its LAN URL is its identity.
+// Enabled() must treat a URL-only ollama as available, or order() silently drops it from every
+// chain while the UI keeps offering it (the "no key" report, 2026-12-20).
+func TestOllamaKeylessStillChained(t *testing.T) {
+	files := testFiles(t)
+	pa := &stubProvider{res: CallResult{Text: `{"move": [1, 2]}`}}
+	c := NewChain(files, map[string]Provider{"anthropic": pa}, Ollama{URL: "http://10.0.4.7:11434", Model: "qwen3.5:9b"}, "", "")
+	_ = c.SaveToken("anthropic", "k-ant-0000000000000000")
+
+	if !c.Enabled("ollama") {
+		t.Fatal("ollama with a URL and no token must still be enabled")
+	}
+	uses := c.order(moveDecision(pickAnthropic(), lfPlay()), time.Now())
+	found := false
+	for _, u := range uses {
+		if u.Provider == "ollama" {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("keyless ollama (URL only) must stay in the chain: %+v", uses)
 	}
 }
 

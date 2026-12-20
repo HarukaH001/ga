@@ -169,6 +169,11 @@ func (c *Chain) Enabled(provider string) bool {
 	if provider == "openrouter" {
 		return false
 	}
+	if provider == "ollama" {
+		// the Mac model is keyed by its LAN URL, not a secret (same rule as Keys/KeyMap —
+		// a URL-only provider must not be dropped from the chain by the token-file check)
+		return c.Token(provider) != "" || c.Ollama.URL != ""
+	}
 	return c.Token(provider) != ""
 }
 
@@ -584,13 +589,13 @@ func (c *Chain) Ask(ctx context.Context, d Decision) (map[string]any, error) {
 func (c *Chain) order(d Decision, now time.Time) []Use {
 	uses := []Use{}
 	for _, u := range c.Fallbacks(d.CurrentPick, d.IsGuest, d.GuestAllow, d.LastFB) {
-		if c.Token(u.Provider) != "" && c.down[u.Provider].Before(now) {
+		if c.Enabled(u.Provider) && c.down[u.Provider].Before(now) {
 			uses = append(uses, u)
 		}
 	}
 	if len(uses) == 0 { // everything marked down: try anyway rather than fail
 		for _, u := range c.Fallbacks(d.CurrentPick, d.IsGuest, d.GuestAllow, d.LastFB) {
-			if c.Token(u.Provider) != "" {
+			if c.Enabled(u.Provider) {
 				uses = append(uses, u)
 			}
 		}
