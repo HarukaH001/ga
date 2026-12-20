@@ -10,6 +10,7 @@ import (
 	"errors"
 	"os"
 	"regexp"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -28,6 +29,9 @@ type SettingsStore interface {
 	GuestAllowSet(pairs [][2]string)
 	GuestPickGet(pid string) *Use
 	GuestPickSet(pid string, u Use)
+	// effort routing (user 2026-12-20: nobody picks effort by hand — the chain routes per turn)
+	GuestAutoEffortGet() bool
+	GuestAutoEffortSet(on bool)
 }
 
 func (u Use) MarshalJSON() ([]byte, error) {
@@ -85,7 +89,59 @@ func (c *Chain) UseSettings(s SettingsStore) { settingsStore = s }
 
 func settings() SettingsStore { return settingsStore }
 
-// --- accessors the routes read ---
+// --- effort routing (user 2026-12-20: nobody picks effort by hand — the chain routes per turn) ---
+
+// effortRank: one scale for every provider's vocabulary, so "high" means the same thing everywhere.
+var effortRank = map[string]int{"none": 0, "minimal": 1, "low": 2, "medium": 3, "high": 4, "xhigh": 5, "max": 6}
+
+// capEffort: the model's highest supported effort at or below the routed level. AUTO speaks the
+// three internal levels; a model that lacks one gets its closest below, never a jump to the
+// lowest the way ResolveEffort handles an explicit pick.
+func (c *Chain) capEffort(provider, model, level string) string {
+	want, ok := effortRank[level]
+	if !ok {
+		return c.ResolveEffort(provider, model, level)
+	}
+	best, bestRank := "", -1
+	for _, e := range c.EffortsFor(provider, model) {
+		if r, ok := effortRank[e]; ok && r <= want && r > bestRank {
+			best, bestRank = e, r
+		}
+	}
+	if best == "" {
+		return c.ResolveEffort(provider, model, level)
+	}
+	return best
+}
+
+// autoEffort: route the reasoning effort per turn from the state the game already sends —
+// the final stretch of the game gets max, everything else high. The clear/close-gap rules
+// need the ranked action-set harness (not built yet), so rounds_left alone is the honest
+// phase-A signal; the log below is what tunes the thresholds later.
+func (c *Chain) autoEffort(d Decision) string {
+	endgame := 2
+	if v, err := strconv.Atoi(os.Getenv("GA_AUTO_ENDGAME_TICKS")); err == nil && v >= 0 {
+		endgame = v
+	}
+	tick, endAt := toInt(d.State["currentTick"]), toInt(d.State["phaseEndsAfterTick"])
+	if endAt >= 20 && tick > 0 && endAt-tick <= endgame { // the last ticks of phase 2 only: a phase break is not the endgame
+		return "max"
+	}
+	return "high"
+}
+
+// routeEffort: the effort for this ask. An explicitly requested one wins (API compat); the
+// owner is always auto; guests follow the owner's switch (SETTING).
+func (c *Chain) routeEffort(d Decision) (eff string, auto bool) {
+	eff = d.CurrentPick.Effort
+	if eff != "" {
+		return eff, false
+	}
+	if d.IsGuest && !c.GuestAutoEffort() {
+		return settings().GuestDefaultGet().Effort, false
+	}
+	return c.autoEffort(d), true
+}
 
 // CurrentPick: what the owner last picked.
 func (c *Chain) CurrentPick() Use { return settings().GetSettings() }
@@ -137,6 +193,10 @@ func (c *Chain) GuestPick(pid string) Use {
 	}
 	return settings().GuestDefaultGet()
 }
+
+// GuestAutoEffort: the owner's switch — guests get the auto-routed reasoning effort too.
+func (c *Chain) GuestAutoEffort() bool       { return settings().GuestAutoEffortGet() }
+func (c *Chain) SaveGuestAutoEffort(on bool) { settings().GuestAutoEffortSet(on) }
 func (c *Chain) SetGuestPick(pid, provider, model, effort string) {
 	settings().GuestPickSet(pid, Use{Provider: provider, Model: model, Effort: effort})
 }
@@ -185,6 +245,9 @@ func (c *Chain) EffortsFor(provider, model string) []string {
 		return []string{"minimal", "low", "medium", "high"}
 	case "ollama":
 		return []string{"medium", "none"}
+	case "openrouter", "openrouter-play", "deepinfra":
+		// their models run reasoning through xhigh (the catalog's efforts per model say the same)
+		return []string{"low", "medium", "high", "xhigh"}
 	}
 	return []string{"low", "medium", "high"}
 }

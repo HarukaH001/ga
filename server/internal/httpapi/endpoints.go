@@ -73,6 +73,7 @@ func (s *Server) statusAPI(w http.ResponseWriter, user access.Session) {
 		out["enabledProviders"] = enabled
 		out["guestDefault"] = gd
 		out["guestAllow"] = s.Chain.GuestAllow()
+		out["guestAutoEffort"] = s.Chain.GuestAutoEffort() // the SETTING switch (user 2026-12-20)
 		out["lastFallback"] = s.Chain.LastFallback()
 		out["usage"] = s.Chain.UsageSummary()
 	}
@@ -92,6 +93,21 @@ func (s *Server) settingsAPI(w http.ResponseWriter, r *http.Request, user access
 	if err != nil {
 		errJSON(w, err.Error(), 400)
 		return
+	}
+	// the AUTO-effort switch for guests (user 2026-12-20): a standalone owner toggle — a POST
+	// may carry just this key, or it rides along with a full settings save
+	if _, has := m["guestAutoEffort"]; has {
+		if !owner {
+			errJSON(w, "owner only", 403)
+			return
+		}
+		if on, ok := m["guestAutoEffort"].(bool); ok {
+			s.Chain.SaveGuestAutoEffort(on)
+		}
+		if m["provider"] == nil {
+			writeJSON(w, map[string]any{"ok": true, "guestAutoEffort": s.Chain.GuestAutoEffort()}, 200)
+			return
+		}
 	}
 	provider, _ := m["provider"].(string)
 	model, _ := m["model"].(string)

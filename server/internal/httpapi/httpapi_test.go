@@ -520,7 +520,7 @@ func TestClaudeStatusOwner(t *testing.T) {
 	}
 	st := jsonMap(t, body)
 	// exact owner key set (base + owner extras + chain; thinking only while a call is active)
-	want := []string{"chain", "cheapest", "effort", "efforts", "enabledProviders", "error", "game", "guestAllow", "guestDefault",
+	want := []string{"chain", "cheapest", "effort", "efforts", "enabledProviders", "error", "game", "guestAllow", "guestAutoEffort", "guestDefault",
 		"hasOpenRouterKey", "hasToken", "keys", "last", "lastFallback", "model", "modelCatalog", "models", "note", "owner", "plan", "provider", "usage"}
 	if got := keysOf(st); strings.Join(got, ",") != strings.Join(want, ",") {
 		t.Fatalf("status keys: got %v, want %v", got, want)

@@ -372,6 +372,15 @@ func (c *Chain) Ask(ctx context.Context, d Decision) (map[string]any, error) {
 
 	now := time.Now()
 	uses := c.order(d, now)
+	// effort routing (user 2026-12-20: no effort picker anywhere — the chain routes per turn).
+	// An explicitly requested effort (API compat) wins; the owner is always auto; guests follow
+	// the owner's SETTING switch. The routed level is capped at each model's top effort.
+	eff, auto := c.routeEffort(d)
+	if eff != "" {
+		for i := range uses {
+			uses[i].Effort = c.capEffort(uses[i].Provider, uses[i].Model, eff)
+		}
+	}
 	if len(uses) == 0 {
 		return nil, fmt.Errorf("no token or API key saved for %s", currentName(d))
 	}
@@ -526,7 +535,26 @@ func (c *Chain) Ask(ctx context.Context, d Decision) (map[string]any, error) {
 		c.player.Plan = clip(plan, 800)
 	}
 	c.player.Error = ""
-	last := fmt.Sprintf("%s: %s", d.Kind, mustJSON(ans))
+	logged := ans
+	if auto { // routing facts ride with the decision: the history view shows them, the log feeds tuning
+		vp, _ := d.State["vp"].(map[string]any)
+		gap := 0
+		if vp != nil {
+			gap = toInt(vp["fed"]) - toInt(vp["zeon"])
+			if gap < 0 {
+				gap = -gap
+			}
+		}
+		logged = map[string]any{}
+		for k, v := range ans {
+			logged[k] = v
+		}
+		logged["effort"] = eff
+		logged["autoEffort"] = true
+		logged["roundsLeft"] = max(0, toInt(d.State["phaseEndsAfterTick"])-toInt(d.State["currentTick"]))
+		logged["vpGap"] = gap
+	}
+	last := fmt.Sprintf("%s: %s", d.Kind, mustJSON(logged))
 	if len(last) > 1200 {
 		last = last[:1200]
 	}

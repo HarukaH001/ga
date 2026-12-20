@@ -19,12 +19,13 @@ import (
 
 // memSettings: an in-memory SettingsStore double.
 type memSettings struct {
-	mu       sync.Mutex
-	cur      Use
-	lf       *Use
-	guestDef Use
-	allow    [][2]string
-	picks    map[string]*Use
+	mu        sync.Mutex
+	cur       Use
+	lf        *Use
+	guestDef  Use
+	allow     [][2]string
+	picks     map[string]*Use
+	guestAuto bool
 }
 
 func (m *memSettings) GetSettings() Use            { m.mu.Lock(); defer m.mu.Unlock(); return m.cur }
@@ -35,6 +36,8 @@ func (m *memSettings) GuestDefaultGet() Use        { m.mu.Lock(); defer m.mu.Unl
 func (m *memSettings) GuestDefaultSet(u Use)       { m.mu.Lock(); m.guestDef = u; m.mu.Unlock() }
 func (m *memSettings) GuestAllowGet() [][2]string  { m.mu.Lock(); defer m.mu.Unlock(); return m.allow }
 func (m *memSettings) GuestAllowSet(p [][2]string) { m.mu.Lock(); m.allow = p; m.mu.Unlock() }
+func (m *memSettings) GuestAutoEffortGet() bool    { m.mu.Lock(); defer m.mu.Unlock(); return m.guestAuto }
+func (m *memSettings) GuestAutoEffortSet(on bool)  { m.mu.Lock(); m.guestAuto = on; m.mu.Unlock() }
 func (m *memSettings) GuestPickGet(pid string) *Use {
 	m.mu.Lock()
 	defer m.mu.Unlock()

@@ -30,7 +30,8 @@ type file struct {
 	GuestDefault *useJSON          `json:"guestDefault,omitempty"`
 	GuestAllow   []guestAllowEntry `json:"guestAllow,omitempty"`
 
-	LastFallback *useJSON `json:"lastFallback,omitempty"`
+	LastFallback    *useJSON `json:"lastFallback,omitempty"`
+	GuestAutoEffort *bool    `json:"guestAutoEffort,omitempty"` // nil = on: guests get the auto-routed effort too
 }
 
 type useJSON struct {
@@ -181,6 +182,19 @@ func (s *Store) GuestPickGet(pid string) *ai.Use {
 func (s *Store) GuestPickSet(pid string, u ai.Use) {
 	b, _ := json.Marshal(map[string]string{"provider": u.Provider, "model": u.Model, "effort": u.Effort})
 	s.History.PrefSetString(pid, "guestPick", string(b))
+}
+
+// GuestAutoEffort: the owner's switch — guests get the auto-routed reasoning effort too.
+// Default on: the whole point is that nobody picks effort by hand.
+func (s *Store) GuestAutoEffortGet() bool {
+	f := s.load()
+	return f.GuestAutoEffort == nil || *f.GuestAutoEffort
+}
+
+func (s *Store) GuestAutoEffortSet(on bool) {
+	f := s.load()
+	f.GuestAutoEffort = &on
+	s.save(f)
 }
 
 // RecentGames: the AI's last few games from match history (squads and results), for the

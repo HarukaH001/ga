@@ -101,8 +101,8 @@
       html += `<h3>Agent</h3>${list.length ? row("ยี่ห้อ · Brand", tiles("prov", provs.map(p => [p, esc(AI().PROVIDERS[p]?.label || p)]), prov))
         + row("โมเดล · Model", `<p class="model-note">${esc(modelNote(selProv, selModel, pref.effort))}</p>` + tiles("model", list.filter(a => a.provider === prov).map(a => [agentKey(a), esc(a.model.split("/").pop()), a.model.includes("/") ? esc(a.model.split("/")[0]) : ""]), pref.agent))
         : `<p class="home-hint">ยังไม่มีโมเดลให้เลือก: เจ้าของต้องใส่ key ใน SETTING ก่อน</p>`}
-        ${availEfforts.length ? (st.owner
-          ? row("ความจริงจัง · Effort", tiles("effort", availEfforts.map((v, idx) => [v, esc(v.toUpperCase()), idx === 0 ? "ต่ำสุด" : ""]), pref.effort))
+        ${availEfforts.length ? (st.owner || st.guestAutoEffort !== false
+          ? `<p class="home-hint">AUTO · ระบบเลือกความลึกคิดให้ต่อเทิร์น</p>`
           : `<p class="home-hint">${esc(st.effort ?? availEfforts[0])} (เจ้าของกำหนด)</p>`) : ""}`;
       html += `<h3>4. แนวทีมของ AI</h3>${tiles("style", [["aggro", "AGGRO", "บุกเร็ว"], ["mid", "MID", "ยืดหยุ่น"], ["balance", "BALANCE", "สมดุล"], ["defensive", "DEFENSIVE", "ตั้งรับ"], ["custom", "CUSTOM", "เขียนเอง"], ["", "ปล่อย AI เลือก", ""]], style.style || "")}
         ${style.style === "custom" ? `<textarea data-custom rows="3" maxlength="400" placeholder="เช่น เน้นยูนิตบิน ยึด objective ไกล">${esc(style.custom || "")}</textarea>` : ""}`;
@@ -223,9 +223,10 @@
     const gEfforts = modelEfforts(gp, gm);
     const curGeff = gEfforts.includes(d.effort) ? d.effort : (gEfforts[0] || "");
     box.querySelector(".guest-default").innerHTML = opts.length
-      ? `<select data-gprov aria-label="Guest default brand">${[...new Set(opts.map(([p]) => p))].map(p => `<option value="${esc(p)}" ${p === gp ? "selected" : ""}>${esc(P[p]?.label || p)}</option>`).join("")}</select>
+      ? `<label class="home-check"><input type="checkbox" data-gauto ${st.guestAutoEffort !== false ? "checked" : ""}> AUTO · ระบบเลือกความลึกคิดของ AI ให้ guest ด้วย${st.guestAutoEffort !== false ? "" : " (ปิด: guest ใช้ค่าด้านล่าง)"}</label>
+      <select data-gprov aria-label="Guest default brand">${[...new Set(opts.map(([p]) => p))].map(p => `<option value="${esc(p)}" ${p === gp ? "selected" : ""}>${esc(P[p]?.label || p)}</option>`).join("")}</select>
       <select data-gdef aria-label="Guest default model">${opts.filter(([p]) => p === gp).map(([p, m]) => `<option value="${esc(m)}" data-provider="${esc(p)}" ${p === gp && m === gm ? "selected" : ""}>${esc(m)}</option>`).join("")}</select>
-      ${gEfforts.length ? `<select data-geff aria-label="Guest effort">${gEfforts.map(v => `<option value="${esc(v)}" ${v === curGeff ? "selected" : ""}>${v}</option>`).join("")}</select>` : `<span class="home-hint">No effort option</span>`}`
+      ${gEfforts.length && st.guestAutoEffort === false ? `<select data-geff aria-label="Guest effort">${gEfforts.map(v => `<option value="${esc(v)}" ${v === curGeff ? "selected" : ""}>${v}</option>`).join("")}</select>` : `<span class="home-hint">effort = AUTO (เลือกให้ทุกเทิร์น)</span>`}`
       : `<p class="home-hint">Set a key to list models.</p>`;
 
     box.querySelector(".guest-allow").innerHTML = all.map(([p, m]) => `<label><input type="checkbox" data-gallow data-provider="${esc(p)}" value="${esc(m)}" ${allowed.has(`${p}|${m}`) ? "checked" : ""}> ${esc(label(p, m))}</label>`).join("") || `<p class="home-hint">Set a key to list models.</p>`;
@@ -286,6 +287,10 @@
 
   let guestProv = "", lfProv = "";
   settings.addEventListener("change", e => {
+    if (e.target.matches("[data-gauto]")) { // the AUTO-effort switch for guests (owner SETTING)
+      AI().post("/api/claude/settings", { guestAutoEffort: e.target.checked }).then(r => { if (!r?.ok) { e.target.checked = !e.target.checked; } });
+      return renderAgent();
+    }
     if (e.target.matches("[data-gprov]")) { guestProv = e.target.value; renderAgent(); return saveGuest(); } // the brand's first model becomes the default
     if (e.target.matches("[data-gdef],[data-geff],[data-gallow]")) saveGuest();
     if (e.target.matches("[data-lfprov],[data-lfmodel]")) { if (e.target.matches("[data-lfprov]")) lfProv = e.target.value; renderAgent(); }
