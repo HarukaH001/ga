@@ -5,8 +5,11 @@ package ai
 // behind SETTING > Agent setup. First-cut port: same endpoints, same cache files, same shapes.
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
+	"io"
+	"math"
 	"net/http"
 	"net/url"
 	"os"
@@ -32,11 +35,20 @@ type Catalog struct {
 	mu         sync.Mutex
 	path       string // ga-models.json
 	aa         string // ga-aa.json
+	aaDefaults string // aa-defaults.json (shipped slug aliases + default scores)
+	aaFetch    bool   // SetAADefaults turns the daily leaderboard fetch on (main wires it; tests stay offline)
 	http       *http.Client
 }
 
 func NewCatalog(modelsPath, aaPath string) *Catalog {
 	return &Catalog{path: modelsPath, aa: aaPath, http: &http.Client{Timeout: 30 * time.Second}}
+}
+
+// SetAADefaults: the shipped known-mappings file (slug aliases + default scores). Wiring it
+// also turns the daily leaderboard fetch on — main calls this; tests never do.
+func (c *Catalog) SetAADefaults(path string) {
+	c.aaDefaults = path
+	c.aaFetch = true
 }
 
 type cacheFile map[string]struct {
@@ -135,7 +147,7 @@ func (c *Catalog) Models(keys map[string]string) map[string][]string {
 			out[p] = []string{}
 			continue
 		}
-		entries := withCost(c, c.catalogFor(p, ids, cache[p].Catalog, orCatalog))
+		entries := withCost(c, p, c.catalogFor(p, ids, cache[p].Catalog, orCatalog))
 		out2 := []string{}
 		for _, e := range entries {
 			if e.GameCost != nil && *e.GameCost > 0.50 { // $5 must buy 10 games (user rule 2026-12-18)
@@ -158,7 +170,7 @@ func entryIDs(entries []CatalogEntry) []string {
 
 func (c *Catalog) catalogFor(provider string, ids []string, own []CatalogEntry, orCatalog []CatalogEntry) []CatalogEntry {
 	if len(own) > 0 {
-		return withCost(c, own)
+		return withCost(c, provider, own)
 	}
 	byID := map[string]CatalogEntry{}
 	for _, e := range orCatalog {
@@ -178,20 +190,29 @@ func (c *Catalog) catalogFor(provider string, ids []string, own []CatalogEntry, 
 		e.ID = id
 		out = append(out, e)
 	}
-	return withCost(c, out)
+	return withCost(c, "", out)
 }
 
-func withCost(c *Catalog, entries []CatalogEntry) []CatalogEntry {
+func withCost(c *Catalog, provider string, entries []CatalogEntry) []CatalogEntry {
 	ti, to := 0.6, 0.4
 	if c != nil && c.GameTokens != nil {
 		if a, b, ok := c.GameTokens(); ok {
 			ti, to = a, b
 		}
 	}
+	var aa map[string]map[string]any
+	if c != nil {
+		aa = c.aaScores()
+	}
 	for i := range entries {
 		if entries[i].Price != nil && len(entries[i].Price) >= 2 {
 			gc := entries[i].Price[0]*ti + entries[i].Price[1]*to
 			entries[i].GameCost = &gc
+		}
+		if aa != nil {
+			if slug, ok := c.aaSlug(provider, entries[i].ID, aa); ok {
+				entries[i].AA = aa[slug]
+			}
 		}
 	}
 	return entries
@@ -583,7 +604,7 @@ func (c *Catalog) Public() map[string][]CatalogEntry {
 	out := map[string][]CatalogEntry{}
 	for p, hit := range f {
 		if len(hit.Catalog) > 0 {
-			out[p] = withCost(c, hit.Catalog)
+			out[p] = withCost(c, p, hit.Catalog)
 		}
 	}
 	return out
@@ -624,4 +645,203 @@ func (c *Catalog) Refresh(provider, key string) {
 	delete(f, provider)
 	c.save(f)
 	_ = key
+}
+
+// --- Artificial Analysis scores (the twin's fetch_aa / aa_scores, remote_server.py:645) ---
+
+// fetchAA: the AA leaderboard page embeds its data (the API needs a sign-up key) — pull every
+// model object out of the embedded JSON. If the page changes shape this returns {} and the
+// PLAY note simply shows no score.
+func (c *Catalog) fetchAA() map[string]map[string]any {
+	req, _ := http.NewRequest(http.MethodGet, "https://artificialanalysis.ai/leaderboards/models?deprecation=all", nil)
+	req.Header.Set("user-agent", "Mozilla/5.0")
+	resp, err := c.http.Do(req)
+	if err != nil {
+		return nil
+	}
+	defer resp.Body.Close()
+	page, err := io.ReadAll(resp.Body)
+	if err != nil {
+		return nil
+	}
+	src := strings.ReplaceAll(string(page), `\"`, `"`)
+	re := regexp.MustCompile(`\{"id":"[0-9a-f-]{36}","release":\{"slug":"`)
+	out := map[string]map[string]any{}
+	for _, m := range re.FindAllStringIndex(src, -1) {
+		var o map[string]any
+		if json.NewDecoder(bytes.NewReader([]byte(src[m[0]:]))).Decode(&o) != nil {
+			continue
+		}
+		ii, iiOK := o["intelligenceIndex"].(float64)
+		tps, tpsOK := o["outputSpeed"].(float64)
+		if !iiOK && !tpsOK {
+			continue
+		}
+		rel, _ := o["release"].(map[string]any)
+		slug, _ := rel["slug"].(string)
+		if slug == "" {
+			continue
+		}
+		effort := "default"
+		if s, ok := o["suffix"].(string); ok && s != "" {
+			effort = strings.ToLower(s)
+		}
+		if out[slug] == nil {
+			out[slug] = map[string]any{}
+		}
+		v := []any{nil, nil}
+		if iiOK {
+			v[0] = math.Round(ii*10) / 10
+		}
+		if tpsOK {
+			v[1] = math.Round(tps)
+		}
+		out[slug][effort] = v
+	}
+	return out
+}
+
+// aaScores: fetchAA() cached a day in the AA file; a failed fetch keeps the old data and waits a
+// day too (nothing yet: retry hourly). A fresh fetch wins per model over the shipped defaults.
+// AA labels some efforts "medium, default fallback": keep the effort word, or the PLAY note
+// never matches the chosen effort.
+func (c *Catalog) aaScores() map[string]map[string]any {
+	cache := struct {
+		At     int64                     `json:"at"`
+		Models map[string]map[string]any `json:"models,omitempty"`
+		Error  string                    `json:"error,omitempty"`
+	}{}
+	if b, err := os.ReadFile(c.aa); err == nil {
+		_ = json.Unmarshal(b, &cache)
+	}
+	ttl := int64(86400)
+	if len(cache.Models) == 0 {
+		ttl = 3600 // nothing yet: retry hourly, not daily
+	}
+	if c.aaFetch && time.Now().Unix()-cache.At > ttl {
+		if fetched := c.fetchAA(); len(fetched) > 0 {
+			cache.Models = fetched
+			cache.Error = ""
+		} else if cache.Error == "" {
+			cache.Error = "leaderboard page shape changed or unreachable"
+		}
+		cache.At = time.Now().Unix()
+		if b, err := json.Marshal(cache); err == nil {
+			_ = os.WriteFile(c.aa, b, 0o600)
+		}
+	}
+	merged := map[string]map[string]any{}
+	var defaults struct {
+		Models map[string]map[string]any `json:"models"`
+	}
+	if c.aaDefaults != "" {
+		if b, err := os.ReadFile(c.aaDefaults); err == nil {
+			_ = json.Unmarshal(b, &defaults)
+		}
+	}
+	for m, e := range defaults.Models {
+		merged[m] = e
+	}
+	for m, e := range cache.Models {
+		merged[m] = e
+	}
+	for m, e := range merged {
+		if e == nil {
+			continue
+		}
+		fixed := make(map[string]any, len(e))
+		for k, v := range e {
+			fixed[strings.Split(k, ",")[0]] = v
+		}
+		merged[m] = fixed
+	}
+	return merged
+}
+
+// aaSlug: our model id -> the AA slug — qwen/qwen4-35b-a3b -> qwen4-35b-a3b,
+// claude-haiku-5.5 -> claude-haiku-5-5; claude-code aliases (haiku/sonnet/opus) resolve to the
+// newest claude-<alias>-N-N it lists. Loose compare drops -0/-next/-preview segments
+// (mistral-5-0-flash ~ mistral-5-flash, qwen3-8-flash-next ~ qwen3-8-flash).
+func (c *Catalog) aaSlug(provider, mid string, aa map[string]map[string]any) (string, bool) {
+	s := mid
+	if i := strings.LastIndex(s, "/"); i >= 0 {
+		s = s[i+1:]
+	}
+	s = strings.ToLower(strings.ReplaceAll(s, ".", "-"))
+	var defaults struct {
+		Alias map[string]string `json:"alias"`
+	}
+	if c.aaDefaults != "" {
+		if b, err := os.ReadFile(c.aaDefaults); err == nil {
+			_ = json.Unmarshal(b, &defaults)
+		}
+	}
+	if a, ok := defaults.Alias[s]; ok {
+		s = a
+	}
+	if provider == "claude-code" {
+		re := regexp.MustCompile(`^claude-` + regexp.QuoteMeta(s) + `-\d+(-\d+)?$`)
+		best := ""
+		for k := range aa {
+			if re.MatchString(k) && aaNewer(k, best) {
+				best = k
+			}
+		}
+		if best != "" {
+			return best, true
+		}
+		return "", false
+	}
+	if _, ok := aa[s]; ok {
+		return s, true
+	}
+	loose := func(k string) string {
+		segs := strings.Split(k, "-")
+		out := segs[:1]
+		for _, seg := range segs[1:] {
+			if seg == "0" || seg == "next" || seg == "preview" {
+				continue
+			}
+			out = append(out, seg)
+		}
+		return strings.Join(out, "-")
+	}
+	for k := range aa {
+		if loose(k) == loose(s) {
+			return k, true
+		}
+	}
+	return "", false
+}
+
+// aaDigits: every number in the slug, in order — the newest-snapshot comparison (the twin's
+// max by [int(x) for x in re.findall(r"\d+", k)]).
+func aaDigits(s string) []int {
+	var out []int
+	for _, m := range regexp.MustCompile(`\d+`).FindAllString(s, -1) {
+		n, _ := strconv.Atoi(m)
+		out = append(out, n)
+	}
+	return out
+}
+
+// aaNewer: k's number sequence compares greater than best's (best == "" means nothing yet).
+func aaNewer(k, best string) bool {
+	if best == "" {
+		return true
+	}
+	dk, db := aaDigits(k), aaDigits(best)
+	for i := 0; i < len(dk) || i < len(db); i++ {
+		a, b := 0, 0
+		if i < len(dk) {
+			a = dk[i]
+		}
+		if i < len(db) {
+			b = db[i]
+		}
+		if a != b {
+			return a > b
+		}
+	}
+	return false
 }

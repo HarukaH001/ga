@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/HarukaH001/ga-hangar/server/internal/access"
@@ -35,6 +36,41 @@ type Server struct {
 	Remix      string
 	ClientHash string // hash of the served js/html/css — self-heal compares it too (main.go clientHash)
 	StaticDir  string
+
+	// deprecated API versions (from api-version.js GA_API_DEPRECATED) and when a page last used one
+	APIDeprecated map[int]bool
+	seenMu        sync.Mutex
+	apiSeen       map[int]time.Time
+}
+
+func (s *Server) markDeprecated(v int) {
+	s.seenMu.Lock()
+	if s.apiSeen == nil {
+		s.apiSeen = map[int]time.Time{}
+	}
+	s.apiSeen[v] = time.Now()
+	s.seenMu.Unlock()
+}
+
+// deprecatedSet: the deprecated versions from api-version.js; without a list, one version
+// behind current is deprecated by definition.
+func (s *Server) deprecatedSet() map[int]bool {
+	if len(s.APIDeprecated) > 0 {
+		return s.APIDeprecated
+	}
+	return map[int]bool{s.APIVer - 1: true}
+}
+
+// deprecatedLastUsed: {version: seconds since a page last used it} (the twin's healthz shape).
+func (s *Server) deprecatedLastUsed() map[string]int {
+	out := map[string]int{}
+	s.seenMu.Lock()
+	now := time.Now()
+	for v, t := range s.apiSeen {
+		out[strconv.Itoa(v)] = int(now.Sub(t).Seconds())
+	}
+	s.seenMu.Unlock()
+	return out
 }
 
 func writeJSON(w http.ResponseWriter, obj any, code int) {
@@ -77,7 +113,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		if s.LastAPI.IsZero() || idle > 1<<31 {
 			idle = 0 // no signed-in request since start
 		}
-		writeJSON(w, map[string]any{"idle": idle, "remix": s.Remix, "client": s.ClientHash, "api": s.APIVer, "deprecatedLastUsed": map[string]int{}}, 200)
+		writeJSON(w, map[string]any{"idle": idle, "remix": s.Remix, "client": s.ClientHash, "api": s.APIVer, "deprecatedLastUsed": s.deprecatedLastUsed()}, 200)
 		return
 	}
 	user := s.Access.Lookup(r.Header.Get("cookie"))
@@ -107,9 +143,9 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if strings.HasPrefix(path, "/api/") {
-		// API version gate (Python end_headers / ROLLOUT.md): current passes; a newer client
-		// gets 426 (the page says "new version" and reloads); an older one is still served with
-		// the deprecated marker (the page reloads itself when no game is running).
+		// API version gate (Python end_headers / ROLLOUT.md): current passes; a version in the
+		// deprecated list is still served but marked (the page reloads at a quiet moment) and its
+		// last use is counted; anything newer gets 426 (the page says "new version" and reloads).
 		v := s.APIVer
 		if hv := r.Header.Get("x-ga-api"); hv != "" {
 			if n, err := strconv.Atoi(hv); err == nil {
@@ -118,11 +154,12 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		w.Header().Set("x-api-version", strconv.Itoa(s.APIVer))
 		if v > s.APIVer {
-			writeJSON(w, map[string]any{"error": "newer version deployed", "api": s.APIVer}, 426)
+			writeJSON(w, map[string]any{"error": fmt.Sprintf("game updated: page API %d, server API %d; reload", v, s.APIVer), "api": s.APIVer}, 426)
 			return
 		}
-		if v < s.APIVer {
+		if s.deprecatedSet()[v] && v != s.APIVer {
 			w.Header().Set("x-ga-api-deprecated", strconv.Itoa(s.APIVer))
+			s.markDeprecated(v)
 		}
 		s.LastAPI = time.Now()
 		s.routeAPI(w, r, *user, path)

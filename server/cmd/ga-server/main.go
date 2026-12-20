@@ -67,6 +67,7 @@ func main() {
 	chain.MarkOrphans(port)
 
 	catalog := ai.NewCatalog(cfg.ModelsFile, cfg.AAFile)
+	catalog.SetAADefaults(cfg.AADefaults)
 	catalog.GameTokens = func() (float64, float64, bool) { return historyStore.TypicalGameTokens() }
 	set := settings.New(cfg.SettingsFile, historyStore)
 	chain.UseSettings(set)
@@ -77,10 +78,11 @@ func main() {
 		return set.RecentGames(historyStore)
 	}
 
+	apiVer, apiDeprecated := readAPIVersions(cfg.APIVersionJS)
 	srv := &httpapi.Server{
 		Cfg: cfg, Access: accessStore, History: historyStore, E2EE: keys, Chain: chain,
-		Catalog: catalog, Pod: port, APIVer: readAPIVersion(cfg.APIVersionJS),
-		APIOld: map[int]time.Time{}, Remix: remix, ClientHash: client, StaticDir: cfg.RepoDir(),
+		Catalog: catalog, Pod: port, APIVer: apiVer,
+		APIOld: map[int]time.Time{}, APIDeprecated: apiDeprecated, Remix: remix, ClientHash: client, StaticDir: cfg.RepoDir(),
 	}
 
 	mux := http.NewServeMux()
@@ -134,18 +136,34 @@ func homeDir() string {
 	return h
 }
 
-// readAPIVersion: (current) from api-version.js — one place shared with the page.
-func readAPIVersion(path string) int {
+// readAPIVersions: (current, deprecated set) from api-version.js — one place shared with the page.
+func readAPIVersions(path string) (int, map[int]bool) {
 	b, err := os.ReadFile(path)
 	if err != nil {
-		return 1
+		return 1, nil
 	}
-	re := regexpAPI.FindStringSubmatch(string(b))
-	if len(re) < 2 {
-		return 1
+	v := 1
+	if m := regexpAPI.FindStringSubmatch(string(b)); len(m) >= 2 {
+		if n, err := strconv.Atoi(m[1]); err == nil {
+			v = n
+		}
 	}
-	v, _ := strconv.Atoi(re[1])
+	deprecated := map[int]bool{}
+	if m := regexpAPIDeprecated.FindStringSubmatch(string(b)); len(m) >= 2 {
+		for _, part := range strings.Split(m[1], ",") {
+			if n, err := strconv.Atoi(strings.TrimSpace(part)); err == nil {
+				deprecated[n] = true
+			}
+		}
+	}
+	return v, deprecated
+}
+
+// readAPIVersion: (current) from api-version.js — one place shared with the page.
+func readAPIVersion(path string) int {
+	v, _ := readAPIVersions(path)
 	return v
 }
 
 var regexpAPI = regexp.MustCompile(`GA_API_VERSION = (\d+)`)
+var regexpAPIDeprecated = regexp.MustCompile(`GA_API_DEPRECATED = \[([\d, ]*)\]`)
