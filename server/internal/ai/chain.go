@@ -18,6 +18,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -93,7 +94,25 @@ type Chain struct {
 	orphanDone bool
 }
 
-type skipEvent struct{ e chan struct{} }
+// SkipState: the player's skip tap — set once per tap, consumed by the first provider it
+// reaches, so one tap abandons ONE model and the next one answers (the Python clear-once shape).
+type SkipState struct {
+	mu   sync.Mutex
+	flag bool
+}
+
+func (ss *SkipState) Set() { ss.mu.Lock(); ss.flag = true; ss.mu.Unlock() }
+
+// Take: true when a tap is waiting, and consumes it.
+func (ss *SkipState) Take() bool {
+	ss.mu.Lock()
+	defer ss.mu.Unlock()
+	f := ss.flag
+	ss.flag = false
+	return f
+}
+
+type skipEvent struct{ ss *SkipState }
 
 func NewChain(files Files, providers map[string]Provider, ollama Ollama, claudeBin, home string) *Chain {
 	return &Chain{
@@ -325,16 +344,15 @@ func (c *Chain) ollamaUp() bool {
 // --- the decision itself ---
 
 type Decision struct {
-	Kind       string
-	Payload    map[string]any
-	State      map[string]any
-	BudgetSec  int
-	IsGuest    bool
-	GuestAllow [][2]string
-	LastFB     *Use
-	// Skip: closed when the player presses skip; JobID names this decision for cross-pod skip.
+	Kind        string
+	Payload     map[string]any
+	State       map[string]any
+	BudgetSec   int
+	IsGuest     bool
+	GuestAllow  [][2]string
+	LastFB      *Use
 	CurrentPick Use
-	Skip        <-chan struct{}
+	SkipState   *SkipState // the player's skip taps; JobID names this decision for cross-pod skip.
 	JobID       string
 }
 
@@ -387,13 +405,9 @@ func (c *Chain) Ask(ctx context.Context, d Decision) (map[string]any, error) {
 	var used Use
 
 	for n, use := range uses {
-		if d.Skip != nil {
-			select {
-			case <-d.Skip:
-				errorsList = append(errorsList, fmt.Sprintf("%s %s: skipped by the player", use.Provider, use.Model))
-				continue
-			default:
-			}
+		if d.SkipState != nil && d.SkipState.Take() { // a tap waiting between providers skips this one
+			errorsList = append(errorsList, fmt.Sprintf("%s %s: skipped by the player", use.Provider, use.Model))
+			continue
 		}
 		left := time.Until(deadline)
 		if d.BudgetSec > AskBudget && n < len(uses)-1 { // a slow model must not eat the whole async budget
@@ -416,20 +430,32 @@ func (c *Chain) Ask(ctx context.Context, d Decision) (map[string]any, error) {
 		t0 := time.Now()
 
 		callCtx, cancel := context.WithTimeout(ctx, left)
-		if d.Skip != nil {
-			go func(sc <-chan struct{}, cf context.CancelFunc) {
-				select {
-				case <-sc:
-					cf()
-				case <-callCtx.Done():
+		wasSkipped := new(atomic.Bool)
+		if d.SkipState != nil { // the player's tap cancels the current call; the next provider answers
+			go func(ss *SkipState, cf context.CancelFunc, flag *atomic.Bool) {
+				for {
+					if ss.Take() {
+						flag.Store(true)
+						cf()
+						return
+					}
+					select {
+					case <-callCtx.Done():
+						return
+					case <-time.After(300 * time.Millisecond):
+					}
 				}
-			}(d.Skip, cancel)
+			}(d.SkipState, cancel, wasSkipped)
 		}
 		res, err := c.callOne(callCtx, use, system, attempt)
 		cancel()
 		out, errText := res.Text, ""
 		if err != nil {
 			errText = err.Error()
+		}
+		if err != nil && wasSkipped.Load() { // one tap abandons ONE model; the next provider answers now
+			errorsList = append(errorsList, fmt.Sprintf("%s %s: skipped by the player", use.Provider, use.Model))
+			continue
 		}
 
 		if err == nil {
@@ -724,9 +750,9 @@ func (c *Chain) StartJob(pod, user string, d Decision) string {
 	path := c.jobPath(job)
 	seed, _ := json.Marshal(map[string]any{"pending": true, "started": time.Now().Unix(), "user": user, "pod": pod})
 	_ = os.WriteFile(path, seed, 0o600)
-	ch := make(chan struct{})
+	ss := &SkipState{}
 	c.mu.Lock()
-	c.skipEvents[job] = &skipEvent{e: ch}
+	c.skipEvents[job] = &skipEvent{ss: ss}
 	c.mu.Unlock()
 	go func() {
 		defer func() {
@@ -737,7 +763,7 @@ func (c *Chain) StartJob(pod, user string, d Decision) string {
 				c.writeJob(job, user, map[string]any{"error": fmt.Sprintf("server bug: %v", r)})
 			}
 		}()
-		d.Skip = ch
+		d.SkipState = ss
 		d.JobID = job
 		d.BudgetSec = AsyncBudget
 		res, err := c.Ask(context.Background(), d)
@@ -796,7 +822,7 @@ func (c *Chain) Skip(job, viewer string) map[string]any {
 	se, live := c.skipEvents[job]
 	c.mu.Unlock()
 	if live {
-		close(se.e)
+		se.ss.Set()
 		return map[string]any{"ok": true}
 	}
 	raw, err := os.ReadFile(c.jobPath(job))
