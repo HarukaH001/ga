@@ -135,8 +135,11 @@ func (s *Server) guestAPI(w http.ResponseWriter, r *http.Request) {
 	dp, dm := str(d["provider"]), str(d["model"])
 	pairs = append(pairs, pair{dp, dm})
 	for _, a := range allow {
-		arr, _ := a.([]any)
-		if len(arr) == 2 {
+		if obj, ok := a.(map[string]any); ok { // standard {provider, model} objects
+			pairs = append(pairs, pair{str(obj["provider"]), str(obj["model"])})
+			continue
+		}
+		if arr, ok := a.([]any); ok && len(arr) == 2 { // legacy [provider, model] pairs
 			pairs = append(pairs, pair{str(arr[0]), str(arr[1])})
 		}
 	}

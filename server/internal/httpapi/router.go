@@ -99,11 +99,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if strings.HasPrefix(path, "/api/") {
-		v := r.Header.Get("x-ga-api")
-		if v != "" && v != strconv.Itoa(s.APIVer) {
-			writeJSON(w, map[string]any{"error": fmt.Sprintf("game updated: page API %s, server API %d; reload", v, s.APIVer), "api": s.APIVer}, 426)
-			return
-		}
+		w.Header().Set("x-api-version", strconv.Itoa(s.APIVer)) // standard response header; staleness is handled by the remix self-heal
 		s.LastAPI = time.Now()
 		s.routeAPI(w, r, *user, path)
 		return

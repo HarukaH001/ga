@@ -47,7 +47,18 @@
       p === "claude-code" ? "เหมาจ่าย" : p === "ollama" ? "ฟรี · Mac ในบ้าน" : e.gameCost != null ? `~$${e.gameCost.toFixed(2)}/เกม` : "ไม่รู้ราคา",
       tps ? "⚡".repeat(tps >= 150 ? 3 : tps >= 60 ? 2 : 1) : ""].filter(Boolean).join(" · ");
   }
-  const choices = () => !st ? [] : st.owner ? Object.entries(st.models || {}).flatMap(([p, ms]) => ms.filter(m => !WEAK.test(m)).map(m => [p, m])) : st.guestAllow || [];
+  // Agent choices as standard {provider, model} objects.
+  const choices = () => !st ? [] : st.owner
+    ? Object.entries(st.models || {}).flatMap(([p, ms]) => (ms || []).filter(m => !WEAK.test(m)).map(m => ({ provider: p, model: m })))
+    : (st.guestAllow || []).map(a => Array.isArray(a) ? { provider: a[0], model: a[1] } : { provider: a.provider, model: a.model });
+  // parseAgent: the stored pick is {"provider","model"} JSON; legacy "provider|model" strings tolerated once.
+  const parseAgent = v => {
+    if (!v) return { provider: "", model: "" };
+    if (v.startsWith("{")) { try { const o = JSON.parse(v); return { provider: o.provider || "", model: o.model || "" }; } catch { /* legacy */ } }
+    const [p, m] = v.split("|");
+    return { provider: p || "", model: m || "" };
+  };
+  const agentKey = a => JSON.stringify({ provider: a.provider, model: a.model });
 
   function modelEfforts(p, m) {
     if (!p || !m) return [];
@@ -73,9 +84,10 @@
   function renderPlay() {
     if (!st && pref.opponent === "ai") pref.opponent = "bot";
     if (pref.opponent === "bot") pref.mode = "standard"; // the bot can't build a 4/12 pool
-    const list = choices(), cur = `${st?.provider}|${st?.model}`;
-    if (!list.some(([p, m]) => `${p}|${m}` === pref.agent)) pref.agent = list.some(([p, m]) => `${p}|${m}` === cur) ? cur : list[0] ? list[0].join("|") : "";
-    const [selProv, selModel] = pref.agent ? pref.agent.split("|") : ["", ""];
+    const list = choices(), cur = { provider: st?.provider || "", model: st?.model || "" };
+    if (!list.some(a => a.provider === parseAgent(pref.agent).provider && a.model === parseAgent(pref.agent).model))
+      pref.agent = list.some(a => a.provider === cur.provider && a.model === cur.model) ? agentKey(cur) : list[0] ? agentKey(list[0]) : "";
+    const sel = parseAgent(pref.agent), selProv = sel.provider, selModel = sel.model;
     const availEfforts = modelEfforts(selProv, selModel);
     pref.effort = syncEffortForAgent(selProv, selModel, pref.effort);
     const style = loadStyle();
@@ -87,7 +99,7 @@
       // Brand first, then only that brand's models.
       const prov = selProv, provs = [...new Set(list.map(([p]) => p))];
       html += `<h3>Agent</h3>${list.length ? row("ยี่ห้อ · Brand", tiles("prov", provs.map(p => [p, esc(AI().PROVIDERS[p]?.label || p)]), prov))
-        + row("โมเดล · Model", `<p class="model-note">${esc(modelNote(selProv, selModel, pref.effort))}</p>` + tiles("model", list.filter(([p]) => p === prov).map(([p, m]) => [`${p}|${m}`, esc(m.split("/").pop()), m.includes("/") ? esc(m.split("/")[0]) : ""]), pref.agent))
+        + row("โมเดล · Model", `<p class="model-note">${esc(modelNote(selProv, selModel, pref.effort))}</p>` + tiles("model", list.filter(a => a.provider === prov).map(a => [agentKey(a), esc(a.model.split("/").pop()), a.model.includes("/") ? esc(a.model.split("/")[0]) : ""]), pref.agent))
         : `<p class="home-hint">ยังไม่มีโมเดลให้เลือก: เจ้าของต้องใส่ key ใน SETTING ก่อน</p>`}
         ${availEfforts.length ? (st.owner
           ? row("ความจริงจัง · Effort", tiles("effort", availEfforts.map((v, idx) => [v, esc(v.toUpperCase()), idx === 0 ? "ต่ำสุด" : ""]), pref.effort))
@@ -127,16 +139,16 @@
     if (!tile || tile.disabled) return;
     if (group === "style") { const s = loadStyle(); localStorage.setItem(AI().STYLE_KEY, JSON.stringify({ ...s, style: tile.dataset.v })); }
     else if (group === "prov") {
-      const nextPair = choices().find(([p]) => p === tile.dataset.v);
-      pref.agent = nextPair ? nextPair.join("|") : "";
-      const [np, nm] = pref.agent ? pref.agent.split("|") : ["", ""];
-      pref.effort = syncEffortForAgent(np, nm, pref.effort);
+      const next = choices().find(a => a.provider === tile.dataset.v);
+      pref.agent = next ? agentKey(next) : "";
+      const np = parseAgent(pref.agent);
+      pref.effort = syncEffortForAgent(np.provider, np.model, pref.effort);
       save();
     }
     else if (group === "model") {
       pref.agent = tile.dataset.v;
-      const [mp, mm] = pref.agent.split("|");
-      pref.effort = syncEffortForAgent(mp, mm, pref.effort);
+      const mm = parseAgent(pref.agent);
+      pref.effort = syncEffortForAgent(mm.provider, mm.model, pref.effort);
       save();
     }
     else { pref[group] = tile.dataset.v; save(); }
@@ -169,7 +181,7 @@
       $("#title-one-player").click();
       return $(`[data-ai-mode="${pref.bot === "hard" ? "hard" : "normal"}"]`)?.click();
     }
-    const [provider, model] = pref.agent.split("|");
+    const agent = parseAgent(pref.agent), provider = agent.provider, model = agent.model;
     if (provider) { // owner: the server-wide setting; guest: their own pick, checked against the allow list
       const r = await AI().post("/api/claude/settings", { provider, model, effort: pref.effort });
       if (!r || r.error) { msg.textContent = r?.error || "บันทึกโมเดลไม่สำเร็จ"; return; }
@@ -212,11 +224,11 @@
     const curGeff = gEfforts.includes(d.effort) ? d.effort : (gEfforts[0] || "");
     box.querySelector(".guest-default").innerHTML = opts.length
       ? `<select data-gprov aria-label="Guest default brand">${[...new Set(opts.map(([p]) => p))].map(p => `<option value="${esc(p)}" ${p === gp ? "selected" : ""}>${esc(P[p]?.label || p)}</option>`).join("")}</select>
-      <select data-gdef aria-label="Guest default model">${opts.filter(([p]) => p === gp).map(([p, m]) => `<option value="${esc(p)}|${esc(m)}" ${p === gp && m === gm ? "selected" : ""}>${esc(m)}</option>`).join("")}</select>
+      <select data-gdef aria-label="Guest default model">${opts.filter(([p]) => p === gp).map(([p, m]) => `<option value="${esc(m)}" data-provider="${esc(p)}" ${p === gp && m === gm ? "selected" : ""}>${esc(m)}</option>`).join("")}</select>
       ${gEfforts.length ? `<select data-geff aria-label="Guest effort">${gEfforts.map(v => `<option value="${esc(v)}" ${v === curGeff ? "selected" : ""}>${v}</option>`).join("")}</select>` : `<span class="home-hint">No effort option</span>`}`
       : `<p class="home-hint">Set a key to list models.</p>`;
 
-    box.querySelector(".guest-allow").innerHTML = all.map(([p, m]) => `<label><input type="checkbox" data-gallow value="${esc(p)}|${esc(m)}" ${allowed.has(`${p}|${m}`) ? "checked" : ""}> ${esc(label(p, m))}</label>`).join("") || `<p class="home-hint">Set a key to list models.</p>`;
+    box.querySelector(".guest-allow").innerHTML = all.map(([p, m]) => `<label><input type="checkbox" data-gallow data-provider="${esc(p)}" value="${esc(m)}" ${allowed.has(`${p}|${m}`) ? "checked" : ""}> ${esc(label(p, m))}</label>`).join("") || `<p class="home-hint">Set a key to list models.</p>`;
  
     const lf = st.lastFallback || { provider: "openrouter-play", model: "z-ai/glm-5.3-flash", effort: "medium" };
     const lfOpts = all.some(([p, m]) => p === lf.provider && m === lf.model) ? all : [...all, [lf.provider, lf.model]];
@@ -224,7 +236,7 @@
     const lm = lfOpts.some(([p, m]) => p === lp && m === lf.model) ? lf.model : (lfOpts.find(([p]) => p === lp)?.[1] || "");
     const lfEfforts = modelEfforts(lp, lm);
     box.querySelector(".last-fallback").innerHTML = `<select data-lfprov aria-label="Fallback brand">${[...new Set(lfOpts.map(([p]) => p))].map(p => `<option value="${esc(p)}" ${p === lp ? "selected" : ""}>${esc(P[p]?.label || p)}</option>`).join("")}</select>
-      <select data-lfmodel aria-label="Fallback model">${lfOpts.filter(([p]) => p === lp).map(([p, m]) => `<option value="${esc(p)}|${esc(m)}" ${p === lp && m === lm ? "selected" : ""}>${esc(m)}</option>`).join("")}</select>
+      <select data-lfmodel aria-label="Fallback model">${lfOpts.filter(([p]) => p === lp).map(([p, m]) => `<option value="${esc(m)}" data-provider="${esc(p)}" ${p === lp && m === lm ? "selected" : ""}>${esc(m)}</option>`).join("")}</select>
       ${lfEfforts.length ? `<select data-lfeff aria-label="Fallback effort">${lfEfforts.map(v => `<option value="${esc(v)}" ${v === lf.effort ? "selected" : ""}>${v}</option>`).join("")}</select>` : ""}
       <button type="button" class="action-btn" data-save-fallback>บันทึก Fallback</button>`;
     } catch (e) {
@@ -239,10 +251,10 @@
   async function saveGuest() {
     const gdefEl = settings.querySelector("[data-gdef]");
     if (!gdefEl?.value) return;
-    const [provider, model] = gdefEl.value.split("|");
+    const provider = gdefEl.selectedOptions[0]?.dataset.provider || "", model = gdefEl.value;
     const geffEl = settings.querySelector("[data-geff]");
     const effort = geffEl ? geffEl.value : null;
-    const allow = [...settings.querySelectorAll("[data-gallow]:checked")].map(c => c.value.split("|"));
+    const allow = [...settings.querySelectorAll("[data-gallow]:checked")].map(c => ({ provider: c.dataset.provider, model: c.value }));
     const r = await AI().post("/api/claude/guest", { default: { provider, model, effort }, allow });
     settings.querySelector(".agent-setup .home-msg").textContent = r?.ok ? "บันทึกแล้ว" : r?.error || "บันทึกไม่สำเร็จ";
     await refresh(); renderAgent();
@@ -258,7 +270,8 @@
     }
     const saveFb = e.target.closest("[data-save-fallback]");
     if (saveFb) {
-      const [p, m] = (settings.querySelector("[data-lfmodel]")?.value || "|").split("|");
+      const lfSel = settings.querySelector("[data-lfmodel]");
+      const p = lfSel?.selectedOptions[0]?.dataset.provider || "", m = lfSel?.value || "";
       const eff = settings.querySelector("[data-lfeff]")?.value || null;
       const r = await AI().post("/api/claude/settings", { provider: st.provider, model: st.model, effort: st.effort, lastFallback: p && m ? { provider: p, model: m, effort: eff } : null });
       settings.querySelector(".agent-setup .home-msg").textContent = r?.ok ? "บันทึก Fallback แล้ว" : r?.error || "บันทึกไม่สำเร็จ";

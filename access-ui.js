@@ -44,7 +44,10 @@
     // Same list guests pick from (guest default first, from SETTING > Agent setup).
     api("/api/claude/status").then(st => {
       const P = globalThis.GA_CLAUDE?.PROVIDERS || {}, g = st?.guestDefault || {};
-      d.querySelector(".ga-invite-models ul").innerHTML = (st?.guestAllow || []).map(([p, m]) => `<li>${esc(P[p]?.label || p)} · ${esc(m)}${p === g.provider && m === g.model ? ` <small>(default${g.effort ? " · " + esc(g.effort) : ""})</small>` : ""}</li>`).join("") || "<li><small>none</small></li>";
+      d.querySelector(".ga-invite-models ul").innerHTML = (st?.guestAllow || []).map(e => {
+        const p = Array.isArray(e) ? e[0] : e.provider, mdl = Array.isArray(e) ? e[1] : e.model;
+        return `<li>${esc(P[p]?.label || p)} · ${esc(mdl)}${p === g.provider && mdl === g.model ? ` <small>(default${g.effort ? " · " + esc(g.effort) : ""})</small>` : ""}</li>`;
+      }).join("") || "<li><small>none</small></li>";
     });
   }
 
