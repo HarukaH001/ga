@@ -3348,3 +3348,42 @@ body.peek-board #dice-roll-overlay.show { visibility:hidden !important; pointer-
   .modal-actions > button { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
   .pass-card { width: min(380px, calc(100vw - 16px)); padding: 20px 16px; }
 }
+
+/* Beta15.7.21: the command panel drops BELOW the board on phones — the floating absolute
+   overlay (Beta15.7.9/.13) covered the hexes the player had to tap (user 2026-12-20).
+   Placed after the earlier .command-dock rules so it wins the cascade. */
+@media (max-width: 720px) {
+  .battlefield-body { display: flex; flex-direction: column; }
+  .battlefield-body > .board-wrap { order: 0; }
+  .command-dock { position: static; order: 1; inset: auto; width: 100%; max-width: none; max-height: none; overflow: visible; background: #06111d; border: 1px solid #3e9ed2; border-radius: 10px; margin-top: 8px; }
+  .command-dock .unit-command-menu:not(.char-kick-menu), .command-dock .unit-status-panel { background: transparent; }
+  .command-dock .unit-command-menu { order: 1; position: static; width: auto; }
+  .command-dock .unit-status-panel { order: 2; }
+}
+
+/* Beta15.7.22: the deck-lists sheet is MODELESS on phones — it docked to the bottom and the
+   game starts underneath; the old blocking modal froze the whole screen at the first
+   activation (user 2026-12-20). */
+.deck-list-sheet { position: fixed !important; inset: auto 0 0 0 !important; z-index: 26; display: block !important; max-height: 62dvh; overflow: auto; overscroll-behavior: contain; padding: 10px 10px calc(12px + env(safe-area-inset-bottom)); background: #06111d; border-top: 2px solid #3e9ed2; box-shadow: 0 -14px 40px #000c; }
+.deck-list-sheet .modal-card { width: 100%; max-height: none; padding: 14px 10px; }
+.deck-list-sheet .deck-list-row { display: flex; gap: 6px; overflow-x: auto; padding-bottom: 6px; }
+.deck-list-sheet .deck-list-card { flex: 0 0 auto; width: 64px; }
+
+/* Beta15.7.23: in-match choice modals dock to the BOTTOM on phones — the old full-screen
+   dim+blur covered the field the player must read and tap (user 2026-12-20). The pass/end
+   overlays keep their dim (they use .pass-card / the result flow, not .modal-card). */
+@media (max-width: 720px) {
+  .overlay.show:has(.modal-card) {
+    place-content: end center;
+    padding-bottom: calc(8px + env(safe-area-inset-bottom));
+    background: rgba(2, 8, 14, .34);
+    backdrop-filter: none;
+  }
+  .overlay.show:has(.modal-card) .modal-card {
+    width: 100%;
+    max-height: 54dvh;
+    border-radius: 12px 12px 0 0;
+    clip-path: none;
+    box-shadow: 0 -10px 30px #000a;
+  }
+}
