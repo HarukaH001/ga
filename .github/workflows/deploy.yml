@@ -16,16 +16,20 @@ jobs:
     runs-on: [self-hosted, pi]
     timeout-minutes: 20
     steps:
-      - name: Test, then blue-green switch
-        # (1) the new commit passes the self-test in a scratch copy; (2) .github/deploy.sh (from that commit) starts it
-        # in the idle pod, health-checks it and switches nginx to it; players on the old pod are not cut off.
+      - name: Test, then deploy the Go server
+        # (1) the new commit passes go vet + go test (the server we ship) and the python selftest
+        # (remote_server.py, the instant-rollback server, in a throwaway HOME); (2) .github/deploy.sh
+        # (from that commit) builds the static arm64 binary on the Pi, swaps it in and restarts both
+        # ga-go pods — one pod keeps serving while the other restarts. go.mod pins the toolchain
+        # (go 1.27.5), so the Pi builds with the same compiler as the Mac.
         # Details and the API-version rule: .github/ROLLOUT.md.
         run: |
           cd ~/ga
           git fetch origin main
           new=$(git rev-parse origin/main)
           t=$(mktemp -d); mkdir "$t/src"; git archive "$new" | tar -x -C "$t/src"
-          (cd "$t/src" && HOME=$t python3 -I .github/selftest.py) || { rm -rf "$t"; echo "::error::self-test failed, $new not deployed"; exit 1; }
+          (cd "$t/src/server" && go vet ./... && go test ./...) || { rm -rf "$t"; echo "::error::go test failed, $new not deployed"; exit 1; }
+          (cd "$t/src" && HOME=$t python3 -I .github/selftest.py) || { rm -rf "$t"; echo "::error::python selftest failed (rollback server), $new not deployed"; exit 1; }
           bash "$t/src/.github/deploy.sh" deploy "$new"; rm -rf "$t"
       - name: Push main to the public fork
         run: cd ~/ga && git push fork origin/main:refs/heads/hangar

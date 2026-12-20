@@ -2,6 +2,8 @@ module github.com/HarukaH001/ga-hangar/server
 
 go 1.23
 
+toolchain go1.27.5
+
 require modernc.org/sqlite v1.34.1
 
 require (
