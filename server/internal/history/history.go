@@ -45,7 +45,11 @@ func New(gamesDir string) (*Store, error) {
 		return nil, err
 	}
 	s := &Store{path: filepath.Join(gamesDir, "ga.sqlite3")}
-	db, err := sql.Open("sqlite", s.path)
+	// busy_timeout: a concurrent writer (the page's own sync POST, the other pod) must make the
+	// reader WAIT, not return nil — the Python sqlite3 module shipped a 5 s timeout by default and
+	// the port lost it, which nil'd listings at exactly the wrong moment. WAL lets reads proceed
+	// alongside writes.
+	db, err := sql.Open("sqlite", s.path+"?_pragma=busy_timeout(5000)&_pragma=journal_mode(WAL)")
 	if err != nil {
 		return nil, err
 	}

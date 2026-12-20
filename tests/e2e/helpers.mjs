@@ -39,3 +39,12 @@ export function watchErrors(page) {
   page.on("pageerror", e => errors.push(String(e?.message || e)));
   return errors;
 }
+
+// The seeded owner session, set before any page script runs (a context cookie set mid-flight
+// raced the first /api/me once and the signed-in UI never rendered).
+export const OWNER_TOKEN = "e2e-owner-token";
+export function ownerSession(page) {
+  return page.addInitScript(token => {
+    document.cookie = "ga_session=" + token + "; path=/; max-age=86400";
+  }, OWNER_TOKEN);
+}

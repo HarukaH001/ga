@@ -2,13 +2,12 @@
 // user 2026-12-20: it must run to the end for ALL of them). Each fixture game's recorded log is
 // walked line by line through the replay HUD; the count must read "N / N" with no JS exception.
 import { test, expect } from "@playwright/test";
-import { watchErrors } from "./helpers.mjs";
+import { watchErrors, ownerSession } from "./helpers.mjs";
 
-const OWNER_TOKEN = "e2e-owner-token";
 
 test("every old game's log replay runs to the end", async ({ page }) => {
   test.setTimeout(300_000);
-  await page.context().addCookies([{ name: "ga_session", value: OWNER_TOKEN, url: "http://127.0.0.1:8111" }]);
+  await ownerSession(page);
   const errors = watchErrors(page);
   await page.goto("/");
 

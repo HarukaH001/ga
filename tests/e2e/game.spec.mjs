@@ -2,9 +2,8 @@
 // map card → handoff), assert the engine state, then measure the in-game layout (the topbar
 // clocks/faction boxes are where the mobile overlap complaints came from — user 2026-12-20).
 import { test, expect } from "@playwright/test";
-import { layoutIssues, fmtIssues, watchErrors } from "./helpers.mjs";
+import { layoutIssues, fmtIssues, watchErrors, ownerSession } from "./helpers.mjs";
 
-const OWNER_TOKEN = "e2e-owner-token";
 
 // startMatch drives the real start flow; returns the engine state. The 1/2 PLAYER entries are
 // invisible hotspots layered over the title artwork (the browser pane's evaluate-click worked
@@ -73,9 +72,38 @@ for (const width of [undefined, 390]) {
   });
 }
 
+// the recorded stream re-runs to the same point: the live game's commands + dice, fed back into
+// a fresh game, must reproduce the same log prefix — the determinism the re-run stands on
+for (const width of [undefined, 390]) {
+  const tag = width ? "390px" : "default";
+  test(`the recorded stream re-runs to the same point (${tag})`, async ({ page }) => {
+    if (width) await page.setViewportSize({ width, height: 844 });
+    await startMatch(page);
+    const out = await page.evaluate(() => {
+      const dump = globalThis.GA_BRIDGE.cmdDump();
+      const st = globalThis.GA_BRIDGE.state();
+      const before = (st.history || []).map(l => String(l));
+      const res = globalThis.GA_BRIDGE.cmdReplay({
+        mode: "ai", aiMode: null, training: false,
+        sides: { fed: { faction: "fed" }, zeon: { faction: "zeon" } },
+        scenarioId: st.scenarioId, commands: dump.log, rand: dump.tape,
+      });
+      return { res, before };
+    });
+    expect(out.res.ok).toBe(true);
+    await page.waitForTimeout(3000);
+    const after = await page.evaluate(() => {
+      const st = globalThis.GA_BRIDGE.state();
+      return { status: st?.status, log: (st?.history || []).map(l => String(l)) };
+    });
+    expect(after.status).toBe("playing");
+    expect(after.log.slice(0, out.before.length)).toEqual(out.before); // the log prefix reproduces exactly
+  });
+}
+
 // the replay of a finished bot game from the history list — guarded by the owner session
 test("bot match start is stable twice in a row (owner session)", async ({ page }) => {
-  await page.context().addCookies([{ name: "ga_session", value: OWNER_TOKEN, url: "http://127.0.0.1:8111" }]);
+  await ownerSession(page);
   const st = await startMatch(page);
   expect(st.status ?? "playing").toBeTruthy();
 });

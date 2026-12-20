@@ -317,15 +317,34 @@
   function exChoose(owner,options,label,onChoose,onSkip=null,format=x=>x.name||`${x.q},${x.r}`,score=x=>0,skipLabel="‹ Back / Skip"){
     if(!options.length){if(onSkip)onSkip();return false;}
     if(onSkip&&timedOut(owner)){onSkip();return false;} // OPRG 6.9.7: no discretionary decisions at 0:00
+    if(CMD.on&&CMD.replay){ // a re-run answers from the recorded stream; a mismatch hands control back
+      const cmd=CMD.cmds[CMD.ci];
+      if(cmd&&cmd.t==="choose"&&cmd.label===label){
+        CMD.ci++;
+        if(cmd.skip){onSkip?.();return true;}
+        const i=Math.min(Math.max(cmd.i||0,0),options.length-1);
+        onChoose(options[i]);return true;
+      }
+      CMD.replay=false;CMD.stopped="choice mismatch at "+label;
+    }
     if(isAiTeam(owner)){const sorted=options.slice().sort((a,b)=>score(b)-score(a));onChoose(sorted[0]);return true;}
     const modal=ensureModal();
     modal.innerHTML=`<div class="modal-card"><span class="eyebrow">${label}</span><h2>เลือก / SELECT</h2><div class="modal-actions">${options.map((x,i)=>`<button class="primary-btn" data-ex-choice="${i}">${format(x)}</button>`).join("")}${onSkip?`<button class="action-btn" data-ex-skip>${skipLabel}</button>`:""}</div></div>`;
     modal.classList.add("show");lockResolutionModal(modal);
     modal.querySelectorAll("[data-ex-choice]").forEach(btn=>btn.addEventListener("click",()=>{closeModal();const i=Number(btn.dataset.exChoice);cmdRecord({t:"choose",label,keys:options.map(x=>String(x.id??format(x))),i});onChoose(options[i]);}));
-    modal.querySelector("[data-ex-skip]")?.addEventListener("click",()=>{closeModal();onSkip();});return true;
+    modal.querySelector("[data-ex-skip]")?.addEventListener("click",()=>{closeModal();cmdRecord({t:"choose",label,keys:options.map(x=>String(x.id??format(x))),skip:true});onSkip();});return true;
   }
   function exSelectHex(actor,cells,label,onChoose,onCancel=null,score=null,previewRws=null){
     if(!cells.length){if(onCancel)onCancel();return false;}
+    if(CMD.on&&CMD.replay){ // a re-run picks the recorded hex; a mismatch hands control back
+      const cmd=CMD.cmds[CMD.ci];
+      if(cmd&&cmd.t==="hex"&&cmd.label===label){
+        CMD.ci++;
+        const picked=cells.find(h=>E.key(h.q,h.r)===cmd.pick);
+        if(picked){onChoose(picked);return true;}
+      }
+      CMD.replay=false;CMD.stopped="hex mismatch at "+label;
+    }
     if(isAiTeam(actor.team)){const picked=claudeCommandHexKey&&cells.find(h=>E.key(h.q,h.r)===claudeCommandHexKey);claudeCommandHexKey=null;if(picked){onChoose(picked);return true;}const choice=cells.slice().sort((a,b)=>(score?score(b)-score(a):A.positionScore(state,actor,b.q,b.r,D,E)-A.positionScore(state,actor,a.q,a.r,D,E)))[0];onChoose(choice);return true;}
     mode={type:"ex-hex",unitId:actor.id,targets:new Set(cells.map(h=>E.key(h.q,h.r))),hint:label,callback:onChoose,onCancel,required:!onCancel,returnMenu:"main",previewRws,previewHex:null};menuOpen=true;renderAll();return true;
   }
@@ -2286,6 +2305,39 @@
     screen?.classList.add("show");
     TitleBGM.start();
     $("#title-one-player")?.focus();
+  }
+
+  // --- the re-run driver: start a fresh game from a finished record and feed it the recorded
+  // commands and dice (user 2026-12-20). It stops and hands control back the moment the
+  // recorded stream no longer matches what the engine asks for. Deterministic for bot/hotseat
+  // records; claude/cc games re-ask the remote AI, so those replay by snapshots instead.
+  let cmdReplayTimer=null;
+  function cmdReplayRun(record){
+    if(!record||!Array.isArray(record.commands)||!Array.isArray(record.rand))return {ok:false,why:"the record has no command stream"};
+    if(record.mode==="claude"||record.mode==="cc")return {ok:false,why:"claude games replay by snapshots — the remote AI would answer differently"};
+    matchMode=record.mode==="hotseat"?"hotseat":"ai";
+    matchFactions={fed:record.sides?.fed?.faction||"fed",zeon:record.sides?.zeon?.faction||"zeon"};
+    matchAiMode=record.aiMode==="hard"?"hard":"normal";
+    if(D.maps?.[record.scenarioId])D.map=D.maps[record.scenarioId];
+    CMD.on=true;CMD.replay=true;CMD.stopped=null;
+    CMD.log=[];CMD.tape=record.rand.slice();CMD.ti=0;
+    CMD.cmds=record.commands.slice();CMD.ci=0;
+    trainingNext=!!record.training;
+    resetGame();
+    if(cmdReplayTimer)clearInterval(cmdReplayTimer);
+    cmdReplayTimer=setInterval(()=>{
+      if(!CMD.replay){clearInterval(cmdReplayTimer);cmdReplayTimer=null;return;}
+      const pass=$("#pass-overlay");
+      if(pass&&!pass.hidden){[...pass.querySelectorAll("button")].find(b=>b.offsetParent)?.click();return;}
+      const modal=[...document.querySelectorAll(".modal-card")].find(m=>m.offsetParent&&m.querySelector("button"));
+      if(modal){[...modal.querySelectorAll(".primary-btn,button")].find(b=>b.offsetParent)?.click();return;}
+      if(mode?.type==="move"){
+        const cmd=CMD.cmds[CMD.ci];
+        if(cmd&&cmd.t==="move"&&cmd.label===mode.label){CMD.ci++;handleHexClick(cmd.to[0],cmd.to[1]);return;}
+        CMD.replay=false;CMD.stopped="movement mismatch at "+mode.label;clearInterval(cmdReplayTimer);cmdReplayTimer=null;
+      }
+    },250);
+    return {ok:true};
   }
 
   function resetGame() {
@@ -7111,6 +7163,6 @@
   });
   // Read-only hooks for remote-seat.js (a remote player on a LAN server).
   globalThis.GA_REPLAY_OPEN=(text,logLines)=>replayOpen(text,logLines);  // match-history's battle-report button calls this
-globalThis.GA_BRIDGE={replayLog:()=>replayBuf,gzipText:(t,w)=>gzipText(t,w),replayOpen:(text,logLines)=>replayOpen(text,logLines),cmdDump:()=>({log:CMD.log.slice(),tape:CMD.tape.slice()}),cmdOn:on=>{CMD.on=!!on;if(!on){CMD.log=[];CMD.tape=[];CMD.ti=0;}},volume:()=>({...volume}),setVolume:(kind,v)=>{volume[kind]=Math.max(0,Math.min(1,Number(v)||0));try{localStorage.setItem(VOLUME_KEY,JSON.stringify(volume));}catch(_){/* private mode */}SFX.applyVolume();BGM.applyVolume();TitleBGM.applyVolume();},state:()=>state,activeUnit,featureAt,getTactic,teamName,deckList,setClaudeMatch:on=>{claudeMatch=!!on;},setCcClock:(on,enforce)=>{ccClock=!!on;ccEnforce=!!on&&!!enforce;},setTraining:on=>{trainingNext=!!on;},claudeMatch:()=>claudeMatch,aiTeam:()=>aiTeam,matchInfo:()=>({mode:matchMode,aiMode:matchAiMode,ccClock,ccEnforce,humanTeam,aiTeam})};
+globalThis.GA_BRIDGE={replayLog:()=>replayBuf,gzipText:(t,w)=>gzipText(t,w),replayOpen:(text,logLines)=>replayOpen(text,logLines),cmdDump:()=>({log:CMD.log.slice(),tape:CMD.tape.slice(),stopped:CMD.stopped}),cmdOn:on=>{CMD.on=!!on;if(!on){CMD.log=[];CMD.tape=[];CMD.ti=0;}},cmdReplay:record=>cmdReplayRun(record),volume:()=>({...volume}),setVolume:(kind,v)=>{volume[kind]=Math.max(0,Math.min(1,Number(v)||0));try{localStorage.setItem(VOLUME_KEY,JSON.stringify(volume));}catch(_){/* private mode */}SFX.applyVolume();BGM.applyVolume();TitleBGM.applyVolume();},state:()=>state,activeUnit,featureAt,getTactic,teamName,deckList,setClaudeMatch:on=>{claudeMatch=!!on;},setCcClock:(on,enforce)=>{ccClock=!!on;ccEnforce=!!on&&!!enforce;},setTraining:on=>{trainingNext=!!on;},claudeMatch:()=>claudeMatch,aiTeam:()=>aiTeam,matchInfo:()=>({mode:matchMode,aiMode:matchAiMode,ccClock,ccEnforce,humanTeam,aiTeam})};
   initTitle();
 })();
