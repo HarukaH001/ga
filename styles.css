@@ -2936,9 +2936,9 @@ html[lang=en] .modal-card p,html[lang=en] .rules-list li{overflow-wrap:anywhere;
 .board-wrap { min-width:0; }
 /* Beta15.6.2: use intrinsic-height flex columns, not auto-stretched grid tracks.
    The viewport limit is a cap only; it must never distribute spare height to buttons. */
-.command-dock { position:static; z-index:auto; width:100%; max-width:none; max-height:none; box-sizing:border-box; display:flex; flex-direction:column; background:#06111d; border:1px solid #3e9ed2; border-radius:10px; margin-top:8px; box-shadow:0 6px 24px #000b; }
-.command-dock:has(#command-menu:empty):not(:has(.unit-status-panel:not([hidden]))) { display:none; }
-.command-dock .unit-status-panel { order:2; flex:1 1 0; min-width:0; }
+.command-dock { position:fixed; z-index:24; left:8px; top:8px; box-sizing:border-box; width:min(430px,calc(100vw - 16px)); height:auto; min-height:0; max-height:calc(100dvh - 16px); min-width:0; display:flex; flex-direction:row; align-items:flex-start; justify-content:flex-start; gap:5px; overflow:auto; overscroll-behavior:contain; scrollbar-width:thin; background:#06111d; border:1px solid #3e9ed2; box-shadow:0 6px 24px #000b; }
+.command-dock:has(#command-menu:empty) { display:none; }
+.command-dock .unit-status-panel { order:2; flex:1 1 0; min-width:0; min-height:0; height:auto; align-self:flex-start; }
 .command-dock .unit-command-menu { order:1; flex:1.08 1 0; min-width:0; min-height:0; height:auto; align-self:flex-start; position:static; width:auto; box-sizing:border-box; box-shadow:none; }
 .command-dock.context-selecting .unit-command-menu,.command-dock:has(.unit-status-panel[hidden]) .unit-command-menu { flex:1 1 100%; }
 .command-dock.context-narrow:not(.context-selecting) { flex-direction:column; }
@@ -3348,56 +3348,3 @@ body.peek-board #dice-roll-overlay.show { visibility:hidden !important; pointer-
   .modal-actions > button { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
   .pass-card { width: min(380px, calc(100vw - 16px)); padding: 20px 16px; }
 }
-
-/* Beta15.7.21: the command panel drops BELOW the board on phones — the floating absolute
-   overlay (Beta15.7.9/.13) covered the hexes the player had to tap (user 2026-12-20).
-   Placed after the earlier .command-dock rules so it wins the cascade. */
-@media (max-width: 720px) {
-  .battlefield-body { display: flex; flex-direction: column; }
-  .battlefield-body > .board-wrap { order: 0; }
-  .command-dock { position: static; order: 1; inset: auto; width: 100%; max-width: none; max-height: none; overflow: visible; background: #06111d; border: 1px solid #3e9ed2; border-radius: 10px; margin-top: 8px; }
-  .command-dock .unit-command-menu:not(.char-kick-menu), .command-dock .unit-status-panel { background: transparent; }
-  .command-dock .unit-command-menu { order: 1; position: static; width: auto; }
-  .command-dock .unit-status-panel { order: 2; }
-}
-
-/* Beta15.7.22: the deck-lists sheet is MODELESS on phones — it docked to the bottom and the
-   game starts underneath; the old blocking modal froze the whole screen at the first
-   activation (user 2026-12-20). Beta15.7.24: it lives on its OWN #deck-sheet element — never
-   on the shared #game-modal (a leftover class there caged every later modal, unclosable). */
-#deck-sheet { position: fixed; inset: auto 0 0 0; z-index: 26; max-height: 62dvh; overflow: auto; overscroll-behavior: contain; padding: 10px 10px calc(12px + env(safe-area-inset-bottom)); background: #06111d; border-top: 2px solid #3e9ed2; box-shadow: 0 -14px 40px #000c; }
-#deck-sheet .modal-card { width: 100%; max-height: none; padding: 14px 10px; }
-#deck-sheet .deck-list-row { display: flex; gap: 6px; overflow-x: auto; padding-bottom: 6px; }
-#deck-sheet .deck-list-card { flex: 0 0 auto; width: 64px; }
-
-/* Beta15.7.23: in-match choice modals dock to the BOTTOM on phones — the old full-screen
-   dim+blur covered the field the player must read and tap (user 2026-12-20). The pass/end
-   overlays keep their dim (they use .pass-card / the result flow, not .modal-card). */
-@media (max-width: 720px) {
-  .overlay.show:has(.modal-card) {
-    place-content: end center;
-    padding-bottom: calc(8px + env(safe-area-inset-bottom));
-    background: rgba(2, 8, 14, .34);
-    backdrop-filter: none;
-  }
-  .overlay.show:has(.modal-card) .modal-card {
-    width: 100%;
-    max-height: 54dvh;
-    border-radius: 12px 12px 0 0;
-    clip-path: none;
-    box-shadow: 0 -10px 30px #000a;
-  }
-}
-
-/* Beta15.7.24: logged-out session banner — the API gate 404s every /api call for a device the
-   server no longer knows; until now the page stayed silent, which read as "everything broke".
-   Fixed at the TOP so it never covers the command dock (mobile override lives at file end). */
-#ga-session-out {
-  position: fixed; top: 8px; left: 50%; transform: translateX(-50%);
-  z-index: 46; width: min(92vw, 560px);
-  padding: 10px 14px; border-radius: 12px; border: 1px solid #d2543e;
-  background: #2a0d09; color: #ffd9d2; text-align: left;
-  font: 600 13px/1.5 var(--ui-font, inherit); letter-spacing: .01em;
-  box-shadow: 0 10px 30px #000c; cursor: pointer;
-}
-#ga-session-out:hover { filter: brightness(1.12); }

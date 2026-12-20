@@ -2405,7 +2405,7 @@
     if (!unit) return advanceTimeline();
     // Challenger Cup with time-out enforced: a player at 0:00 starts no new activation (OPRG 6.9).
     if(ccEnforce&&state.clockOut?.[unit.team]){state.resolvedThisTick.add(unit.id);return startActivation(first);}
-    if(!state.deckListsShown&&!state.lastActivatedTeam&&state.phase===1){state.deckListsShown=true;showDeckLists();startActivation(first);return;} // modeless sheet: the game starts underneath (user 2026-12-20)
+    if(!state.deckListsShown&&!state.lastActivatedTeam&&state.phase===1){state.deckListsShown=true;showDeckLists(()=>startActivation(first));return;}
     if(state.initialInitiative&&!state.initialInitiativeShown&&!state.lastActivatedTeam){
       state.initialInitiativeShown=true;
       const result=state.initialInitiative,roll=result.rolls.at(-1);
@@ -3127,7 +3127,6 @@
     const undoItem=adjustingMove&&movementDraft.placed?item("↶ Undo Move","RETURN TO START","cancel-advance",false,"undo-move command-nav"):canUndoAdvance(unit)?item("↶ Undo Move","ADVANCE ONLY · RETURN TO START","undo-move",false,"undo-move command-nav"):"";
     const main=([
       undoItem,
-      movementDraft?.placed&&movementDraft.movementType==="advance"?item("ยืนยันการเคลื่อนที่",`CONFIRM MOVE · TL${movementDraft.cost}`,"confirm-advance",false,"confirm-move"):"",
       item(adjustingMove?"ปรับตำแหน่งเดิน":"Move",adjustingMove?"เลือกใหม่ในพื้นที่เดิม":unit.statuses.slow?"CLEAR SLOW":!moveAvailable?"NO LEGAL HEX":`${moveDistance} HEX`,"advance",(a.advanced&&!adjustingMove)||!moveAvailable),
       item("Attack","WEAPON","attack-menu",a.actionUsed),
       item(adjustingDash?"ปรับตำแหน่ง Dash":"Dash",adjustingDash?"เลือกใหม่ในพื้นที่เดิม":!dashAvailable?"NO LEGAL HEX":`${dashDistance} HEX · TL${D.rules.dash.timeline}${E.carriedObjective(state,unit)?" · DROPS OBJ":""}`,"dash",(a.actionUsed&&!adjustingDash)||!dashAvailable),
@@ -3150,7 +3149,6 @@
       if(isAiTeam(unit.team))return;
       const action=btn.dataset.menuAction;
       if(action==="undo-move"){undoAdvanceMove();return;}
-      if(action==="confirm-advance"){if(movementDraft)commitMovementDraft(()=>{menuOpen=true;menuView="main";renderActions();});return;}
       if(action==="cancel-advance"){if(movementDraft?.movementType==="advance")cancelMovementDraft();return;}
       if(action==="attack-menu"){menuView="weapons";renderActions();return;}
       if(action==="energize"){menuView="energize";renderActions();return;}
@@ -5676,12 +5674,7 @@
   }
 
   function ensureModal() {
-    let modal=$("#game-modal"); if(!modal){modal=document.createElement("div");modal.id="game-modal";modal.className="overlay";document.body.appendChild(modal);}
-    // the overlay is SHARED by every modal in the game: strip any leftover classes so one
-    // flow's styling can never cage the next modal (user 2026-12-21: the deck sheet's
-    // display:block!important survived closeModal and made every later modal unclosable).
-    modal.className="overlay";
-    return modal;
+    let modal=$("#game-modal"); if(!modal){modal=document.createElement("div");modal.id="game-modal";modal.className="overlay";document.body.appendChild(modal);}return modal;
   }
   function lockResolutionModal(modal,preferredSelector="button,[href],[tabindex]:not([tabindex='-1'])") {
     if(!modal)return;
@@ -6670,12 +6663,7 @@
   // Shown once before play only: during the game lists are closed and players must remember (the AI may).
   function deckList(team) { return E.tacticCardIds(factionForSide(team)); }
   function showDeckLists(onClose=closeModal) {
-    const en=globalThis.GA_I18N?.language==="en",esc=x=>String(x??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
-    // user 2026-12-20: this full-screen blocking modal froze the phone at the first activation —
-    // show it MODELESS at the bottom of the screen instead: the game starts underneath and the
-    // player can fold it away any time (or ignore it entirely).
-    // user 2026-12-21: it MUST NOT touch the shared #game-modal — its own element, its own
-    // lifecycle; a leftover class on the shared overlay caged every later modal (unclosable).
+    const modal=ensureModal(),en=globalThis.GA_I18N?.language==="en",esc=x=>String(x??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
     const txt=x=>x?(en?(x.textEn||x.text):x.text)||"":"";
     const src=x=>globalThis.GA_I18N?.cardPath(x.card)||x.card;
     const items={};
@@ -6685,21 +6673,16 @@
       const cardHtml=deckList(team).map(id=>{const c=getTactic(id);if(!c)return "";const k=`t:${team}:${id}`,used=isUsed(id,team);items[k]={img:src(c),name:c.name,text:`[${c.timing}] ${txt(c)}`};return `<button class="deck-list-card ${used?"used":""}" data-deck-item="${esc(k)}"><img src="${esc(src(c))}" alt="${esc(c.name)}">${used?`<span class="card-state">${en?"PLAYED":"ใช้แล้ว"}</span>`:""}</button>`;}).join("");
       return `<section class="deck-list-side"><h3>${esc(teamName(team))} · ${who}</h3><div class="deck-list-row">${unitHtml}</div><div class="deck-list-row tactics">${cardHtml}</div></section>`;
     };
-    $("#deck-sheet")?.remove(); // never two sheets
-    const sheet=document.createElement("div");
-    sheet.id="deck-sheet";
-    sheet.innerHTML=`<div class="modal-card deck-list-modal deck-list-modeless"><button class="modal-close" aria-label="ปิด">×</button><span class="eyebrow">${en?"OPEN DECK LISTS · LEGALITY CHECK":"ดูทีมและเด็ค 9 ใบของทั้งสองฝ่าย"}</span><h2>${en?"Squads & Tactics":"ทีมและเด็ค"}</h2><p class="chip">${en?"Tap a card for its text. Tap × to fold — the game keeps running.":"แตะการ์ดเพื่อดูคำอธิบาย · กด × พับเก็บได้ เกมเดินต่อเอง"}</p><div class="deck-list-detail" hidden></div>${side("fed")}${side("zeon")}<div class="modal-actions"><button class="primary-btn" id="deck-list-continue">${en?"GOT IT · พับเก็บ":"เข้าใจแล้ว · พับเก็บ"}</button></div></div>`;
-    document.body.appendChild(sheet);
-    const done=()=>sheet.remove();
-    sheet.querySelector("#deck-list-continue").addEventListener("click",done);
-    sheet.querySelector(".modal-close").addEventListener("click",done);
-    sheet.querySelector(".deck-list-modal").addEventListener("click",e=>{
-      const d=sheet.querySelector(".deck-list-detail");if(d&&e.target.closest(".deck-list-detail")){d.hidden=true;return;}
+    modal.innerHTML=`<div class="modal-card deck-list-modal"><button class="modal-close" aria-label="ปิด">×</button><span class="eyebrow">${en?"OPEN DECK LISTS · LEGALITY CHECK":"ดูทีมและเด็ค 9 ใบของทั้งสองฝ่าย"}</span><h2>${en?"Squads & Tactics":"ทีมและเด็ค"}</h2><p class="chip">${en?"Tap a card for its text. Lists close once the game starts: remember them.":"แตะการ์ดเพื่อดูคำอธิบาย · เริ่มเกมแล้วจะปิด ต้องจำเอง"}</p><div class="deck-list-detail" hidden></div>${side("fed")}${side("zeon")}<div class="modal-actions"><button class="primary-btn" id="deck-list-continue">${en?"CONTINUE":"ดำเนินการต่อ"}</button></div></div>`;
+    modal.classList.add("show");lockResolutionModal(modal,"#deck-list-continue,.modal-close");
+    const done=()=>{closeModal();onClose===closeModal||onClose();};
+    modal.querySelector("#deck-list-continue").addEventListener("click",done);modal.querySelector(".modal-close").addEventListener("click",done);
+    modal.querySelector(".deck-list-modal").addEventListener("click",e=>{
+      const d=modal.querySelector(".deck-list-detail");if(d&&e.target.closest(".deck-list-detail")){d.hidden=true;return;} // tap the open detail (or its ×) to fold it
       const b=e.target.closest("[data-deck-item]");if(!b||!d)return;const it=items[b.dataset.deckItem];if(!it)return;
       d.hidden=false;d.innerHTML=`<button type="button" class="deck-list-detail-close" aria-label="${en?"Close":"ปิด"}">×</button><img class="modal-card-image" src="${esc(it.img)}" alt="${esc(it.name)}"><div><h3>${esc(it.name)}</h3><p style="white-space:pre-line">${esc(it.text)}</p></div>`;d.scrollIntoView?.({block:"nearest"});
     });
   }
-
   function showUnitCard(unit,{inspection=false}={}) {
     const modal=ensureModal();
     modal.innerHTML=`<div class="modal-card unit-card-modal ${inspection?"timeline-inspection-modal":""}"><button class="modal-close" aria-label="ปิด">×</button>${inspection?'<span class="eyebrow timeline-inspection-label">TIMELINE // UNIT DATA</span>':""}<img class="modal-card-image unit-sheet" src="${globalThis.GA_I18N?.cardPath(unit.card)||unit.card}" alt="Unit Card ${unit.name}"><div class="unit-inspection-hud" aria-label="สถานะปัจจุบันของ ${unit.name}">${unitHudHtml(unit)}</div><div class="unit-card-summary"><span class="eyebrow">${unit.model} // ${unit.role}</span><h2>${unit.name}${unit.weaponBadge?` · ${unit.weaponBadge}`:""}</h2>${unit.command?`<p>${unit.command.name}: ${globalThis.GA_I18N?.language === "en" ? (unit.command.textEn || unit.command.text) : unit.command.text}${englishCardText(unit.command)}</p>`:""}${unit.command2?`<p>${unit.command2.name}: ${globalThis.GA_I18N?.language === "en" ? (unit.command2.textEn || unit.command2.text) : unit.command2.text}${englishCardText(unit.command2)}</p>`:""}${unit.ongoing?`<p>${unit.ongoing.name}: ${globalThis.GA_I18N?.language === "en" ? (unit.ongoing.textEn || unit.ongoing.text) : unit.ongoing.text}${englishCardText(unit.ongoing)}</p>`:""}${unit.ongoing2?`<p>${unit.ongoing2.name}: ${globalThis.GA_I18N?.language === "en" ? (unit.ongoing2.textEn || unit.ongoing2.text) : unit.ongoing2.text}${englishCardText(unit.ongoing2)}</p>`:""}${unit.response?`<p>${unit.response.name}: ${globalThis.GA_I18N?.language === "en" ? (unit.response.textEn || unit.response.text) : unit.response.text}${englishCardText(unit.response)}</p>`:""}${unit.response2?`<p>${unit.response2.name}: ${globalThis.GA_I18N?.language === "en" ? (unit.response2.textEn || unit.response2.text) : unit.response2.text}${englishCardText(unit.response2)}</p>`:""}${unit.response3?`<p>${unit.response3.name}: ${globalThis.GA_I18N?.language === "en" ? (unit.response3.textEn || unit.response3.text) : unit.response3.text}${englishCardText(unit.response3)}</p>`:""}${unit.rwsType?`<div class="modal-actions"><button class="action-btn" data-show-rws>RWS CARD · ${D.rwsTypes[unit.rwsType].name}</button></div>`:""}</div></div>`;
@@ -7183,6 +7166,6 @@
   });
   // Read-only hooks for remote-seat.js (a remote player on a LAN server).
   globalThis.GA_REPLAY_OPEN=(text,logLines)=>replayOpen(text,logLines);  // match-history's battle-report button calls this
-globalThis.GA_BRIDGE={replayLog:()=>replayBuf,replaying:()=>replayMode,gzipText:(t,w)=>gzipText(t,w),replayOpen:(text,logLines)=>replayOpen(text,logLines),cmdDump:()=>({log:CMD.log.slice(),tape:CMD.tape.slice(),stopped:CMD.stopped}),cmdOn:on=>{CMD.on=!!on;if(!on){CMD.log=[];CMD.tape=[];CMD.ti=0;}},cmdReplay:record=>cmdReplayRun(record),volume:()=>({...volume}),setVolume:(kind,v)=>{volume[kind]=Math.max(0,Math.min(1,Number(v)||0));try{localStorage.setItem(VOLUME_KEY,JSON.stringify(volume));}catch(_){/* private mode */}SFX.applyVolume();BGM.applyVolume();TitleBGM.applyVolume();},state:()=>state,activeUnit,featureAt,getTactic,teamName,deckList,setClaudeMatch:on=>{claudeMatch=!!on;},setCcClock:(on,enforce)=>{ccClock=!!on;ccEnforce=!!on&&!!enforce;},setTraining:on=>{trainingNext=!!on;},claudeMatch:()=>claudeMatch,aiTeam:()=>aiTeam,matchInfo:()=>({mode:matchMode,aiMode:matchAiMode,ccClock,ccEnforce,humanTeam,aiTeam})};
+globalThis.GA_BRIDGE={replayLog:()=>replayBuf,gzipText:(t,w)=>gzipText(t,w),replayOpen:(text,logLines)=>replayOpen(text,logLines),cmdDump:()=>({log:CMD.log.slice(),tape:CMD.tape.slice(),stopped:CMD.stopped}),cmdOn:on=>{CMD.on=!!on;if(!on){CMD.log=[];CMD.tape=[];CMD.ti=0;}},cmdReplay:record=>cmdReplayRun(record),volume:()=>({...volume}),setVolume:(kind,v)=>{volume[kind]=Math.max(0,Math.min(1,Number(v)||0));try{localStorage.setItem(VOLUME_KEY,JSON.stringify(volume));}catch(_){/* private mode */}SFX.applyVolume();BGM.applyVolume();TitleBGM.applyVolume();},state:()=>state,activeUnit,featureAt,getTactic,teamName,deckList,setClaudeMatch:on=>{claudeMatch=!!on;},setCcClock:(on,enforce)=>{ccClock=!!on;ccEnforce=!!on&&!!enforce;},setTraining:on=>{trainingNext=!!on;},claudeMatch:()=>claudeMatch,aiTeam:()=>aiTeam,matchInfo:()=>({mode:matchMode,aiMode:matchAiMode,ccClock,ccEnforce,humanTeam,aiTeam})};
   initTitle();
 })();

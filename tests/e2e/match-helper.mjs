@@ -28,9 +28,9 @@ export async function startMatch(page) {
   });
 }
 
-// reachMenu answers whatever the opening flow asks (stack order, response prompts, deck
-// sheet) until the command menu has items — i.e. the human's first activation is on screen.
-// Returns a short trace of what it answered.
+// reachMenu answers whatever the opening flow asks (stack order, initiative, the BLOCKING
+// deck-lists modal, responses, …) until the command menu has items — i.e. the human's first
+// activation is on screen. Returns a short trace of what it answered.
 export async function reachMenu(page, maxMs = 45_000) {
   const trace = [];
   const t0 = Date.now();
@@ -39,10 +39,9 @@ export async function reachMenu(page, maxMs = 45_000) {
       const menu = document.querySelector("#command-menu");
       const items = menu ? menu.querySelectorAll(".command-item").length : 0;
       if (items > 0) return { done: "menu-open", items };
-      // fold the modeless deck sheet if it is up
-      document.querySelector("#deck-sheet .modal-close, #deck-sheet #deck-list-continue")?.click();
-      // answer the visible in-match modal (stack order, responses, …)
-      const modal = [...document.querySelectorAll(".modal-card")].find(m => !m.classList.contains("deck-list-modal") && m.offsetParent);
+      document.querySelector("#deck-sheet .modal-close, #deck-sheet #deck-list-continue")?.click(); // folded sheet (if the build has one)
+      // answer the visible in-match modal (stack order, initiative, deck lists, responses, …)
+      const modal = [...document.querySelectorAll(".modal-card")].find(m => m.offsetParent);
       if (modal) {
         const btn = modal.querySelector(".primary-btn") || [...modal.querySelectorAll("button")].find(b => !b.classList.contains("modal-close"));
         const label = btn?.textContent.trim().slice(0, 24) ?? null;
