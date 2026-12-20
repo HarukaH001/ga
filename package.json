@@ -1,0 +1,12 @@
+{
+  "name": "ga-hangar",
+  "private": true,
+  "description": "Gundam Assemble server + client. JS unit tests: node tests/<name>.test.js. E2E: npm run test:e2e.",
+  "scripts": {
+    "test:e2e": "playwright test",
+    "test:js": "for f in tests/*.test.js; do node \"$f\" || exit 1; done"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.66.1"
+  }
+}

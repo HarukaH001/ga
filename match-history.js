@@ -246,16 +246,18 @@
     return typeof v === "string" ? v : JSON.stringify(v);
   }
   function decisionHtml(line) {
-    const m = /^(\w+):\s*([\s\S]*)$/.exec(String(line));
-    if (!m) return esc(line);
+    let text = String(line), kind = "";
+    const m = /^(\w+):\s*([\s\S]*)$/.exec(text);
+    if (m) { kind = m[1]; text = m[2]; } // no "kind:" prefix: the JSON itself is the decision
     let ans;
-    try { ans = JSON.parse(m[2]); } catch {
+    try { ans = JSON.parse(text); } catch {
       ans = {}; // truncated JSON: keep the string fields that survived
-      for (const [, k, v] of m[2].matchAll(/"(\w+)":\s*"((?:[^"\\]|\\.)*)/g)) { try { ans[k] = JSON.parse(`"${v}"`); } catch { ans[k] = v; } }
-      if (!Object.keys(ans).length) return `<b>${esc(KINDS[m[1]] || m[1])}</b> ${esc(m[2])}`;
+      for (const [, k, v] of text.matchAll(/"(\w+)":\s*"((?:[^"\\]|\\.)*)/g)) { try { ans[k] = JSON.parse(`"${v}"`); } catch { ans[k] = v; } }
+      if (!Object.keys(ans).length) return `<b>${esc(KINDS[kind] || kind || "AI")}</b> ${esc(text)}`;
     }
+    if (!ans || typeof ans !== "object" || Array.isArray(ans)) return `<b>${esc(KINDS[kind] || kind || "AI")}</b> ${esc(text)}`;
     const rows = Object.entries(ans).filter(([k]) => k !== "note" && k !== "plan").map(([k, v]) => `${esc(LABELS[k] || k)}: <b>${esc(decisionValue(k, v))}</b>`);
-    return `<b>${esc(KINDS[m[1]] || m[1])}</b>${rows.length ? " · " + rows.join(" · ") : ""}${ans.note ? `<div class="mh-why">💭 ${esc(ans.note)}</div>` : ""}${ans.plan ? `<div class="mh-plan">${esc(LABELS.plan)}: ${esc(typeof ans.plan === "string" ? ans.plan : JSON.stringify(ans.plan))}</div>` : ""}`;
+    return `<b>${esc(KINDS[kind] || kind || "AI")}</b>${rows.length ? " · " + rows.join(" · ") : ""}${ans.note ? `<div class="mh-why">💭 ${esc(ans.note)}</div>` : ""}${ans.plan ? `<div class="mh-plan">${esc(LABELS.plan)}: ${esc(typeof ans.plan === "string" ? ans.plan : JSON.stringify(ans.plan))}</div>` : ""}`;
   }
 
   const cardImg = (c, used) => c ? `<figure class="${used ? "mh-used" : ""}"><img loading="lazy" src="${esc(globalThis.GA_I18N?.cardPath(c.card) || c.card)}" alt="${esc(c.name)}"><figcaption>${esc(c.name)}${used ? " · ใช้แล้ว" : ""}</figcaption></figure>` : "";
@@ -319,7 +321,7 @@
     .mh-copy{display:flex;flex-wrap:wrap;gap:6px;align-items:center}.mh-copy select{background:#0d1a26;color:#e6f2ff;border:1px solid #3aa0d8;padding:4px}
     .mh-msg{color:#ffd76a}.mh-log{font-size:.8rem;max-height:40dvh;overflow:auto;padding-left:2.4em}
     .mh-dialog summary{cursor:pointer;margin:8px 0 4px;color:#d9b76a}
-    .mh-decisions li{margin:0 0 8px}.mh-why{color:#e6f2ff;margin-top:2px}.mh-plan{color:#8fa9bf;white-space:pre-line;margin-top:2px}.mh-hand-label{display:block;font-size:.72rem;color:#8fa9bf;margin:4px 0 2px}`;
+    .mh-decisions li{margin:0 0 8px}.mh-why{color:#e6f2ff;margin-top:2px}.mh-plan{color:#8fa9bf;white-space:pre-line;margin-top:2px}.mh-hand-label{display:block;font-size:.72rem;color:#8fa9bf;margin:4px 0 2px}.mh-decisions b{overflow-wrap:anywhere}`;
 
   (async () => {
     if (!Array.isArray(await api("/api/history"))) return; // static host: no server, no history
