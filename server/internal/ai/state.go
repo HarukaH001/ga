@@ -99,13 +99,10 @@ func (c *Chain) SaveGuestDefault(provider, model string) {
 	}
 	settings().GuestDefaultSet(u)
 }
-func (c *Chain) GuestAllow() []map[string]string {
-	pairs := settings().GuestAllowGet()
-	out := []map[string]string{}
-	for _, p := range pairs {
-		out = append(out, map[string]string{"provider": p[0], "model": p[1]})
-	}
-	return out
+
+// GuestAllow: [[provider, model]] — the page joins each pair with "|" (Python shape).
+func (c *Chain) GuestAllow() [][2]string {
+	return settings().GuestAllowGet()
 }
 func (c *Chain) GuestAllowPairs() [][2]string { return settings().GuestAllowGet() }
 func (c *Chain) SaveGuestAllow(pairs [][2]string) {
