@@ -5676,7 +5676,12 @@
   }
 
   function ensureModal() {
-    let modal=$("#game-modal"); if(!modal){modal=document.createElement("div");modal.id="game-modal";modal.className="overlay";document.body.appendChild(modal);}return modal;
+    let modal=$("#game-modal"); if(!modal){modal=document.createElement("div");modal.id="game-modal";modal.className="overlay";document.body.appendChild(modal);}
+    // the overlay is SHARED by every modal in the game: strip any leftover classes so one
+    // flow's styling can never cage the next modal (user 2026-12-21: the deck sheet's
+    // display:block!important survived closeModal and made every later modal unclosable).
+    modal.className="overlay";
+    return modal;
   }
   function lockResolutionModal(modal,preferredSelector="button,[href],[tabindex]:not([tabindex='-1'])") {
     if(!modal)return;
@@ -6665,11 +6670,12 @@
   // Shown once before play only: during the game lists are closed and players must remember (the AI may).
   function deckList(team) { return E.tacticCardIds(factionForSide(team)); }
   function showDeckLists(onClose=closeModal) {
-    const modal=ensureModal(),en=globalThis.GA_I18N?.language==="en",esc=x=>String(x??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+    const en=globalThis.GA_I18N?.language==="en",esc=x=>String(x??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
     // user 2026-12-20: this full-screen blocking modal froze the phone at the first activation —
     // show it MODELESS at the bottom of the screen instead: the game starts underneath and the
     // player can fold it away any time (or ignore it entirely).
-    const modeless=true;
+    // user 2026-12-21: it MUST NOT touch the shared #game-modal — its own element, its own
+    // lifecycle; a leftover class on the shared overlay caged every later modal (unclosable).
     const txt=x=>x?(en?(x.textEn||x.text):x.text)||"":"";
     const src=x=>globalThis.GA_I18N?.cardPath(x.card)||x.card;
     const items={};
@@ -6679,29 +6685,21 @@
       const cardHtml=deckList(team).map(id=>{const c=getTactic(id);if(!c)return "";const k=`t:${team}:${id}`,used=isUsed(id,team);items[k]={img:src(c),name:c.name,text:`[${c.timing}] ${txt(c)}`};return `<button class="deck-list-card ${used?"used":""}" data-deck-item="${esc(k)}"><img src="${esc(src(c))}" alt="${esc(c.name)}">${used?`<span class="card-state">${en?"PLAYED":"ใช้แล้ว"}</span>`:""}</button>`;}).join("");
       return `<section class="deck-list-side"><h3>${esc(teamName(team))} · ${who}</h3><div class="deck-list-row">${unitHtml}</div><div class="deck-list-row tactics">${cardHtml}</div></section>`;
     };
-    modal.innerHTML=`<div class="modal-card deck-list-modal${modeless?" deck-list-modeless":""}"><button class="modal-close" aria-label="ปิด">×</button><span class="eyebrow">${en?"OPEN DECK LISTS · LEGALITY CHECK":"ดูทีมและเด็ค 9 ใบของทั้งสองฝ่าย"}</span><h2>${en?"Squads & Tactics":"ทีมและเด็ค"}</h2><p class="chip">${en?"Tap a card for its text. Tap × to fold — the game keeps running.":"แตะการ์ดเพื่อดูคำอธิบาย · กด × พับเก็บได้ เกมเดินต่อเอง"}</p><div class="deck-list-detail" hidden></div>${side("fed")}${side("zeon")}<div class="modal-actions"><button class="primary-btn" id="deck-list-continue">${en?"GOT IT · พับเก็บ":"เข้าใจแล้ว · พับเก็บ"}</button></div></div>`;
-    if(modeless){
-      // non-blocking: no showModal, no lock — the activation proceeds underneath
-      modal.classList.add("show","deck-list-sheet");
-      const done=()=>{modal.classList.remove("show","deck-list-sheet");modal.innerHTML="";};
-      modal.querySelector("#deck-list-continue").addEventListener("click",done);
-      modal.querySelector(".modal-close").addEventListener("click",done);
-      modal.querySelector(".deck-list-modal").addEventListener("click",e=>{
-        const d=modal.querySelector(".deck-list-detail");if(d&&e.target.closest(".deck-list-detail")){d.hidden=true;return;}
-        const b=e.target.closest("[data-deck-item]");if(!b||!d)return;const it=items[b.dataset.deckItem];if(!it)return;
-        d.hidden=false;d.innerHTML=`<button type="button" class="deck-list-detail-close" aria-label="${en?"Close":"ปิด"}">×</button><img class="modal-card-image" src="${esc(it.img)}" alt="${esc(it.name)}"><div><h3>${esc(it.name)}</h3><p style="white-space:pre-line">${esc(it.text)}</p></div>`;d.scrollIntoView?.({block:"nearest"});
-      });
-      return;
-    }
-    modal.classList.add("show");lockResolutionModal(modal,"#deck-list-continue,.modal-close");
-    const done=()=>{closeModal();onClose===closeModal||onClose();};
-    modal.querySelector("#deck-list-continue").addEventListener("click",done);modal.querySelector(".modal-close").addEventListener("click",done);
-    modal.querySelector(".deck-list-modal").addEventListener("click",e=>{
-      const d=modal.querySelector(".deck-list-detail");if(d&&e.target.closest(".deck-list-detail")){d.hidden=true;return;} // tap the open detail (or its ×) to fold it
+    $("#deck-sheet")?.remove(); // never two sheets
+    const sheet=document.createElement("div");
+    sheet.id="deck-sheet";
+    sheet.innerHTML=`<div class="modal-card deck-list-modal deck-list-modeless"><button class="modal-close" aria-label="ปิด">×</button><span class="eyebrow">${en?"OPEN DECK LISTS · LEGALITY CHECK":"ดูทีมและเด็ค 9 ใบของทั้งสองฝ่าย"}</span><h2>${en?"Squads & Tactics":"ทีมและเด็ค"}</h2><p class="chip">${en?"Tap a card for its text. Tap × to fold — the game keeps running.":"แตะการ์ดเพื่อดูคำอธิบาย · กด × พับเก็บได้ เกมเดินต่อเอง"}</p><div class="deck-list-detail" hidden></div>${side("fed")}${side("zeon")}<div class="modal-actions"><button class="primary-btn" id="deck-list-continue">${en?"GOT IT · พับเก็บ":"เข้าใจแล้ว · พับเก็บ"}</button></div></div>`;
+    document.body.appendChild(sheet);
+    const done=()=>sheet.remove();
+    sheet.querySelector("#deck-list-continue").addEventListener("click",done);
+    sheet.querySelector(".modal-close").addEventListener("click",done);
+    sheet.querySelector(".deck-list-modal").addEventListener("click",e=>{
+      const d=sheet.querySelector(".deck-list-detail");if(d&&e.target.closest(".deck-list-detail")){d.hidden=true;return;}
       const b=e.target.closest("[data-deck-item]");if(!b||!d)return;const it=items[b.dataset.deckItem];if(!it)return;
       d.hidden=false;d.innerHTML=`<button type="button" class="deck-list-detail-close" aria-label="${en?"Close":"ปิด"}">×</button><img class="modal-card-image" src="${esc(it.img)}" alt="${esc(it.name)}"><div><h3>${esc(it.name)}</h3><p style="white-space:pre-line">${esc(it.text)}</p></div>`;d.scrollIntoView?.({block:"nearest"});
     });
   }
+
   function showUnitCard(unit,{inspection=false}={}) {
     const modal=ensureModal();
     modal.innerHTML=`<div class="modal-card unit-card-modal ${inspection?"timeline-inspection-modal":""}"><button class="modal-close" aria-label="ปิด">×</button>${inspection?'<span class="eyebrow timeline-inspection-label">TIMELINE // UNIT DATA</span>':""}<img class="modal-card-image unit-sheet" src="${globalThis.GA_I18N?.cardPath(unit.card)||unit.card}" alt="Unit Card ${unit.name}"><div class="unit-inspection-hud" aria-label="สถานะปัจจุบันของ ${unit.name}">${unitHudHtml(unit)}</div><div class="unit-card-summary"><span class="eyebrow">${unit.model} // ${unit.role}</span><h2>${unit.name}${unit.weaponBadge?` · ${unit.weaponBadge}`:""}</h2>${unit.command?`<p>${unit.command.name}: ${globalThis.GA_I18N?.language === "en" ? (unit.command.textEn || unit.command.text) : unit.command.text}${englishCardText(unit.command)}</p>`:""}${unit.command2?`<p>${unit.command2.name}: ${globalThis.GA_I18N?.language === "en" ? (unit.command2.textEn || unit.command2.text) : unit.command2.text}${englishCardText(unit.command2)}</p>`:""}${unit.ongoing?`<p>${unit.ongoing.name}: ${globalThis.GA_I18N?.language === "en" ? (unit.ongoing.textEn || unit.ongoing.text) : unit.ongoing.text}${englishCardText(unit.ongoing)}</p>`:""}${unit.ongoing2?`<p>${unit.ongoing2.name}: ${globalThis.GA_I18N?.language === "en" ? (unit.ongoing2.textEn || unit.ongoing2.text) : unit.ongoing2.text}${englishCardText(unit.ongoing2)}</p>`:""}${unit.response?`<p>${unit.response.name}: ${globalThis.GA_I18N?.language === "en" ? (unit.response.textEn || unit.response.text) : unit.response.text}${englishCardText(unit.response)}</p>`:""}${unit.response2?`<p>${unit.response2.name}: ${globalThis.GA_I18N?.language === "en" ? (unit.response2.textEn || unit.response2.text) : unit.response2.text}${englishCardText(unit.response2)}</p>`:""}${unit.response3?`<p>${unit.response3.name}: ${globalThis.GA_I18N?.language === "en" ? (unit.response3.textEn || unit.response3.text) : unit.response3.text}${englishCardText(unit.response3)}</p>`:""}${unit.rwsType?`<div class="modal-actions"><button class="action-btn" data-show-rws>RWS CARD · ${D.rwsTypes[unit.rwsType].name}</button></div>`:""}</div></div>`;

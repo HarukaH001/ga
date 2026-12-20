@@ -744,6 +744,7 @@ func estimateCost(model string, usage map[string]int) *float64 {
 type AuditEntry struct {
 	T           string         `json:"t"`
 	Kind        string         `json:"kind"`
+	Actor       string         `json:"actor,omitempty"` // which player's game asked (user 2026-12-21: an anonymous-looking call was unattributable)
 	Try         int            `json:"try"`
 	Provider    string         `json:"provider"`
 	Model       string         `json:"model"`
@@ -759,7 +760,7 @@ type AuditEntry struct {
 }
 
 func (c *Chain) Audit(use Use, system, prompt, text, errText string, took time.Duration, tryN int, usage map[string]int, thinking string) {
-	e := AuditEntry{T: time.Now().Format("2006-01-02 15:04:05"), Kind: currentKind, Try: tryN, Provider: use.Provider, Model: use.Model, Effort: use.Effort,
+	e := AuditEntry{T: time.Now().Format("2006-01-02 15:04:05"), Kind: currentKind, Actor: currentUser, Try: tryN, Provider: use.Provider, Model: use.Model, Effort: use.Effort,
 		MS: took.Milliseconds(), SystemChars: len(system), PromptChars: len(prompt), Usage: usage,
 		Prompt: prompt, Out: clip(text, 100000), Thinking: clip(thinking, 100000), Err: clip(errText, 400)}
 	b, _ := json.Marshal(e)
@@ -774,10 +775,14 @@ func (c *Chain) Audit(use Use, system, prompt, text, errText string, took time.D
 	_, _ = f.Write(append(b, '\n'))
 }
 
-// currentKind is set by the routes before Ask; the audit line needs it per call.
+// currentKind/currentUser are set by the routes before Ask; the audit line needs them per call.
 var currentKind string
+var currentUser string
 
 func (c *Chain) SetKind(kind string) { currentKind = kind }
+
+// SetActor: the user id the current decision belongs to (audit attribution).
+func (c *Chain) SetActor(user string) { currentUser = user }
 
 // --- jobs: async decisions ---
 
@@ -817,6 +822,8 @@ func (c *Chain) StartJob(pod, user string, d Decision) string {
 		d.SkipState = ss
 		d.JobID = job
 		d.BudgetSec = AsyncBudget
+		c.SetKind(d.Kind) // the audit line needs the kind per call (same pattern as the sync route)
+		c.SetActor(user)
 		res, err := c.Ask(context.Background(), d)
 		out := res
 		if err != nil {

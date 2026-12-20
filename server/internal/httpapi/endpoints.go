@@ -282,6 +282,7 @@ func (s *Server) askAPI(w http.ResponseWriter, r *http.Request, user access.Sess
 		return
 	}
 	s.Chain.SetKind(kind) // the audit line needs the kind per call
+	s.Chain.SetActor(user.ID)
 	payload, _ := m["payload"].(map[string]any)
 	state, _ := m["state"].(map[string]any)
 	dec := ai.Decision{Kind: kind, Payload: payload, State: state, IsGuest: user.Role == "guest"}
@@ -464,7 +465,14 @@ func (s *Server) loginPage() string {
 <div class="g"><div id="g_id_signin" data-type="standard"></div></div>
 <script>function gaGoogle(r){fetch('/auth/google',{method:'POST',headers:{'content-type':'application/json','x-ga-credential':r.credential}}).then(x=>x.json()).then(j=>{if(j.ok)return location.replace('/');});}</script>`
 	}
-	return pageHTML("Members only · เฉพาะเพื่อนที่ได้รับเชิญ", google+`<p>เข้าด้วย Google ที่ผูกไว้ · Sign in with your linked Google account</p>`)
+	return pageHTML("Members only · เฉพาะเพื่อนที่ได้รับเชิญ", google+`<p>เข้าด้วย Google ที่ผูกไว้ · Sign in with your linked Google account</p>`+func() string {
+		if google != "" {
+			return ""
+		}
+		// no Google client configured: the only way in is an invite / device link — say so
+		// instead of a dead end (user 2026-12-21: session loss looked like "everything broke").
+		return `<p class="note" style="margin-top:14px">เซสชันของเครื่องนี้หมดอายุ — เปิดลิงก์เชิญ (ลิงก์ /i/…) ที่ได้รับอีกครั้งเพื่อล็อกอินเครื่องนี้ใหม่<br><small>This server has no Google sign-in: open your invite / device link (the /i/… link) again to log this device back in.</small></p>`
+	}())
 }
 
 var _ = time.Now

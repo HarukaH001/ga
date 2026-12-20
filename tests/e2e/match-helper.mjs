@@ -40,7 +40,7 @@ export async function reachMenu(page, maxMs = 45_000) {
       const items = menu ? menu.querySelectorAll(".command-item").length : 0;
       if (items > 0) return { done: "menu-open", items };
       // fold the modeless deck sheet if it is up
-      document.querySelector(".deck-list-sheet .modal-close, .deck-list-sheet #deck-list-continue")?.click();
+      document.querySelector("#deck-sheet .modal-close, #deck-sheet #deck-list-continue")?.click();
       // answer the visible in-match modal (stack order, responses, …)
       const modal = [...document.querySelectorAll(".modal-card")].find(m => !m.classList.contains("deck-list-modal") && m.offsetParent);
       if (modal) {

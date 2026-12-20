@@ -137,10 +137,31 @@
     b.onclick = () => location.reload();
     document.body.appendChild(b);
   };
+  // user 2026-12-21: a device whose session the server no longer knows gets 404 on EVERY /api
+  // call — VS AI disables, CONTINUE/history/sync vanish — and until now the page said nothing,
+  // which read as "everything is broken". Say what happened and offer the way back in.
+  const sessionBanner = why => {
+    if (document.getElementById("ga-session-out")) return;
+    const b = document.createElement("button");
+    b.id = "ga-session-out";
+    b.type = "button";
+    b.textContent = why === "offline"
+      ? "☁ เชื่อมเซิร์ฟเวอร์ไม่ได้ — โหมดออนไลน์ (VS AI · ประวัติ · เซฟอัตโนมัติ) ปิดอยู่ชั่วคราว"
+      : "เซสชันหมดอายุ — โหมดออนไลน์ (VS AI · ประวัติ · เซฟอัตโนมัติ) ปิดอยู่ · แตะเพื่อล็อกอินใหม่";
+    b.onclick = () => location.replace("/login");
+    document.body.appendChild(b);
+  };
+  const sessionCheck = async () => {
+    if (!document.body.classList.contains("title-active")) return; // in-match: the offline pill already tells the player
+    let r = null;
+    try { r = await fetch("/api/me", { cache: "no-store" }); } catch { return sessionBanner("offline"); }
+    if (r && (r.status === 404 || r.status === 401 || r.status === 403)) sessionBanner("loggedout");
+  };
+
   document.addEventListener("visibilitychange", async () => {
     if (document.hidden || !bootRemix) return;
     const me = await api("/api/me").catch(() => null);
-    if (!me?.remix || (me.remix === bootRemix && me.client === bootClient)) return;
+    if (!me?.remix || (me.remix === bootRemix && me.client === bootClient)) { if (!me?.remix) sessionCheck(); return; }
     if (document.body.classList.contains("title-active") || !globalThis.GA_BRIDGE?.state?.()) location.reload();
     else staleBanner();
   });
@@ -149,7 +170,7 @@
     bootRemix = me?.remix || null;
     bootClient = me?.client || null;
     version(me?.remix);
-    if (!me?.role) return; // not served by remote_server.py
+    if (!me?.role) { sessionCheck(); return; } // not served by remote_server.py / session gone: explain instead of silence
     document.body.classList.add(me.role === "owner" ? "ga-owner" : "ga-guest");
     const box = $(".title-menu-account"); // SETTING > Account (index.html)
     if (!box) return;
