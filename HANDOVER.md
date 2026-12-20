@@ -6,6 +6,8 @@
 
 | commit | อะไร |
 |---|---|
+| `3198853` | **ROLLBACK ตามคำสั่งผู้เล่น**: client (game.js + styles.css) กลับไป `34306be` เป๊ะ ๆ — ก่อนเริ่มแก้เรื่องเมนูบังสามทั้งชุด (floating dock, modal กลางจอ, ไม่มี CONFIRM MOVE, deck-lists เด้งบล็อกแบบเดิม) · เหตุผล: ชุดแก้ modal/sheet คืนนี้สร้างบั๊กปิด modal ไม่ได้ + ผู้เล่นขอความนิ่ง · **คงไว้**: server ทั้งหมด, history v54 + เกมกู้คืน, แบนเนอร์ session (access-ui v45), claude-ai v79, recording/replay (อยู่ใน 34306be แล้ว) · e2e ปรับเป็น pin พฤติกรรม rollback 50/50 · game v95, styles v61 |
+| `e989369` | **บั๊กปิด modal ไม่ได้ทุกจุด (ตัวร้ายที่แท้จริงของคืนนี้)**: deck sheet modeless ยืม overlay กลาง (#game-modal) แล้วทิ้ง class display:block!important ค้าง → modal ทุกใบหลัง activation แรกปิดไม่ได้ · แก้: sheet ใช้ element ตัวเอง + ensureModal รีเซ็ต class ทุกครั้ง + แบนเนอร์ session หมดอายุ + audit ใส่ actor + คะแนนเกมกู้คืน (90:20 / 34:24) |
 | `56d132d` | **dock ยืนยันสด + cache-bust ที่หล่น**: e2e จริง 390px — dock `position:static`, พื้นทึบ `rgb(6,17,29)`, dockTop 570 > boardBottom 562, เมนู 9 คำสั่ง · **game.js→v93, claude-ai.js→v79** (cdafefa/5a97dd8 แก้ไฟล์แต่ไม่ bump → เครื่องที่ cache ไว้เห็นโค้ดเก่า = สาเหตุที่ผู้เล่นรายงาน "ยับเหมือนเดิม" ทั้งที่ deploy แล้ว) · dockcheck ขับ flow จริงผ่าน match-helper (stack order → initiative → รอ AI → **แตะ `.unit-node[data-unit-id]`** — เมนูไม่เปิดเองตอน activation ผู้เล่นต้องแตะยูนิต) · startMatch ย้ายไป match-helper.mjs (import *.spec.mjs ซ้อนกัน = เทสต์ถูกลงทะเบียนซ้ำ) |
 | `25ebbbf` | **Audit กลับมาทำงาน**: Go port ไม่เคยเรียก `c.Audit()` (ไฟล์ audit หยุดตั้งแต่ยุค Python → 🐞 panel ว่าง, สร้าง full history ไม่ได้) — ask route set kind แล้วทุก attempt บันทึก prompt(ทั้งกระดาน)/thinking/out/tokens |
 | `cdafefa` | **Modal ตัวเลือก dock ล่างจอบนมือถือ** (≤720px: `place-content: end center`, dim 0.34 ไม่มี blur — สนามอ่านได้และแตะต่อได้) + **deck-lists เลิก block ทั้งจอ** (modeless bottom sheet, เกมเริ่มใต้แผงทันที) + styles v59 |
@@ -44,7 +46,8 @@
 
 - deploy: push main = deploy เอง (ห้าม scp มืออีก) · verify ใน deploy.sh เทียบ remix `v2.0-<6hex>` + client 8-hex · rollback อัตโนมัติถ้าไม่ตรง
 - **แก้ JS/CSS ทุกไฟล์ต้อง bump ?v= ของไฟล์นั้นใน commit เดียวกัน** — หลุดครั้งเดียว = ผู้เล่นเห็นโค้ดเก่าเป็นวัน (เกิดแล้ว 2 ครั้ง: game.js v92, claude-ai.js v78) · ตรวจง่าย ๆ: `for f in …; do git log -1 -- $f.js; grep -o "$f.js?v=…" index.html; done`
-- **cascade CSS**: rule ที่อยู่ท้ายไฟล์ชนะ — mobile override ต้องอยู่ท้าย styles.css (Beta15.7.21 อยู่ท้ายแล้วถึงชนะ Beta15.7.9/.13) อย่าฝัง override ใหม่กลางไฟล์
+- **cascade CSS**: rule ที่อยู่ท้ายไฟล์ชนะ — mobile override ต้องอยู่ท้าย styles.css (Beta15.7.21 อยู่ท้ายแล้วถึงชนะ Beta15.7.9/.13) - อย่าฝัง override ใหม่กลางไฟล์
+- **บทเรียน rollback**: แก้ UI ทับ flow เดิมของผู้เล่น (confirm-move, sheet, dock) = เสี่ยง "ทุกอย่างพัง" ในสายตาผู้เล่นแม้เทสต์เขียว — ความนิ่งชนะ · ถอยได้ต้องถอยทั้งชุดพร้อม bump ?v=
 - แก้ template literal ยาว ๆ ในไฟล์ JS ใหญ่: ใช้ python splice + `node --check` ทุกครั้ง (Edit tool เพี้ยนกับ block ยาว)
 - debug session บน Pi: mint ผ่าน sha256(token)→users, ลบทิ้งหลังใช้ (cookie ฝั่ง server เป็น HttpOnly ลบผ่าน JS ไม่ได้)
 - e2e scratch server ติด `HOME=/tmp/ga-e2e` — ทุก state file ไปลง scratch ไม่แตะ ~/.config จริง · ถ้าผลเพี้ยนก่อนอื่นเช็คว่าเซิร์ฟเวอร์ที่รันอยู่ไม่ใช่ตัวเก่า (pkill -f ga-e2e/ga-server)
