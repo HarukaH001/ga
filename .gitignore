@@ -4,3 +4,4 @@ test-results/
 playwright-report/
 # the e2e fixture DB holds real match history — copy your own via tests/e2e/fetch-fixture-db.sh
 tests/e2e/fixtures/
+parse*.py
