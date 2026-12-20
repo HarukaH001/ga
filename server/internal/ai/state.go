@@ -114,10 +114,11 @@ func (c *Chain) capEffort(provider, model, level string) string {
 	return best
 }
 
-// autoEffort: route the reasoning effort per turn from the state the game already sends —
-// the final stretch of the game gets max, everything else high. The clear/close-gap rules
-// need the ranked action-set harness (not built yet), so rounds_left alone is the honest
-// phase-A signal; the log below is what tunes the thresholds later.
+// autoEffort: route the reasoning effort per turn from the state the game already sends.
+// The final stretch of the game gets max; otherwise the game's own ranked plan scores decide —
+// a runaway best plan is obvious (low), a near tie needs deep thought (max), in between is the
+// default. The ratios are relative to the top score (scale-free) and tunable via env; the
+// clear/close-gap rules use the setScores harness the page builds (claudeMoveOptions).
 func (c *Chain) autoEffort(d Decision) string {
 	endgame := 2
 	if v, err := strconv.Atoi(os.Getenv("GA_AUTO_ENDGAME_TICKS")); err == nil && v >= 0 {
@@ -127,7 +128,41 @@ func (c *Chain) autoEffort(d Decision) string {
 	if endAt >= 20 && tick > 0 && endAt-tick <= endgame { // the last ticks of phase 2 only: a phase break is not the endgame
 		return "max"
 	}
+	if scores := numberSlice(d.State["setScores"]); len(scores) >= 2 && scores[0] > 0 {
+		clearRatio, closeRatio := 0.5, 0.1
+		if f, err := strconv.ParseFloat(os.Getenv("GA_AUTO_CLEAR_RATIO"), 64); err == nil && f > 0 {
+			clearRatio = f
+		}
+		if f, err := strconv.ParseFloat(os.Getenv("GA_AUTO_CLOSE_RATIO"), 64); err == nil && f >= 0 {
+			closeRatio = f
+		}
+		gap := scores[0] - scores[1]
+		if float64(gap) >= clearRatio*scores[0] {
+			return "low"
+		}
+		if float64(gap) <= closeRatio*scores[0] {
+			return "max"
+		}
+	}
 	return "high"
+}
+
+// numberSlice: a ranked number list as float64s — from JSON it arrives as []any; Go callers
+// may pass []float64 directly. Tolerates missing/non-numeric entries.
+func numberSlice(v any) []float64 {
+	switch arr := v.(type) {
+	case []any:
+		out := make([]float64, 0, len(arr))
+		for _, x := range arr {
+			if f, ok := x.(float64); ok {
+				out = append(out, f)
+			}
+		}
+		return out
+	case []float64:
+		return arr
+	}
+	return nil
 }
 
 // routeEffort: the effort for this ask. An explicitly requested one wins (API compat); the

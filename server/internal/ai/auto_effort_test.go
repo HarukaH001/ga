@@ -98,6 +98,40 @@ func TestOllamaKeylessStillChained(t *testing.T) {
 	}
 }
 
+func TestAutoEffortSetScoresRouting(t *testing.T) {
+	files := testFiles(t)
+	pa := &stubProvider{res: CallResult{Text: `{"move": [1, 2]}`}}
+	c := newStubChain(t, files, map[string]Provider{"anthropic": pa})
+	_ = c.SaveToken("anthropic", "k-ant-0000000000000000")
+
+	ask := func(setScores []float64) string {
+		pa.attempts = nil
+		d := moveDecision(pickAnthropic(), lfPlay())
+		d.CurrentPick.Effort = ""
+		d.State = map[string]any{"currentTick": 5, "phaseEndsAfterTick": 10, "setScores": setScores}
+		if _, err := c.Ask(context.Background(), d); err != nil {
+			t.Fatalf("ask: %v", err)
+		}
+		return pa.attempts[len(pa.attempts)-1].Effort
+	}
+	// a runaway best plan: the choice is obvious → low
+	if got := ask([]float64{80, 20, 10}); got != "low" {
+		t.Fatalf("runaway top plan routes low, got %q", got)
+	}
+	// a near tie between the top two: deep thought → max
+	if got := ask([]float64{50, 48, 10}); got != "max" {
+		t.Fatalf("near-tie top plans route max, got %q", got)
+	}
+	// in between: the default
+	if got := ask([]float64{60, 42, 10}); got != "high" {
+		t.Fatalf("an ordinary turn routes high, got %q", got)
+	}
+	// fewer than two scores: no gap signal → the default
+	if got := ask([]float64{60}); got != "high" {
+		t.Fatalf("a single plan has no gap signal, got %q", got)
+	}
+}
+
 func TestAutoEffortGuestFollowsOwnerSwitch(t *testing.T) {
 	files := testFiles(t)
 	pb := &stubProvider{res: CallResult{Text: `{"move": [1, 2]}`}}

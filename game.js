@@ -6451,22 +6451,28 @@
         tactic:tac?tac.id:null,sc:atk?Math.round(atk.score||0):0};})();
     const challengeRisk=[...new Map(here.filter(a=>a.target?.team!==unit.team).map(a=>[a.target.id,a])).values()]
       .map(a=>claudeChallengeNote(unit,a)).filter(Boolean).slice(0,3).join(" / ")||undefined;
+    // The ranked plan scores, best first: the server's effort routing reads the top-1/top-2 gap
+    // (AUTO effort, user 2026-12-20) without re-deriving the board itself.
+    const setScores=top.map(a=>Math.round(a.score||0));
+    if(botSuggest.sc)setScores.push(botSuggest.sc),setScores.sort((x,y)=>y-x);
     return {step:"activation",you:{id:unit.id,name:unit.name,hp:unit.hp,max:unit.maxHp,at:[unit.q,unit.r],tl:unit.nextAt,
         st:Object.keys(unit.statuses||{}).filter(k=>unit.statuses[k]),upg:totalUpgrades(unit)},
       mustLeaveBase:onBase(unit),allowance,
       dash:`"dash q,r" up to ${D.rules.dash.distance+dashBonus(unit)} hexes from your NEW hex (+${D.rules.dash.timeline} TL) - only with a job`,
       advanceHexes:[...E.reachable(state,unit,allowance).keys()].map(k=>{const [q,r]=E.fromKey(k);return claudeBrief(unit,q,r,reach);}),
-      attacksHere,attacksAfterMove,challengeRisk,botSuggest,canRescueFromCurrentHex:canRescue,tacticsUsableNow,commandsUsableNow,freeMoveHexes,
+      attacksHere,attacksAfterMove,challengeRisk,botSuggest,canRescueFromCurrentHex:canRescue,tacticsUsableNow,commandsUsableNow,freeMoveHexes,setScores,
       dossier:claudeDossier(unit),objectives:claudeLookahead(unit).objectives};
   }
   function claudeActionOptions(unit,skipList=false) {
     const dashAllowance=D.rules.dash.distance+dashBonus(unit);
     const tactics=state.activation.tacticUsed[unit.team]?[]:(state.hands?.[unit.team]||[]).map(id=>getTactic(id,unit.team)).filter(c=>c&&c.timing!=="RESPONSE"&&!commandTacticIssue(c,unit));
     let attacks;
+    let setScores=[];
     if(skipList)attacks=[]; // the move prompt builds its own attack lists; nothing to reuse here
-    else{const l=claudeAttacks(unit);claudeAttackList=l;const gap=claudeGapMemo(unit,claudeEnemyReach(unit));attacks=l.map((a,i)=>claudeAttackLine(unit,a,i,undefined,{gap}));}
+    else{const l=claudeAttacks(unit);claudeAttackList=l;const gap=claudeGapMemo(unit,claudeEnemyReach(unit));attacks=l.map((a,i)=>claudeAttackLine(unit,a,i,undefined,{gap}));
+      setScores=l.map(a=>Math.round(a.score||0)).sort((x,y)=>y-x).slice(0,6);}
     return {step:"action",unit:unit.name,
-      attacks,dicePath:"per attack: kill %, average damage, what a kill gains, what the target does back if it survives",
+      attacks,setScores,dicePath:"per attack: kill %, average damage, what a kill gains, what the target does back if it survives",
       dashHexes:(reach=>[...E.reachable(state,unit,dashAllowance).keys()].map(k=>{const [q,r]=E.fromKey(k);return claudeBrief(unit,q,r,reach);}))(claudeEnemyReach(unit)),
       canRescue:state.garrisons.some(g=>g.team===unit.team&&E.distance(unit,g)<=1),
       tacticsUsableNow:tactics.map(c=>`${c.id}: ${c.name} - ${c.textEn||c.text}`),freeMoveHexes:claudeFreeMoveHexes(tactics,unit),
