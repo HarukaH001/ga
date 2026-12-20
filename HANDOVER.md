@@ -6,6 +6,9 @@
 
 | commit | อะไร |
 |---|---|
+| `cf0d60e` | **deprecatedLastUsed counter** (นับการใช้ API เก่า, healthz = วินาทีที่ผ่านมา, 426 ใช้ถ้อยคำของ twin, GA_API_DEPRECATED parse จาก api-version.js) + **AA scores fetch กลับมา** (scrape หน้า leaderboard, cache 1 วันใน ga-aa.json + retry รายชั่วโมงตอนว่าง, merge aa-defaults.json, slug resolution: alias/claude-code newest snapshot/loose -0-next-preview; fetch เปิดเมื่อ main wire SetAADefaults — เทสต์ offline โดยโครงสร้าง) |
+| `121c8e4` | **setScores harness**: claudeMoveOptions/claudeActionOptions ส่งคะแนนแผนอันดับต้น (botSuggest รวมด้วย) — server อ่าน gap ของ top1/top2 ได้ |
+| `a4277a3` | **Command recording**: RND = แหล่งสุ่มเดียวของเกม (tape: live push / replay consume; Math.random โดนแทนหมดทั้ง game.js และ engine rng args ทุก call site) + hook บันทึกที่ exChoose/exPickHex/placeMove + record มี commands+rand (ผ่าน GA_BRIDGE.cmdDump) + เทสต์ vm: tape เล่นซ้ำผ่าน E.rollAttack ได้ผลลูกเต๋าเดิม + exChoose จับ pick ถูกต้อง (regressions harness ได้ in-context RND shim ตาม) |
 | `1c912db` | clientHash ต่อท้าย remix (self-heal ตอน deploy JS-only) — ⚠️ ตอนนั้นยังไม่ทำงานจริง (ดู StaticDir ด้านล่าง) |
 | `604557c` | pipeline เปลี่ยนไป deploy Go: build บน Pi เอง + ga-pod เลิกตีกัน + toolchain pin go1.27.5 ใน go.mod |
 | `60a8f5a` | แก้ verify ของ deploy (7 vs 6 ตัว — rollback ทำงานถูกต้องตามดีไซน์ก่อนหน้านี้ 1 รอบ) |
@@ -25,10 +28,9 @@
 
 ## 2. คิวที่เหลือ
 
-1. **Command recording** (ผู้ใช้อนุมัติแล้ว) — บันทึก command ระดับ engine (move/attack/tactic/phase เป็นข้อมูล) ขนานกับ addLog เพื่อ **re-execute ตาม log จริง** สำหรับเกมใหม่; เกมเก่ายังใช้ log replay แบบเดินไทม์ไลน์ได้ (spec ครอบแล้ว) · hook หลัก: exChoose (50 จุด) + modals (~32) + RND tape (Math.random ทุก call site ใน game.js/engine.js)
-2. **Harness จัดอันดับ action sets + risk score** (ฝั่ง game.js) — ที่ Gemini/ผู้ใช้สมมติว่ามี แต่ยังไม่มีจริง; มีแล้วจะเปิดกฎ clear_gap→low / close_gap→max เต็มสูตรของ AUTO effort + ตัดซ้ำ allowed-actions vs sets
-3. deprecatedLastUsed counter ยังเป็น stub {} (426 gate มีแล้ว นับใช้งานยังไม่มี)
-4. AA scores ยังไม่ fetch (field หายจาก catalog — PLAY โชว์ "ยังไม่มีคะแนน AA")
+1. **Re-run driver**: เริ่มเกมใหม่จาก record แล้วป้อน commands+rand ที่บันทึกไว้ (data layer พร้อม: CMD.tape/CMD.log ใน game.js + record fields commands/rand; entry point ต้องเปิด startGame แบบ programmatic) — ระหว่างนี้ replay แบบ snapshot (restoreGame ต่อ activation) ครอบ "replay จนจบ" แล้ว ✓ และ log replay เดินทุกเกมเก่าแล้ว ✓
+2. จูน threshold ของ AUTO effort จาก log จริง (GA_AUTO_CLEAR_RATIO/GA_AUTO_CLOSE_RATIO/GA_AUTO_ENDGAME_TICKS) หลังมีเกมเล่นด้วย routing สะสมพอ — ประกาศ source-of-truth ระหว่าง allowed actions กับ action sets ใน harness ด้วย (ค้างจาก Gemini spec)
+3. ประกาศเลิกใช้ effort ของ guest default ที่เหลือใน SETTING (ตอนนี้ซ่อนเมื่อ AUTO เปิดแล้ว ✓ แต่ field ยังเก็บ — ตัดได้เมื่อยืนยันว่าไม่ rollback)
 
 ## 3. ข้อควรจำ
 
