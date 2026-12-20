@@ -6,12 +6,12 @@ import { layoutIssues, fmtIssues, watchErrors } from "./helpers.mjs";
 
 const OWNER_TOKEN = "e2e-owner-token";
 
-// startMatch drives the real start flow with real clicks; returns the engine state.
-// The 1/2 PLAYER entries are invisible hotspots layered over the title artwork
-// (title-hotspot + visually-hidden text), so that one click is forced past actionability.
+// startMatch drives the real start flow; returns the engine state. The 1/2 PLAYER entries are
+// invisible hotspots layered over the title artwork (the browser pane's evaluate-click worked
+// where locator clicks never pass actionability) — that one step goes through the DOM directly.
 export async function startMatch(page) {
   await page.goto("/");
-  await page.locator("#title-one-player").click({ force: true });
+  await page.evaluate(() => document.querySelector("#title-one-player")?.click());
   // my team: the first preset card (E.F.S.F.)
   await page.getByRole("button", { name: /E\.F\.S\.F\./ }).first().click();
   // the AI's team: the ZEON card on the opposing-team screen

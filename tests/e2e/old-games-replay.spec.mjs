@@ -21,10 +21,9 @@ test("every old game's log replay runs to the end", async ({ page }) => {
 
   const walked = [];
   for (const g of games) {
-    if (!g.log) continue;
     const n = await page.evaluate(async id => {
       const rec = await fetch(`/api/history/${id}`, { cache: "no-store" }).then(r => r.json());
-      const lines = rec.log ?? [];
+      const lines = rec.log ?? []; // the log lives on the record, not the listing summary
       if (!lines.length) return null;
       globalThis.GA_REPLAY_OPEN(null, lines); // log-only replay: walk the recorded event lines
       const fwd = document.querySelector('#replay-hud [data-rp="fwd"]');

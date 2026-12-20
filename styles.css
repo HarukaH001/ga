@@ -3320,3 +3320,26 @@ body.peek-board #dice-roll-overlay.show { visibility:hidden !important; pointer-
 .training-pins { display: grid; gap: 8px; margin-top: 12px; }
 .title-continue { width: 100%; }
 .home-check-training { margin-top: 10px; }
+
+/* --- phone: the topbar and activation modal must not overlap or cut words (user 2026-12-20:
+   จับเวลา ฝ่าย อักษร กล่อง ทับกันมั่ว, ตัดคำน่าเกลียด — measured by the e2e layout spec) --- */
+@media (max-width: 480px) {
+  .brand-kicker { display: none; }
+  .topbar { gap: 4px; padding: 6px 8px; }
+  .topbar-actions { flex-wrap: wrap; justify-content: flex-end; row-gap: 4px; }
+  .topbar-actions .sync-pill { max-width: 46vw; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: .58rem; }
+  .match-state { grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); gap: 4px; min-height: 0; }
+  .score, .round-state { min-width: 0; flex-wrap: wrap; justify-content: center; align-content: center; row-gap: 2px; padding: 6px 8px; }
+  .score span { flex: 1 1 100%; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: center; letter-spacing: .04em; }
+  .score strong { font-size: 1.15rem; }
+  .side-clock { position: static; font-size: .58rem; }
+  .round-state span { font-size: .58rem; }
+  .round-state strong { font-size: .74rem; white-space: nowrap; }
+  /* the activation modal: long eyebrow wraps at real boundaries, buttons share the row */
+  .modal-card { width: min(520px, calc(100vw - 16px)); padding: 18px 14px; max-height: 88dvh; }
+  .modal-card .eyebrow { letter-spacing: .08em; overflow-wrap: anywhere; }
+  .modal-card h2 { font-size: 1.15rem; overflow-wrap: anywhere; }
+  .modal-actions { flex-wrap: wrap; }
+  .modal-actions > button { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
+  .pass-card { width: min(380px, calc(100vw - 16px)); padding: 20px 16px; }
+}
