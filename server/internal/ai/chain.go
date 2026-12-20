@@ -720,7 +720,7 @@ func (c *Chain) StartJob(pod, user string, d Decision) string {
 			}
 		}
 	}
-	job := randomHex(8)
+	job := randomHex(16)
 	path := c.jobPath(job)
 	seed, _ := json.Marshal(map[string]any{"pending": true, "started": time.Now().Unix(), "user": user, "pod": pod})
 	_ = os.WriteFile(path, seed, 0o600)
