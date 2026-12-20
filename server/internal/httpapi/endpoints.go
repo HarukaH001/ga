@@ -351,8 +351,28 @@ func (s *Server) serveStatic(w http.ResponseWriter, r *http.Request, path string
 		w.Header().Set("content-type", "text/html; charset=utf-8")
 	case ".png":
 		w.Header().Set("content-type", "image/png")
+	case ".jpg", ".jpeg":
+		w.Header().Set("content-type", "image/jpeg")
+	case ".webp":
+		w.Header().Set("content-type", "image/webp")
+	case ".gif":
+		w.Header().Set("content-type", "image/gif")
+	case ".svg":
+		// an <img> refuses to render an SVG served as octet-stream — the default team covers
+		// were exactly that (\"ภาพปกทีมหาย\", user 2026-12-20)
+		w.Header().Set("content-type", "image/svg+xml")
 	case ".ico":
 		w.Header().Set("content-type", "image/x-icon")
+	case ".json":
+		w.Header().Set("content-type", "application/json; charset=utf-8")
+	case ".webmanifest":
+		w.Header().Set("content-type", "application/manifest+json")
+	case ".woff2":
+		w.Header().Set("content-type", "font/woff2")
+	case ".woff":
+		w.Header().Set("content-type", "font/woff")
+	case ".txt":
+		w.Header().Set("content-type", "text/plain; charset=utf-8")
 	default:
 		w.Header().Set("content-type", "application/octet-stream")
 	}

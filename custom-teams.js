@@ -27,7 +27,7 @@ function unitIssue(ids){if(!Array.isArray(ids)||![3,4].includes(ids.length)||ids
 function deckIssue(ids,deck){const n=ids?.length===4?12:9;if(!Array.isArray(deck)||deck.length!==n||new Set(deck).size!==n)return n===12?'Select 12 different Tactic Cards for a 4-unit pool.':'Select 9 different Tactic Cards.';if(deck.some(id=>!T.has(id)||!eligible(T.get(id),ids)))return 'Deck contains an ineligible card.';return '';}
 // Team names are rendered by legacy HTML templates: reject markup delimiters and control characters.
 function validName(name){return typeof name==='string'&&name.trim().length>0&&Array.from(name.trim()).length<=30&&!/[<>&"'`\u0000-\u001f\u007f]/.test(name);}
-function safeIcon(icon){return typeof icon==='string'&&icon.length<=180000&&/^data:image\/(?:png|webp|jpeg);base64,[A-Za-z0-9+/]+={0,2}$/.test(icon);}
+function safeIcon(icon){return typeof icon==='string'&&icon.length<=180000&&(/^data:image\/(?:png|webp|jpeg|gif|avif);base64,[A-Za-z0-9+/]+={0,2}$/.test(icon)||/^https:\/\/\S+$/.test(icon));}
 function validate(team){if(!team||!validName(team.name))return 'Enter a team name (1–30 characters; no HTML punctuation).';return unitIssue(team.units)||deckIssue(team.units,team.deck)||(team.icon&&!safeIcon(team.icon)?'Invalid team icon.':'');}
 function clean(t){return {name:t.name.trim(),units:[...t.units],deck:[...t.deck],icon:t.icon||''};}
 function slotKey(i){if(!Number.isInteger(i)||i<0||i>=SLOT_COUNT)throw Error('Invalid slot');return SLOT_PREFIX+i;}

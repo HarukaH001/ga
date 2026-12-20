@@ -2472,7 +2472,7 @@
     const overlay = $("#pass-overlay");
     overlay.innerHTML = `<div class="pass-card" style="--team:${sideColor(unit.team)}">
       <span class="eyebrow">${first ? "MISSION START" : "HOT-SEAT // PASS CONTROL"}</span>
-      <h2 id="pass-team-title">${teamMeta(unit.team).icon?`<img class="custom-score-icon" src="${teamMeta(unit.team).icon}" alt="">`:""}${teamName(unit.team)}</h2>
+      <h2 id="pass-team-title">${teamMeta(unit.team).icon?`<img class="custom-score-icon" src="${teamMeta(unit.team).icon}" alt="" onerror="this.onerror=null;this.src='assets/icons/custom-team.svg'">`:""}${teamName(unit.team)}</h2>
       <p>ส่งเครื่องให้ผู้เล่นฝั่งนี้ แล้วกดพร้อมเมื่อผู้เล่นอีกฝ่ายมองไม่เห็นมือการ์ด</p>
       <button class="primary-btn" id="ready-btn">พร้อม — ใช้งาน ${unit.name}</button>
     </div>`;
@@ -6702,7 +6702,7 @@
 
   function showResult() {
     const modal=ensureModal();const title=`${teamName(state.winner)} WINS`;
-    modal.innerHTML=`<div class="modal-card"><span class="eyebrow">MISSION COMPLETE</span><h2>${title}</h2><div class="result-grid"><div>${teamMeta("fed").icon?`<img class="custom-score-icon" src="${teamMeta("fed").icon}" alt="">`:""}${teamMeta("fed").short}<b>${state.vp.fed}</b>VP</div><div>${teamMeta("zeon").icon?`<img class="custom-score-icon" src="${teamMeta("zeon").icon}" alt="">`:""}${teamMeta("zeon").short}<b>${state.vp.zeon}</b>VP</div></div><button class="primary-btn" id="play-again">กลับหน้า Title</button></div>`;modal.classList.add("show");lockResolutionModal(modal,"#play-again");modal.querySelector("#play-again").addEventListener("click",returnToTitle);
+    modal.innerHTML=`<div class="modal-card"><span class="eyebrow">MISSION COMPLETE</span><h2>${title}</h2><div class="result-grid"><div>${teamMeta("fed").icon?`<img class="custom-score-icon" src="${teamMeta("fed").icon}" alt="" onerror="this.onerror=null;this.src='assets/icons/custom-team.svg'">`:""}${teamMeta("fed").short}<b>${state.vp.fed}</b>VP</div><div>${teamMeta("zeon").icon?`<img class="custom-score-icon" src="${teamMeta("zeon").icon}" alt="" onerror="this.onerror=null;this.src='assets/icons/custom-team.svg'">`:""}${teamMeta("zeon").short}<b>${state.vp.zeon}</b>VP</div></div><button class="primary-btn" id="play-again">กลับหน้า Title</button></div>`;modal.classList.add("show");lockResolutionModal(modal,"#play-again");modal.querySelector("#play-again").addEventListener("click",returnToTitle);
   }
 
   function renderSoundButton() {

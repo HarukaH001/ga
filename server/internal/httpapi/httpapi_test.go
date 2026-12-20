@@ -141,6 +141,14 @@ func boot(t *testing.T) *fx {
 	if err := os.WriteFile(filepath.Join(staticDir, "app.js"), []byte("globalThis.GA=1;\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
+	for name, body := range map[string]string{
+		"icon.svg": "<svg xmlns=\"http://www.w3.org/2000/svg\"/>",
+		"art.webp": "RIFF0000WEBPVP8 ",
+	} {
+		if err := os.WriteFile(filepath.Join(staticDir, name), []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
 	apiJS := filepath.Join(dir, "api-version.js")
 	if err := os.WriteFile(apiJS, []byte("// fixture\nglobalThis.GA_API_VERSION = 7;\n"), 0o644); err != nil {
 		t.Fatal(err)
@@ -337,6 +345,15 @@ func TestStaticServing(t *testing.T) {
 	}
 	if got := hdr.Get("content-type"); got != "text/javascript; charset=utf-8" {
 		t.Fatalf("content-type on a script: %q", got)
+	}
+	// an <img> refuses SVG served as octet-stream — the team covers need the real type
+	code, hdr, _ = f.do(http.MethodGet, "/icon.svg", nil, nil)
+	if code != 200 || hdr.Get("content-type") != "image/svg+xml" {
+		t.Fatalf("svg content-type: %d %q", code, hdr.Get("content-type"))
+	}
+	code, hdr, _ = f.do(http.MethodGet, "/art.webp", nil, nil)
+	if code != 200 || hdr.Get("content-type") != "image/webp" {
+		t.Fatalf("webp content-type: %d %q", code, hdr.Get("content-type"))
 	}
 	code, _, body = f.do(http.MethodGet, "/nope.js", nil, nil)
 	if code != 404 || !strings.Contains(string(body), `"error"`) {
