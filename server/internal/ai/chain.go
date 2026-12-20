@@ -474,6 +474,9 @@ func (c *Chain) Ask(ctx context.Context, d Decision) (map[string]any, error) {
 		if err != nil {
 			errText = err.Error()
 		}
+		// audit EVERY attempt: prompt/thinking/out/tokens per call (user 2026-12-21: the port
+		// never wrote audit rows, so the 🐞 panel and the game reconstructions had nothing)
+		c.Audit(use, system, attempt, out, errText, time.Since(t0), n, res.Usage, res.Thinking)
 		if err != nil && wasSkipped.Load() { // one tap abandons ONE model; the next provider answers now
 			errorsList = append(errorsList, fmt.Sprintf("%s %s: skipped by the player", use.Provider, use.Model))
 			continue

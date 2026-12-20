@@ -281,6 +281,7 @@ func (s *Server) askAPI(w http.ResponseWriter, r *http.Request, user access.Sess
 		errJSON(w, "unknown kind", 400)
 		return
 	}
+	s.Chain.SetKind(kind) // the audit line needs the kind per call
 	payload, _ := m["payload"].(map[string]any)
 	state, _ := m["state"].(map[string]any)
 	dec := ai.Decision{Kind: kind, Payload: payload, State: state, IsGuest: user.Role == "guest"}
