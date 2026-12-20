@@ -205,9 +205,9 @@
       return `<div class="agent-key-row"><span>${esc(x.label)} · ${esc(statusText)}</span><button type="button" class="action-btn" data-key="${esc(p)}">${st.keys?.[p] ? "Replace" : "Set key"}</button>${st.keys?.[p] ? `<button type="button" class="action-btn" data-unkey="${esc(p)}">Remove</button>` : ""}</div>`;
     }).join("");
 
-    const fmt = b => b ? `${b.tokens >= 1e6 ? (b.tokens / 1e6).toFixed(2) + "M" : Math.round(b.tokens / 1e3) + "k"}${b.cost ? ` · $${b.cost.toFixed(2)}` : ""}` : "—";
+    const fmt = b => !b ? "—" : `${b.tokens >= 1e6 ? (b.tokens / 1e6).toFixed(2) + "M" : Math.round(b.tokens / 1e3) + "k"}${b.cost ? `<br><small>$${b.cost.toFixed(2)}</small>` : ""}`;
     const used = Object.entries(st.usage || {});
-    box.querySelector(".agent-usage").innerHTML = used.length ? `<table class="usage-table"><tr><th></th><th>วันนี้</th><th>เดือนนี้</th><th>ทั้งหมด</th></tr>${used.map(([p, u]) => `<tr><th>${esc(P[p]?.label || p)}</th><td>${fmt(u.today)}</td><td>${fmt(u.month)}</td><td>${fmt(u.all)}</td></tr>`).join("")}</table>` : `<p class="home-hint">ยังไม่มีการใช้งาน</p>`;
+    box.querySelector(".agent-usage").innerHTML = used.length ? `<table class="usage-table"><thead><tr><th></th><th>วันนี้</th><th>เดือนนี้</th><th>ทั้งหมด</th></tr></thead><tbody>${used.map(([p, u]) => `<tr><th>${esc(P[p]?.label || p)}</th><td>${fmt(u.today)}</td><td>${fmt(u.month)}</td><td>${fmt(u.all)}</td></tr>`).join("")}</tbody></table>` : `<p class="home-hint">ยังไม่มีการใช้งาน</p>`;
 
     // models: {provider: [ids]} — tolerate missing providers
     const all = Object.entries(st.models || {}).flatMap(([p, ms]) => (ms || []).filter(m => !WEAK.test(m)).map(m => [p, m]));

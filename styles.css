@@ -2922,6 +2922,8 @@ body.modal-open { overflow: hidden; overscroll-behavior: none; }
 
 /* International Edition language selector, separate from the painted title buttons. */
 .title-sound{position:absolute;top:13%;right:calc(3% + 84px);z-index:13;min-width:34px;padding:4px 7px;background:#142640;color:#cbdced;border:1px solid #577ba4;border-radius:3px;font:clamp(12px,1.8vh,16px)/1.1 system-ui;cursor:pointer;}
+/* the manual reload button rides alongside the sound toggle */
+.title-reload{right:calc(3% + 128px);}
 .title-language{position:absolute;top:13%;right:3%;z-index:13;display:flex;gap:3px;background:#091527e8;padding:3px;border:1px solid #7ca6ca;border-radius:3px;}
 .title-language button{min-width:32px;padding:5px 8px;background:#142640;color:#cbdced;border:1px solid #577ba4;font:800 clamp(10px,1.6vh,15px)/1.1 monospace;cursor:pointer;}
 .title-language button.selected{background:#195fb8;color:white;border-color:#c9e9ff;box-shadow:0 0 6px #5cbbff;}
@@ -3280,10 +3282,13 @@ body.peek-board #dice-roll-overlay.show { visibility:hidden !important; pointer-
 .home-tiles[data-pick="model"] { grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); }
 .home-tiles[data-pick="model"] .home-tile { padding: 8px 6px; font-size: .82rem; }
 .home-tiles[data-pick="model"] .home-tile[aria-pressed="true"] { padding: 7px 5px; }
-.usage-table { width: 100%; border-collapse: collapse; font-size: .8rem; }
-.usage-table th, .usage-table td { padding: 4px 6px; border-bottom: 1px solid #1f3a52; text-align: right; white-space: nowrap; }
-.usage-table th:first-child { text-align: left; color: #c7dbec; }
-.usage-table tr:first-child th { color: #8fb3cf; font-weight: 600; }
+/* usage table: fits any phone without sideways swiping — the numbers stack under each other
+   (<br><small>) and every cell wraps instead of running out of the dialog */
+.usage-table { width: 100%; table-layout: fixed; border-collapse: collapse; font-size: .78rem; }
+.usage-table th, .usage-table td { padding: 4px 5px; border: 1px solid #1f3a52; text-align: right; overflow-wrap: anywhere; word-break: break-word; }
+.usage-table thead th { color: #8fb3cf; font-weight: 600; }
+.usage-table tbody th { text-align: left; color: #c7dbec; }
+.usage-table small { color: var(--muted); }
 
 .scenario-select-random { margin-top:12px; width:100%; }
 .planned-map { margin:6px 0; padding:8px 12px; border:1px solid #65d9ff; border-radius:8px; background:rgba(25,122,162,.25); font-size:1.05em; }

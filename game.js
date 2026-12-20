@@ -7068,6 +7068,9 @@
     }
   },1000);
   $("#sound-btn")?.addEventListener("click",showSoundMenu);
+  // Title screen: manual reload next to the mute toggle (user 2026-12-20) — always fetches
+  // fresh assets so the page catches the newest deploy without hunting for hard-reload chords.
+  $("#title-reload-btn")?.addEventListener("click",()=>location.reload());
   // Title screen: plain mute toggle. Battle music picks up soundMuted when a match starts.
   $("#title-sound-btn")?.addEventListener("click",()=>{
     soundMuted=!soundMuted;
