@@ -6,7 +6,9 @@ import (
 	"fmt"
 	"net/http"
 	"os"
+	"os/exec"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/HarukaH001/ga-hangar/server/internal/access"
@@ -26,10 +28,10 @@ func main() {
 		port = os.Args[1]
 	}
 
-	remix := "go-" + time.Now().Format("060102")
-	if b, err := os.ReadFile(cfg.RepoDir() + "/.go-remix"); err == nil {
-		remix = string(b)
-	}
+	// Remix shown on the title screen ("Fork ... Remix ..."): CodeVersion is bumped manually in
+	// this file per release; the git short hash comes from the repo the server serves, so a stale
+	// page vs a fresh deploy is visible at a glance (user 2026-12-20).
+	remix := CodeVersion + "-" + gitShort(cfg.RepoDir())
 
 	accessStore := access.New(cfg.AccessFile)
 	historyStore, err := history.New(cfg.GamesDir)
@@ -85,6 +87,18 @@ func main() {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
+}
+
+// CodeVersion: bump per release. Shows in the title screen next to the commit hash.
+const CodeVersion = "v2.0"
+
+// gitShort: "%y%m%d-%h" of the repo the server serves, like the Python remix_version().
+func gitShort(repoDir string) string {
+	out, err := exec.Command("git", "-C", repoDir, "log", "-1", "--format=%cd-%h", "--date=format:%y%m%d").Output()
+	if err != nil {
+		return "unknown"
+	}
+	return strings.TrimSpace(string(out))
 }
 
 func homeDir() string {
