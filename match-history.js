@@ -108,8 +108,11 @@
     }
     lastPhase = st?.status === "playing" ? st.phase : null;
     // Training games (undo/rollback) are saved too, flagged training: the review loop in claude-ai.js still skips them.
-    if (st && st === lastState && st.status === "finished" && lastStatus === "playing") {
+    // Replay viewer guard: restoreGame swaps in historical snapshots — a finished-looking snapshot
+    // must NEVER save a new record (the two empty 68-byte rows on 2026-12-21 were exactly that).
+    if (st && st === lastState && st.status === "finished" && lastStatus === "playing" && !B().replaying?.()) {
       const rec = buildRecord(st);
+      if (!rec.mode || !rec.scenario || !rec.winner) { lastState = st; lastStatus = st.status || ""; return; } // never post an empty shell
       track("game_end", rec.winner, { vp: rec.vp });
       flush();
       const res = await api("/api/history", { record: rec });

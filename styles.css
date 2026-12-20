@@ -2936,9 +2936,9 @@ html[lang=en] .modal-card p,html[lang=en] .rules-list li{overflow-wrap:anywhere;
 .board-wrap { min-width:0; }
 /* Beta15.6.2: use intrinsic-height flex columns, not auto-stretched grid tracks.
    The viewport limit is a cap only; it must never distribute spare height to buttons. */
-.command-dock { position:fixed; z-index:24; left:8px; top:8px; box-sizing:border-box; width:min(430px,calc(100vw - 16px)); height:auto; min-height:0; max-height:calc(100dvh - 16px); min-width:0; display:flex; flex-direction:row; align-items:flex-start; justify-content:flex-start; gap:5px; overflow:auto; overscroll-behavior:contain; scrollbar-width:thin; background:#06111d; border:1px solid #3e9ed2; box-shadow:0 6px 24px #000b; }
-.command-dock:has(#command-menu:empty) { display:none; }
-.command-dock .unit-status-panel { order:2; flex:1 1 0; min-width:0; min-height:0; height:auto; align-self:flex-start; }
+.command-dock { position:static; z-index:auto; width:100%; max-width:none; max-height:none; box-sizing:border-box; display:flex; flex-direction:column; background:#06111d; border:1px solid #3e9ed2; border-radius:10px; margin-top:8px; box-shadow:0 6px 24px #000b; }
+.command-dock:has(#command-menu:empty):not(:has(.unit-status-panel:not([hidden]))) { display:none; }
+.command-dock .unit-status-panel { order:2; flex:1 1 0; min-width:0; }
 .command-dock .unit-command-menu { order:1; flex:1.08 1 0; min-width:0; min-height:0; height:auto; align-self:flex-start; position:static; width:auto; box-sizing:border-box; box-shadow:none; }
 .command-dock.context-selecting .unit-command-menu,.command-dock:has(.unit-status-panel[hidden]) .unit-command-menu { flex:1 1 100%; }
 .command-dock.context-narrow:not(.context-selecting) { flex-direction:column; }

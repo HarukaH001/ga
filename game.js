@@ -3127,6 +3127,7 @@
     const undoItem=adjustingMove&&movementDraft.placed?item("↶ Undo Move","RETURN TO START","cancel-advance",false,"undo-move command-nav"):canUndoAdvance(unit)?item("↶ Undo Move","ADVANCE ONLY · RETURN TO START","undo-move",false,"undo-move command-nav"):"";
     const main=([
       undoItem,
+      movementDraft?.placed&&movementDraft.movementType==="advance"?item("ยืนยันการเคลื่อนที่",`CONFIRM MOVE · TL${movementDraft.cost}`,"confirm-advance",false,"confirm-move"):"",
       item(adjustingMove?"ปรับตำแหน่งเดิน":"Move",adjustingMove?"เลือกใหม่ในพื้นที่เดิม":unit.statuses.slow?"CLEAR SLOW":!moveAvailable?"NO LEGAL HEX":`${moveDistance} HEX`,"advance",(a.advanced&&!adjustingMove)||!moveAvailable),
       item("Attack","WEAPON","attack-menu",a.actionUsed),
       item(adjustingDash?"ปรับตำแหน่ง Dash":"Dash",adjustingDash?"เลือกใหม่ในพื้นที่เดิม":!dashAvailable?"NO LEGAL HEX":`${dashDistance} HEX · TL${D.rules.dash.timeline}${E.carriedObjective(state,unit)?" · DROPS OBJ":""}`,"dash",(a.actionUsed&&!adjustingDash)||!dashAvailable),
@@ -3149,6 +3150,7 @@
       if(isAiTeam(unit.team))return;
       const action=btn.dataset.menuAction;
       if(action==="undo-move"){undoAdvanceMove();return;}
+      if(action==="confirm-advance"){if(movementDraft)commitMovementDraft(()=>{menuOpen=true;menuView="main";renderActions();});return;}
       if(action==="cancel-advance"){if(movementDraft?.movementType==="advance")cancelMovementDraft();return;}
       if(action==="attack-menu"){menuView="weapons";renderActions();return;}
       if(action==="energize"){menuView="energize";renderActions();return;}
@@ -7166,6 +7168,6 @@
   });
   // Read-only hooks for remote-seat.js (a remote player on a LAN server).
   globalThis.GA_REPLAY_OPEN=(text,logLines)=>replayOpen(text,logLines);  // match-history's battle-report button calls this
-globalThis.GA_BRIDGE={replayLog:()=>replayBuf,gzipText:(t,w)=>gzipText(t,w),replayOpen:(text,logLines)=>replayOpen(text,logLines),cmdDump:()=>({log:CMD.log.slice(),tape:CMD.tape.slice(),stopped:CMD.stopped}),cmdOn:on=>{CMD.on=!!on;if(!on){CMD.log=[];CMD.tape=[];CMD.ti=0;}},cmdReplay:record=>cmdReplayRun(record),volume:()=>({...volume}),setVolume:(kind,v)=>{volume[kind]=Math.max(0,Math.min(1,Number(v)||0));try{localStorage.setItem(VOLUME_KEY,JSON.stringify(volume));}catch(_){/* private mode */}SFX.applyVolume();BGM.applyVolume();TitleBGM.applyVolume();},state:()=>state,activeUnit,featureAt,getTactic,teamName,deckList,setClaudeMatch:on=>{claudeMatch=!!on;},setCcClock:(on,enforce)=>{ccClock=!!on;ccEnforce=!!on&&!!enforce;},setTraining:on=>{trainingNext=!!on;},claudeMatch:()=>claudeMatch,aiTeam:()=>aiTeam,matchInfo:()=>({mode:matchMode,aiMode:matchAiMode,ccClock,ccEnforce,humanTeam,aiTeam})};
+globalThis.GA_BRIDGE={replayLog:()=>replayBuf,replaying:()=>replayMode,gzipText:(t,w)=>gzipText(t,w),replayOpen:(text,logLines)=>replayOpen(text,logLines),cmdDump:()=>({log:CMD.log.slice(),tape:CMD.tape.slice(),stopped:CMD.stopped}),cmdOn:on=>{CMD.on=!!on;if(!on){CMD.log=[];CMD.tape=[];CMD.ti=0;}},cmdReplay:record=>cmdReplayRun(record),volume:()=>({...volume}),setVolume:(kind,v)=>{volume[kind]=Math.max(0,Math.min(1,Number(v)||0));try{localStorage.setItem(VOLUME_KEY,JSON.stringify(volume));}catch(_){/* private mode */}SFX.applyVolume();BGM.applyVolume();TitleBGM.applyVolume();},state:()=>state,activeUnit,featureAt,getTactic,teamName,deckList,setClaudeMatch:on=>{claudeMatch=!!on;},setCcClock:(on,enforce)=>{ccClock=!!on;ccEnforce=!!on&&!!enforce;},setTraining:on=>{trainingNext=!!on;},claudeMatch:()=>claudeMatch,aiTeam:()=>aiTeam,matchInfo:()=>({mode:matchMode,aiMode:matchAiMode,ccClock,ccEnforce,humanTeam,aiTeam})};
   initTitle();
 })();
