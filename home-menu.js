@@ -96,8 +96,8 @@
       <h3>2. โหมด</h3>${tiles("mode", [["standard", "STANDARD", "ทีม 3/9"], ["cc", "CHALLENGER CUP", pref.opponent === "bot" ? "VS AI / PLAYER" : "pool 4/12 · นาฬิกา 30:00", pref.opponent === "bot"]], pref.mode)}`;
     if (pref.opponent === "bot") html += `<h3>3. ความยาก</h3>${tiles("bot", [["normal", "NORMAL", "STANDARD"], ["hard", "HARD", "TACTICAL"]], pref.bot)}`;
     if (pref.opponent === "ai") {
-      // Brand first, then only that brand's models.
-      const prov = selProv, provs = [...new Set(list.map(([p]) => p))];
+      // Brand first, then only that brand's models. choices() is {provider, model} objects (#121).
+      const prov = selProv, provs = [...new Set(list.map(a => a.provider))];
       html += `<h3>Agent</h3>${list.length ? row("ยี่ห้อ · Brand", tiles("prov", provs.map(p => [p, esc(AI().PROVIDERS[p]?.label || p)]), prov))
         + row("โมเดล · Model", `<p class="model-note">${esc(modelNote(selProv, selModel, pref.effort))}</p>` + tiles("model", list.filter(a => a.provider === prov).map(a => [agentKey(a), esc(a.model.split("/").pop()), a.model.includes("/") ? esc(a.model.split("/")[0]) : ""]), pref.agent))
         : `<p class="home-hint">ยังไม่มีโมเดลให้เลือก: เจ้าของต้องใส่ key ใน SETTING ก่อน</p>`}

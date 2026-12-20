@@ -22,18 +22,19 @@ import (
 )
 
 type Server struct {
-	Cfg       *config.Config
-	Access    *access.Access
-	History   *history.Store
-	E2EE      *e2ee.Keys
-	Chain     *ai.Chain
-	Catalog   *ai.Catalog
-	Pod       string
-	APIVer    int
-	APIOld    map[int]time.Time
-	LastAPI   time.Time
-	Remix     string
-	StaticDir string
+	Cfg        *config.Config
+	Access     *access.Access
+	History    *history.Store
+	E2EE       *e2ee.Keys
+	Chain      *ai.Chain
+	Catalog    *ai.Catalog
+	Pod        string
+	APIVer     int
+	APIOld     map[int]time.Time
+	LastAPI    time.Time
+	Remix      string
+	ClientHash string // hash of the served js/html/css — self-heal compares it too (main.go clientHash)
+	StaticDir  string
 }
 
 func writeJSON(w http.ResponseWriter, obj any, code int) {
@@ -76,7 +77,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		if s.LastAPI.IsZero() || idle > 1<<31 {
 			idle = 0 // no signed-in request since start
 		}
-		writeJSON(w, map[string]any{"idle": idle, "remix": s.Remix, "api": s.APIVer, "deprecatedLastUsed": map[string]int{}}, 200)
+		writeJSON(w, map[string]any{"idle": idle, "remix": s.Remix, "client": s.ClientHash, "api": s.APIVer, "deprecatedLastUsed": map[string]int{}}, 200)
 		return
 	}
 	user := s.Access.Lookup(r.Header.Get("cookie"))
@@ -142,7 +143,7 @@ func (s *Server) routeAPI(w http.ResponseWriter, r *http.Request, user access.Se
 	}
 	switch {
 	case path == "/api/me":
-		out := map[string]any{"name": user.Name, "role": user.Role, "remix": s.Remix, "google": user.Google, "googleClientId": s.Access.GoogleClientID()}
+		out := map[string]any{"name": user.Name, "role": user.Role, "remix": s.Remix, "client": s.ClientHash, "google": user.Google, "googleClientId": s.Access.GoogleClientID()}
 		if !owner {
 			out["locked"] = s.guestDefault()
 		}

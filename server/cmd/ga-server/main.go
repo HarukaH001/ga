@@ -30,11 +30,12 @@ func main() {
 		port = os.Args[1]
 	}
 
-	// Remix shown on the title screen ("Fork ... Remix ..."): CodeVersion is bumped manually in
-	// this file per release; the git short hash comes from the repo the server serves, so a stale
-	// page vs a fresh deploy is visible at a glance (user 2026-12-20). The client hash covers the
-	// served JS/HTML/CSS so a JS-only deploy still changes the remix and stale tabs self-heal.
-	remix := CodeVersion + "-" + gitShort(cfg.RepoDir()) + clientHash(cfg.StaticDir)
+	// Remix shown on the title screen ("v2.0-xxxxxx Fork ...", user 2026-12-20: 6-char commit, no
+	// date): CodeVersion is bumped manually in this file per release. The hash of the served
+	// client files travels separately (ClientHash) — a JS-only deploy still shifts it, so stale
+	// tabs self-heal, but the label stays short and readable.
+	remix := CodeVersion + "-" + gitShort(cfg.RepoDir())
+	client := clientHash(cfg.StaticDir)
 
 	accessStore := access.New(cfg.AccessFile)
 	historyStore, err := history.New(cfg.GamesDir)
@@ -79,13 +80,13 @@ func main() {
 	srv := &httpapi.Server{
 		Cfg: cfg, Access: accessStore, History: historyStore, E2EE: keys, Chain: chain,
 		Catalog: catalog, Pod: port, APIVer: readAPIVersion(cfg.APIVersionJS),
-		APIOld: map[int]time.Time{}, Remix: remix, StaticDir: cfg.RepoDir(),
+		APIOld: map[int]time.Time{}, Remix: remix, ClientHash: client, StaticDir: cfg.RepoDir(),
 	}
 
 	mux := http.NewServeMux()
 	mux.Handle("/", srv)
 
-	fmt.Println(time.Now().Format("15:04:05"), "ga-server (Go) listening on :"+port, "remix", remix)
+	fmt.Println(time.Now().Format("15:04:05"), "ga-server (Go) listening on :"+port, "remix", remix, "client", client)
 	if err := http.ListenAndServe("0.0.0.0:"+port, mux); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
@@ -95,13 +96,18 @@ func main() {
 // CodeVersion: bump per release. Shows in the title screen next to the commit hash.
 const CodeVersion = "v2.0"
 
-// gitShort: "%y%m%d-%h" of the repo the server serves, like the Python remix_version().
+// gitShort: the 6-char commit hash of the repo the server serves — the remix is "v2.0-<hash>",
+// no date (user 2026-12-20).
 func gitShort(repoDir string) string {
-	out, err := exec.Command("git", "-C", repoDir, "log", "-1", "--format=%cd-%h", "--date=format:%y%m%d").Output()
+	out, err := exec.Command("git", "-C", repoDir, "log", "-1", "--format=%h").Output()
 	if err != nil {
 		return "unknown"
 	}
-	return strings.TrimSpace(string(out))
+	h := strings.TrimSpace(string(out))
+	if len(h) > 6 {
+		h = h[:6]
+	}
+	return h
 }
 
 // clientHash: FNV-1a over the relative path, size and mtime of every served .js/.html/.css file,

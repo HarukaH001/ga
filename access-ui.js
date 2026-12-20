@@ -117,16 +117,17 @@
     document.head.appendChild(sc);
   }
 
-  // Version labels: "Fork <upstream version in index.html> Remix <our deployed build>".
+  // Version labels: "<our build> Fork <upstream version in index.html>" (user 2026-12-20:
+  // our build first, like "v2.0-abc123 Fork Beta15.7.20").
   const version = remix => document.querySelectorAll(".title-version,.build-version").forEach(el => {
     el.dataset.fork ??= el.textContent.trim();
-    el.textContent = `Fork ${el.dataset.fork}${remix ? ` Remix ${remix}` : ""}`;
+    el.textContent = `${remix ? `${remix} ` : ""}Fork ${el.dataset.fork}`;
   });
   // Deploy self-heal (user 2026-12-20): a tab left open across a deploy keeps running the old JS, so
   // new buttons (the mid-game model switch, the fallback picker) never appear in a continued game.
   // When the tab comes back into view, compare the server's build with ours: auto-reload from the
   // title screen where nothing is in flight, otherwise offer a one-tap reload banner.
-  let bootRemix = null;
+  let bootRemix = null, bootClient = null;
   const staleBanner = () => {
     if (document.getElementById("ga-stale")) return;
     const b = document.createElement("button");
@@ -139,13 +140,14 @@
   document.addEventListener("visibilitychange", async () => {
     if (document.hidden || !bootRemix) return;
     const me = await api("/api/me").catch(() => null);
-    if (!me?.remix || me.remix === bootRemix) return;
+    if (!me?.remix || (me.remix === bootRemix && me.client === bootClient)) return;
     if (document.body.classList.contains("title-active") || !globalThis.GA_BRIDGE?.state?.()) location.reload();
     else staleBanner();
   });
   version();
   api("/api/me").then(me => {
     bootRemix = me?.remix || null;
+    bootClient = me?.client || null;
     version(me?.remix);
     if (!me?.role) return; // not served by remote_server.py
     document.body.classList.add(me.role === "owner" ? "ga-owner" : "ga-guest");

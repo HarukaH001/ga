@@ -110,11 +110,12 @@ deploy() {
   systemctl --user restart ga-go@8092
   for _ in $(seq 20); do [ "$(health 8092 remix)" != none ] && break; sleep 1; done
   got=$(health 8092 remix)
-  # the deployed build shows the commit plus the 8-hex hash of the served client files (main.go
-  # clientHash) — an old binary shows the commit alone, so this one check proves the new binary
-  # and its self-heal hash both took over
-  if ! grep -qE -- "-$short[0-9a-f]{8}\$" <<<"$got"; then
-    echo "::error::ga-go did not take $short (remix: $got); rolling the binary back"
+  client=$(health 8092 client)
+  # the deployed build shows "v2.0-<commit>" (no date, user 2026-12-20) plus an 8-hex hash of the
+  # served client files (main.go clientHash, its own healthz/me field) — an old binary shows a
+  # dated remix and no client field, so both checks prove the new binary and its self-heal took over
+  if [ "$got" != "v2.0-$short" ] || ! [[ "$client" =~ ^[0-9a-f]{8}$ ]]; then
+    echo "::error::ga-go did not take $short (remix: $got, client: $client); rolling the binary back"
     mv "$BIN" "$BIN.bad"; mv "$BIN.prev" "$BIN"
     systemctl --user restart ga-go@8091 ga-go@8092
     exit 1
