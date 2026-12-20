@@ -216,10 +216,13 @@
       const q = filter.q.trim().toLowerCase();
       const shown = list.filter(g => (!filter.mine || g.mine) && (!q || String(g.playerName || "").toLowerCase().includes(q))
         && (filter.kind === "all" || (filter.kind === "training") === !!g.training));
-      box.innerHTML = shown.length ? `<ul class="mh-list">${shown.map(g => { const by = g.mine ? "คุณ" : g.playerName || "ไม่ทราบชื่อ", h = humanSides(g); return `<li><button type="button" data-game="${esc(g.id)}">
-      <small>${esc(g.saved)} · <b class="mh-by">${esc(by)}</b> · ${esc(MODES[g.mode] || g.mode)}${g.training ? " · <b class=mh-train>TRAINING</b>" : ""}${g.model ? ` · ${esc(g.model)}` : ""} · ${esc(g.scenarioName || "")}${g.tokens ? ` · <b class="mh-cost">${esc(usageText(g.tokens, g.cost))}</b>` : ""}</small>
-      <span class="${g.winner === "fed" ? "mh-win" : ""}">${esc(g.sides.fed.name)} <i>${who(g.sides.fed.player, g)}</i> <b>${g.vp.fed ?? "?"}</b></span>
-      <span class="${g.winner === "zeon" ? "mh-win" : ""}"><b>${g.vp.zeon ?? "?"}</b> ${esc(g.sides.zeon.name)} <i>${who(g.sides.zeon.player, g)}</i></span></button>
+      box.innerHTML = shown.length ? `<ul class="mh-list">${shown.map(g => { const by = g.mine ? "คุณ" : g.playerName || "ไม่ทราบชื่อ", h = humanSides(g);
+      const noScore = g.recovered && (g.vp?.fed == null || g.vp?.zeon == null);
+      const score = s => noScore ? "—" : `<b>${g.vp[s] ?? "?"}</b>`;
+      return `<li><button type="button" data-game="${esc(g.id)}">
+      <small>${esc(g.saved)} · <b class="mh-by">${esc(by)}</b> · ${esc(MODES[g.mode] || g.mode)}${g.training ? " · <b class=mh-train>TRAINING</b>" : ""}${g.recovered ? " · <b class=mh-train>กู้คืน</b>" : ""}${g.model ? ` · ${esc(g.model)}` : ""} · ${esc(g.scenarioName || "")}${g.tokens ? ` · <b class="mh-cost">${esc(usageText(g.tokens, g.cost))}</b>` : ""}</small>
+      <span class="${g.winner === "fed" ? "mh-win" : ""}">${esc(g.sides.fed.name)} <i>${who(g.sides.fed.player, g)}</i> ${score("fed")}</span>
+      <span class="${g.winner === "zeon" ? "mh-win" : ""}">${score("zeon")} ${esc(g.sides.zeon.name)} <i>${who(g.sides.zeon.player, g)}</i></span></button>
       ${h.length && !g.legacy ? `<div class="mh-copy"><select aria-label="ช่องทีม">${slotOptions()}</select>${h.map(s => `<button type="button" data-copy-game="${esc(g.id)}" data-side="${s}">คัดลอกทีม ${esc(g.sides[s].name)}</button>`).join("")}<small class="mh-msg" aria-live="polite"></small></div>` : ""}</li>`; }).join("")}</ul>`
         : `<p>${list.length ? "ไม่พบเกมที่ตรงกับตัวกรอง" : "ยังไม่มีเกมที่จบ"}</p>`;
       box.querySelectorAll("[data-game]").forEach(b => b.onclick = () => showGame(b.dataset.game));
