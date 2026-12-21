@@ -22,7 +22,7 @@
         { id: "low-recoil-240", name: "240mm Low-Recoil Cannon", timeline: 3, range: 3, strength: 4, critical: "dashRescueTimeline0", criticalTiming: "afterCombatDamage" }
       ],
       command: { id: "critical-shot", name: "Critical Shot", energy: 1, text: "ให้ศัตรูในระยะ 3 ติด Fracture" },
-      ongoing: { name: "Federation Courage", text: "เมื่อมีอัปเกรด 2 ชิ้นขึ้นไป ผล 7–8 เป็น Critical" }
+      ongoing: { name: "Federation Courage", text: "เมื่อมีอัปเกรด 2 ชิ้นขึ้นไป นับผลทอย 7 และ 8 เป็น Critical ด้วย" }
     },
     {
       id: "guntank", team: "fed", name: "Guntank", model: "RX-75", role: "Tanks Deploy",
@@ -43,9 +43,9 @@
         { id: "char-heat-hawk", name: "Heat Hawk", timeline: 2, range: 1, strength: 3, critical: "fracture", criticalTiming: "afterCombatDamage" },
         { id: "char-machine-gun", name: "Machine Gun", timeline: 3, range: 2, strength: 5, critical: "dashTimeline0", criticalTiming: "afterCombatDamage" }
       ],
-      command: { id: "burst-attack", name: "Burst Attack", energy: 1, text: "โจมตีด้วย Heat Hawk โดยใช้ Timeline 0" },
+      command: { id: "burst-attack", name: "Burst Attack", energy: 1, text: "โจมตีด้วย Heat Hawk เพิ่มอีก 1 ครั้ง โดยใช้ Timeline 0" },
       ongoing: { name: "Three Times Faster", text: "เมื่อ Dash สามารถเคลื่อนที่เพิ่มได้อีก 1 ช่อง" },
-      response: { name: "Char Kick", text: "หลัง Dash สร้าง Damage 1 แก่ศัตรูที่อยู่ติดกัน (Unit, Garrison หรือ RWS)" }
+      response: { name: "Char Kick", text: "หลัง Dash สร้าง Damage 1 แก่ศัตรูที่อยู่ติดกัน 1 ตัว (Unit, Garrison หรือ RWS)" }
     },
     {
       id: "zaku-line", team: "zeon", name: "Zaku II", model: "MS-06", role: "Line Breaker",
@@ -66,7 +66,7 @@
         { id: "shoulder-bash", name: "Shoulder Bash", timeline: 2, range: 1, strength: 3, critical: "push2" },
         { id: "enforcer-heat-hawk", name: "Heat Hawk", timeline: 4, range: 1, strength: 5, effect: "destroyUpgrade", critical: "slow" }
       ],
-      command: { id: "domination", name: "Domination", energy: 1, text: "ยึด Objective ที่อยู่บนช่องเดียวกันหรือช่องติดกัน" },
+      command: { id: "domination", name: "Domination", energy: 1, text: "ยึด Objective ที่อยู่บนช่องเดียวกันหรือช่องติดกันทันที" },
       ongoing: { name: "Suppressing Presence", text: "ได้ Strength +1 เมื่อโจมตี Unit ศัตรูที่มี Damage อยู่แล้ว" }
     },
     {
@@ -78,7 +78,7 @@
         { id: "twin-buster-rifle", name: "Twin Buster Rifle", timeline: 4, range: "SP", strength: 6, aoe: "twinBuster", critical: "criticalDamageUpTo4" }
       ],
       command: { id: "full-power", name: "Full Power", energy: 1, text: "ได้รับ Strength +3 จนจบ Activation นี้" },
-      ongoing: { name: "Zero System", text: "ผลทอย 7 และ 8 เป็น Critical" },
+      ongoing: { name: "Zero System", text: "การโจมตีของยูนิตนี้นับผลทอย 7 และ 8 เป็น Critical ด้วย" },
       ongoing2: { name: "Hover", text: "ไม่สนใจผลของภูมิประเทศระหว่างการเคลื่อนที่" }
     },
     {
@@ -125,7 +125,7 @@
       ],
       command: { id: "checkmate", name: "Checkmate", energy: 1, text: "การโจมตีของยูนิตนี้ได้ Accuracy +2 และ \"[After Attack Roll] ทำลาย Upgrade 1 ชิ้นบนเป้าหมาย\" ใน Activation นี้" },
       ongoing: { name: "Three-Times Faster", text: "เมื่อ Dash สามารถเคลื่อนที่เพิ่มได้อีก 1 ช่อง" },
-      response: { name: "Char Kick", text: "หลัง Dash สร้าง Damage 1 แก่ศัตรูที่อยู่ติดกัน (Unit, Garrison หรือ RWS)" }
+      response: { name: "Char Kick", text: "หลัง Dash สร้าง Damage 1 แก่ศัตรูที่อยู่ติดกัน 1 ตัว (Unit, Garrison หรือ RWS)" }
     },
     {
       id: "gundam-epyon", team: "rival", name: "Gundam Epyon", model: "OZ-13MS", role: "Crimson Cataclysm",
@@ -158,7 +158,7 @@
         { id: "rocket-punch", name: "Rocket Punch", timeline: 2, range: 3, strength: 3, ignoreLos: true, critical: "damage2" },
         { id: "breast-fire", name: "Breast Fire", timeline: 4, range: "SP", strength: 6, aoe: "breastFire", effect: "adjacentDamage2", critical: "fracture" }
       ],
-      command: { id: "mazin-power", name: "Mazin Power", energy: 1, text: "ผลทอย 6–8 เป็น Critical ใน Activation นี้" },
+      command: { id: "mazin-power", name: "Mazin Power", energy: 1, text: "ผลทอย 6, 7 และ 8 นับเป็น Critical ด้วย ใน Activation นี้" },
       ongoing: { name: "Super Alloy Z", text: "เมื่อ Deploy จาก Base ได้รับ Shield Upgrade 1 ทุกครั้ง" }
     },
     {
@@ -214,10 +214,10 @@
   const tactics = [
     { id: "built-to-last", team: "fed", name: "Built to Last", timing: "COMMAND", card: "assets/cards/tactics/classic/tactic-built-to-last.jpg", text: "ซ่อมแซม Unit ที่กำลังใช้งาน Damage 1 ต่อ Upgrade Token ทุก 1 อันที่ติดอยู่บน Unit นั้น" },
     { id: "entrenched-position", team: "fed", name: "Entrenched Position", timing: "COMMAND", card: "assets/cards/tactics/classic/tactic-entrenched-position.jpg", text: "Guntank ได้รับ Shield Upgrade 1 จากนั้นยึด Objective ที่ตัวเองยืนอยู่หรือ Objective ที่อยู่ในช่องติดกันได้ทันที" },
-    { id: "forward-artillery", team: "fed", name: "Forward Artillery Position", timing: "COMMAND", card: "assets/cards/tactics/classic/tactic-forward-artillery.jpg", text: "Guncannon ได้รับ Energy 1 จากนั้นได้รับ Strength 1 ต่อ Garrison ทุก 1 อันที่ช่วยเหลือไว้; Strength นี้หมดเมื่อจบ Turn ของ Guncannon" },
-    { id: "last-shot-counts", team: "fed", name: "Last Shot Counts", timing: "COMMAND", card: "assets/cards/tactics/classic/tactic-last-shot-counts.jpg", text: "Gundam ได้รับ Strength Upgrade 1; การโจมตีของ Gundam ในครั้งนี้ใช้ Timeline -1 และถ้าทำลาย Unit ศัตรูได้ จะได้รับ Strength Upgrade เพิ่มอีก 1" },
+    { id: "forward-artillery", team: "fed", name: "Forward Artillery Position", timing: "COMMAND", card: "assets/cards/tactics/classic/tactic-forward-artillery.jpg", text: "Guncannon ได้รับ Energy 1 จากนั้นได้รับ Strength 1 ต่อ Garrison ทุก 1 อันที่ช่วยเหลือไว้; Strength นี้หมดเมื่อจบ Activation ของ Guncannon" },
+    { id: "last-shot-counts", team: "fed", name: "Last Shot Counts", timing: "COMMAND", card: "assets/cards/tactics/classic/tactic-last-shot-counts.jpg", text: "Gundam ได้รับ Strength Upgrade 1; การโจมตีครั้งถัดไปของ Gundam ใช้ Timeline -1 และถ้าทำลาย Unit ศัตรูได้ จะได้รับ Strength Upgrade เพิ่มอีก 1" },
     { id: "return-fire", team: "fed", name: "Return Fire", timing: "RESPONSE", trigger: "After Combat Damage", card: "assets/cards/tactics/classic/tactic-return-fire.jpg", text: "หลังคำนวณ Damage และ Unit ฝ่ายป้องกันรอดจากการโจมตี Unit นั้นโจมตีกลับทันที โดยการโจมตีครั้งนี้ใช้ Timeline -1" },
-    { id: "rookies-momentum", team: "fed", name: "Rookie’s Momentum", timing: "COMMAND", card: "assets/cards/tactics/classic/tactic-rookies-momentum.jpg", text: "Unit ที่กำลังใช้งานได้รับ Strength 2 และการโจมตีของ Unit นั้นนับผลทอย 7 และ 8 เป็น Critical; เอฟเฟกต์ทั้งหมดหมดเมื่อจบ Turn ของ Unit นี้" },
+    { id: "rookies-momentum", team: "fed", name: "Rookie’s Momentum", timing: "COMMAND", card: "assets/cards/tactics/classic/tactic-rookies-momentum.jpg", text: "Unit ที่กำลังใช้งานได้รับ Strength 2 และการโจมตีของ Unit นั้นนับผลทอย 7 และ 8 เป็น Critical; เอฟเฟกต์ทั้งหมดหมดเมื่อจบ Activation ของ Unit นี้" },
     { id: "lock-down", team: "fed", name: "Lock Down the Perimeter", timing: "COMMAND", card: "assets/cards/tactics/classic/tactic-lock-down.jpg", text: "Unit ที่กำลังใช้งานอาจทำลาย Upgrade Token 1 อันบน Unit ศัตรูภายใน Range 3 จากนั้นทำให้ Unit นั้นติด Slow" },
     { id: "shield-recovery", team: "fed", name: "Shield the Recovery", timing: "RESPONSE", trigger: "After Rescue", card: "assets/cards/tactics/classic/tactic-shield-recovery.jpg", text: "หลัง Unit ฝ่ายเราช่วยเหลือ Garrison สำเร็จ Unit นั้นได้รับ Shield Upgrade 1" },
     { id: "federation-shield", team: "fed", name: "Earth Federation Shield", timing: "RESPONSE", trigger: "After Attack Roll", card: "assets/cards/tactics/classic/tactic-federation-shield.jpg", text: "หลังฝ่ายตรงข้ามทอยลูกเต๋าโจมตีแล้ว ลด Damage ที่ Unit ฝ่ายเราจะได้รับจากการโจมตีครั้งนี้ลง 2" },
@@ -265,14 +265,14 @@
     "gundam": ["Choose an allied unit within Range 3 with no more than 1 Upgrade. Give it 1 Upgrade of your choice.", "After your Attack Roll, you may re-roll 1 die that missed."],
     "guncannon": ["Apply Fracture to an enemy within Range 3.", "While this unit has at least 2 Upgrades, rolls of 7 and 8 also count as Critical Hits."],
     "guntank": ["Roll 5 dice. For each Critical rolled, deal 1 damage to every enemy within Range 4.", "While this unit has at least 2 Upgrades, gain Accuracy +1."],
-    "chars-zaku": ["Make an additional Heat Hawk attack at TL 0.", "When Dashing, you may move 1 additional hex.", "After Dashing, deal Damage 1 to an adjacent enemy (Unit, Garrison or RWS)."],
+    "chars-zaku": ["Make an additional Heat Hawk attack at TL 0.", "When Dashing, you may move 1 additional hex.", "After Dashing, deal Damage 1 to one adjacent enemy (Unit, Garrison or RWS)."],
     "zaku-line": ["Move up to 5 hexes toward a damaged enemy unit, ignoring terrain penalties.", "After this unit Rescues a Garrison, you may repair 2 damage on 1 allied unit."],
     "zaku-enforcer": ["Immediately capture an Objective on or adjacent to this unit's hex.", "Gain Strength +1 when attacking a damaged enemy unit."],
     "wing-zero-ew": ["This unit gains [Strength +3] this activation.", "This unit's attacks count 7's and 8's as [Crit].", "This unit ignores terrain movement penalties."],
     "gundam-vidar": ["Push 2 an adjacent enemy and deal [Damage 1] to it.", "If you control 2 or more Objectives, Move 2 and this unit gains [Strength +1] this activation."],
     "barbatos-lupus-rex": ["If this unit made a Tail Blade attack this activation, it makes an additional Rex Claws attack at [Timeline 0].", "Deal [Damage 3] to this unit. Move 2.", "While this unit has: 6 or more [Damage]: Its attacks gain [Strength +1]. 12 or more [Damage]: Its attacks gain an additional [Strength +1]."],
     "hero-gundam": ["Move 2. Beam Saber gains [Strength +1] this activation for each Garrison you've Rescued.", "After this unit Rescues a Garrison: Gain [Energy 1]."],
-    "red-comet-zaku": ["This unit's attacks gain [Accuracy +2] and \"[After Attack Roll] Destroy 1 Upgrade on the target.\" this activation.", "This unit Moves 1 additional hex when Dashing.", "After this unit Dashes: It deals [Damage 1] to an adjacent enemy."],
+    "red-comet-zaku": ["This unit's attacks gain [Accuracy +2] and \"[After Attack Roll] Destroy 1 Upgrade on the target.\" this activation.", "This unit Moves 1 additional hex when Dashing.", "After this unit Dashes: It deals [Damage 1] to one adjacent enemy."],
     "gundam-epyon": ["[Slow] an enemy unit within [Range 2].", "This unit's attacks gain [Strength +2] against enemies with status effects.", "This unit ignores terrain movement penalties."],
     "eva-01": ["If this unit has no Shield Upgrades, gain 1 Shield Upgrade.", "This unit ignores Engagement."],
     "mazinger-z": ["Rolls of 6, 7 and 8 also count as Critical Hits for this activation.", "Each time this unit deploys from a Base, gain 1 Shield Upgrade."],
@@ -413,7 +413,7 @@
       "id": "permet-burst",
       "name": "Permet Burst",
       "energy": 1,
-      "text": "หลัง Attack Roll ของยูนิตนี้หรือ Allied Unit ใน Range 3 เปลี่ยนเต๋า 1 ลูกเป็น Critical",
+      "text": "หลัง Attack Roll: ถ้ายูนิตนี้หรือพันธมิตรตัวอื่นภายใน Range 3 เป็นฝ่ายโจมตี เปลี่ยนเต๋า 1 ลูกเป็น Critical",
       "textEn": "After Attack Roll: If this unit or another allied unit within Range 3 is attacking, set 1 die to a Critical."
     },
     "response2": {
@@ -702,7 +702,7 @@
       "id": "blitzing-slash",
       "name": "Blitzing Slash",
       "energy": 1,
-      "text": "หลังจบการเคลื่อนที่ สร้าง Damage 1 แก่ศัตรูทุกตัวที่เคลื่อนที่ประชิดผ่าน",
+      "text": "หลังจบการเคลื่อนที่: สร้าง Damage 1 แก่ศัตรูทุกตัวที่เคลื่อนที่ไปติด",
       "textEn": "After this unit ends its movement: It deals Damage 1 to each enemy it moved adjacent to."
     },
     "ongoing": {
@@ -753,7 +753,7 @@
       "id": "supply",
       "name": "Supply",
       "energy": 0,
-      "text": "หลัง Rescue Garrison ได้ Shield Upgrade 1",
+      "text": "หลังยูนิตนี้ Rescue Garrison สำเร็จ: ได้รับ Shield Upgrade 1",
       "textEn": "After this unit Rescues a Garrison: Gain 1 Shield Upgrade."
     }
   }

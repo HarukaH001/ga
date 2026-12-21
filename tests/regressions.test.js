@@ -63,6 +63,12 @@ found('Drive Them Back stops damage after Collision defeats the target',()=>{
 found('Human Char Kick defeats Enforcer before Iron Grip while paying Dash TL',()=>{
  const c=harness({fed:'rival',zeon:'zeon'});c.load('commitMovementDraft','resolveCharKickTarget','afterUnitMove','resolveMovementResponses','damageUnit');const a=c.unit('red-comet-zaku',0,1,3),d=c.unit('zaku-enforcer',0,2,1);const before=a.nextAt;c.state.activeUnitId=a.id;c.movementDraft={unitId:a.id,origin:{q:0,r:0,zone:'board'},cost:2,label:'Dash',movementType:'dash',primaryAction:true,charDash:true};c.inHand=()=>true;c.openResponse=(cards,cb)=>cb(cards[0]);c.finishDefeatedActiveActivation=u=>u.zone==='reserve';c.resolveCharKickTarget(a,d);assert.equal(a.zone,'board');assert.equal(a.hp,3);assert.equal(d.zone,'reserve');assert.equal(a.nextAt,before+2);
 });
+found('English card Char Kick targets one adjacent enemy, not every adjacent enemy',()=>{
+ const c=harness({fed:'rival',zeon:'zeon'});c.load('commitMovementDraft','resolveCharKickTarget','afterUnitMove','resolveMovementResponses','damageUnit');
+ const a=c.unit('red-comet-zaku',0,1,3),spots=E.neighbors(a.q,a.r),d1=c.unit('zaku-enforcer',spots[0][0],spots[0][1],1),d2=c.unit('zaku-line',spots[1][0],spots[1][1],1);
+ c.state.activeUnitId=a.id;c.movementDraft={unitId:a.id,origin:{q:0,r:0,zone:'board'},cost:0,label:'Critical Dash',movementType:'dash',primaryAction:false,charDash:true};c.inHand=()=>true;
+ c.resolveCharKickTarget(a,d1);assert.equal(d1.zone,'reserve');assert.equal(d2.zone,'board');assert.equal(d2.hp,1);
+});
 found('Epic Shot excludes allied units whose LOS is blocked',()=>{
  const c=harness();const a=c.unit('hero-gundam',0,0),ally=c.unit('wing-zero-ew',0,2),d=c.unit('zaku-enforcer',1,0);c.state.board[E.key(0,1)].elevation=2;assert(!E.hasLineOfSight(c.state,a,ally));const w=D.tactics.find(x=>x.id==='epic-shot').weapon;assert.equal(E.rollAttack(c.state,a,d,w,()=>.5).dice.length,7);assert.equal(AI.attackOutcomeStats(c.state,a,d,w,E).dice,7);c.state.board[E.key(0,1)].elevation=0;assert.equal(E.rollAttack(c.state,a,d,w,()=>.5).dice.length,9);assert.equal(AI.attackOutcomeStats(c.state,a,d,w,E).dice,9);
 });
