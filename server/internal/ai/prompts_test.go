@@ -25,6 +25,12 @@ func TestRulesEmbedsHarnessFiles(t *testing.T) {
 	if len(rules) < 10000 {
 		t.Fatalf("Rules() suspiciously short: %d chars", len(rules))
 	}
+	// Provider-agent garrison discipline: the legal option is still sent, but the
+	// prompt explains why TL4 at a lone 2-VP Garrison is usually pointless.
+	if !strings.Contains(rules, "Garrison discipline (legal move, usually pointless)") ||
+		!strings.Contains(rules, "even a 100% kill for 2 VP wastes TL4") {
+		t.Fatal("garrison discipline rule missing from Rules()")
+	}
 }
 
 func TestStepPromptsAllKinds(t *testing.T) {

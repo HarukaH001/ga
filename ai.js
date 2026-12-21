@@ -401,7 +401,7 @@
     return engine.aoeRawPattern(unit,rotation,weapon).filter(hex=>engine.inBounds(hex.q,hex.r));
   }
 
-  function attacksFrom(state, unit, data, engine) {
+  function attacksFrom(state, unit, data, engine, options = {}) {
     const choices = [];
     for (const baseWeapon of unit.weapons) {
       const weapon=unit.nextAttackCriticalOverdrive?{...baseWeapon,criticalOverdrivePerCrit:1}:baseWeapon;
@@ -431,23 +431,27 @@
       }
     }
     applyTimelineEfficiency(choices);
-    applyHardGarrisonEfficiency(state, unit, choices, data, engine);
-    return choices.filter(choice => !choice.garrisonCostBlocked).sort((a, b) => b.score - a.score);
+    // The deterministic bot never fires the wasteful Garrison shots. The provider
+    // agent is still sent every rules-legal option (it is told the rule in its
+    // rules/scratchpad/gameplan instead of having the option hidden from it).
+    if (!options.includeBlockedGarrison) applyHardGarrisonEfficiency(state, unit, choices, data, engine);
+    const pool = options.includeBlockedGarrison ? choices : choices.filter(choice => !choice.garrisonCostBlocked);
+    return pool.sort((a, b) => b.score - a.score);
   }
 
   function chooseAttack(state, unit, data, engine) {
     return attacksFrom(state, unit, data, engine)[0] || null;
   }
 
-  function tacticAttacksFrom(state,unit,data,engine){
+  function tacticAttacksFrom(state,unit,data,engine,options={}){
     if(state.activation?.tacticUsed?.[unit.team]||state.activation?.actionUsed)return [];
     const cards=(state.hands?.[unit.team]||[]).map(id=>data.tactics.find(card=>card.id===id)).filter(card=>card?.timing==="ATTACK"&&(!card.unitOnly||card.unitOnly===(unit.originalId||unit.id)));
-    const normalChoices=attacksFrom(state,unit,data,engine);
+    const normalChoices=attacksFrom(state,unit,data,engine,options);
     const original=unit.weapons;
     const choices=[];
     for(const card of cards){
       unit.weapons=[card.weapon];
-      attacksFrom(state,unit,data,engine).forEach(choice=>{
+      attacksFrom(state,unit,data,engine,options).forEach(choice=>{
         // A finite card is a resource: require meaningful gain over a repeatable weapon.
         let score=choice.score-(hardMode(state)?18:14);
         if(card.id==="claiming-vengeance"){
@@ -456,7 +460,7 @@
           else if(objectives.some(objective=>!objective.owner))score+=70;
           if(hardMode(state)&&objectives.length){const strategy=strategicContext(state,unit.team,engine);score+=strategy.urgency*(strategy.posture==="attack"?45:20);}
         }
-        if(hardMode(state)&&choice.isGarrison){
+        if(hardMode(state)&&choice.isGarrison&&!options.includeBlockedGarrison){
           const aoeTargetCount=(choice.aoeTargets||[]).length;
           const hitsEnemyUnit=(choice.aoeTargets||[]).some(id=>state.units.some(target=>target.id===id&&target.team!==unit.team));
           const multiTargetValue=aoeTargetCount>1;

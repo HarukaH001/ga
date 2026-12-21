@@ -409,6 +409,9 @@ func (c *Chain) Ask(ctx context.Context, d Decision) (map[string]any, error) {
 		note = "(none)"
 	}
 	prompt := fmt.Sprintf("Your plan from earlier activations: %s\nYour last note: %s\n\n", plan, note)
+	if d.Kind == "move" || d.Kind == "action" {
+		prompt += "Scratchpad check before you answer: a TL4+ attack or a single-target AoE (TL3+) aimed only at a lone Garrison/RWS is a LEGAL move you may choose, but it is almost always pointless - even a 100% kill gives only 2 VP for TL4. If you still choose it, write in your scratchpad/plan which exception justifies it (Systematic Elimination count under 3, Mechazawa Hacking System repair, or the 2 VP flips the final score in the last two rounds of Phase 2); otherwise choose a cheaper attack, an Objective/position move, or Energize.\n\n"
+	}
 	if d.Kind == "squad" || d.Kind == "pool" {
 		if c.RecentGamesFn != nil {
 			prompt += fmt.Sprintf("yourRecentGames:\n%s\n\n", c.RecentGamesFn(d.Kind))

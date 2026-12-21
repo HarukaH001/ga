@@ -685,6 +685,14 @@ found('AI never spends TL4/expensive single-target AoE on a lone Garrison on Nor
   assert(AI.attacksFrom(s,a,D,E).some(ch=>ch.weapon.id==='wing-beam-saber'),`${aiMode}: cheap attack on a Garrison is still allowed`);
  }
 });
+found('Provider-agent attack list still exposes the rules-legal TL4 Garrison shot that the deterministic bot suppresses',()=>{
+ const c=azureHarness({fed:'white-devil',zeon:'zeon'}),s=c.state;s.objectives=[];
+ const a=c.unit('wing-zero-ew',4,4),tbr=a.weapons.find(w=>w.id==='twin-buster-rifle');
+ const spot=E.aoeRawPattern(a,0,tbr).find(h=>E.inBounds(h.q,h.r)&&E.distance(a,h)>1&&E.hasTwinBusterLine(s,a,h,tbr));
+ s.garrisons=[{id:'g1',team:'zeon',q:spot.q,r:spot.r,hp:1,maxHp:1}];
+ assert(!AI.attacksFrom(s,a,D,E).some(ch=>ch.weapon.id==='twin-buster-rifle'),'bot list suppresses the wasteful shot');
+ assert(AI.attacksFrom(s,a,D,E,{includeBlockedGarrison:true}).some(ch=>ch.weapon.id==='twin-buster-rifle'),'agent list still includes the legal shot');
+});
 found('Garrison TL4 exceptions: destruction-count gameplan, Hacking System benefit, late score flip, or an AoE that also hits a Unit',()=>{
  const c=azureHarness({fed:'white-devil',zeon:'zeon'}),s=c.state;s.objectives=[];
  const a=c.unit('wing-zero-ew',4,4),tbr=a.weapons.find(w=>w.id==='twin-buster-rifle');

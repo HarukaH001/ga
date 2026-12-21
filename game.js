@@ -6167,7 +6167,7 @@
     const gapTxt=g&&g.n?` | gap: ${g.n} enemy act${g.n>1?"s":""} before you again${g.kill?`, counter-kill ${g.kill}%`:": no kill threat"}`:"";
     return `A${i}${fromHex?` (from ${fromHex})`:""}: ${a.tactic?`[Tactic ${a.tactic.name}] `:""}${a.weapon.name} TL${a.weapon.timeline} S${a.weapon.strength} -> ${name} at ${t.q},${t.r} HP${t.hp} VP${t.vp??(t.weapons||t.entityType==="rws"?0:2)}${aoe} | kill ${Math.round((a.killChance||0)*100)}% avg ${(+a.expectedDamage||0).toFixed(1)} | if kill: ${p.onKill}${p.onFail?` | if fail: ${p.onFail}`:""}${gapTxt}${chal?` | ${chal}`:""}`;
   }
-  function claudeAttacks(unit) { return [...A.attacksFrom(state,unit,D,E),...(A.tacticAttacksFrom?.(state,unit,D,E)||[])]; }
+  function claudeAttacks(unit) { const legal={includeBlockedGarrison:true};return [...A.attacksFrom(state,unit,D,E,legal),...(A.tacticAttacksFrom?.(state,unit,D,E,legal)||[])]; }
   // Best attack per target over the unit's whole free Advance, kept as attack objects with the
   // hex each was computed from (weapons only, so the opponent's hidden hand stays hidden).
   function claudeReachAttacks(u) {
@@ -6175,7 +6175,7 @@
     try{
       for(const k of [E.key(u.q,u.r),...E.reachable(state,u,allowance).keys()]){
         const [q,r]=E.fromKey(k);Object.assign(u,{q,r});
-        for(const a of A.attacksFrom(state,u,D,E)){a.from=[q,r];const p=best.get(a.target.id);
+        for(const a of A.attacksFrom(state,u,D,E,{includeBlockedGarrison:true})){a.from=[q,r];const p=best.get(a.target.id);
           if(!p||a.killChance>p.killChance||(a.killChance===p.killChance&&a.expectedDamage>p.expectedDamage))best.set(a.target.id,a);}
       }
     }finally{Object.assign(u,at);}
@@ -6256,7 +6256,7 @@
           for(const h of hexes){
             if((h.q===q&&h.r===r)||E.distance(h,{q,r})>range+1)continue;
             Object.assign(e,h);
-            for(const a of A.attacksFrom(state,e,D,E)){
+            for(const a of A.attacksFrom(state,e,D,E,{includeBlockedGarrison:true})){
               if(a.target!==unit&&!(a.aoeTargets||[]).includes(unit.id))continue;
               if(a.target===unit&&/^(pull|push)/.test(a.weapon.preAttack||"")&&(a.weapon.preAttack.startsWith("push")||E.distance(h,{q,r})>1))puller=puller||a.weapon.name;
               // AoE: one roll, every target in the pattern takes its own full damage (game 2026-12-18 21:16: split damage hid a 34-damage Twin Buster on 3 clumped units).
@@ -6317,7 +6317,7 @@
         for(const h of hexes){
           if(E.distance(h,unit)>range+1)continue;
           Object.assign(e,h);
-          for(const a of A.attacksFrom(state,e,D,E)){
+          for(const a of A.attacksFrom(state,e,D,E,{includeBlockedGarrison:true})){
             if(a.target!==unit&&!(a.aoeTargets||[]).includes(unit.id))continue;
             const own=a.perTarget?.[unit.id],kill=own?own.kill:a.target===unit?a.killChance:0;
             if(!top||kill>top.kill)top={kill,dist:a.takenDist};
@@ -6351,7 +6351,7 @@
           for(const h of hexes){
             if((h.q===q&&h.r===r)||E.distance(h,{q,r})>range+1)continue;
             Object.assign(e,h);
-            for(const a of A.attacksFrom(state,e,D,E)){
+            for(const a of A.attacksFrom(state,e,D,E,{includeBlockedGarrison:true})){
               if(a.target!==unit&&!(a.aoeTargets||[]).includes(unit.id))continue;
               const own=a.perTarget?.[unit.id],dmg=own?own.dmg:a.expectedDamage,kill=own?own.kill:a.target===unit?a.killChance:0;
               if(!top||kill>top.kill||(kill===top.kill&&dmg>top.dmg))top={kill,dmg,w:a.weapon.name,dist:a.takenDist};
@@ -6474,7 +6474,7 @@
     const gapCount=(u,tl)=>{const end=(state.currentTick||0)+Math.max(1,tl||1);
       return state.units.filter(x=>x.zone==="board"&&x.weapons&&x.team!==u.team&&x.nextAt<=end).length;};
     const hits=(u)=>{
-      const here=A.attacksFrom(state,u,D,E).sort((a,b)=>(b.score||0)-(a.score||0)).map(a=>({...a,from:[u.q,u.r]}));
+      const here=A.attacksFrom(state,u,D,E,{includeBlockedGarrison:true}).sort((a,b)=>(b.score||0)-(a.score||0)).map(a=>({...a,from:[u.q,u.r]}));
       const key=a=>`${a.weapon.id}|${a.target.id}|${a.rotation??""}|${a.tactic?.id||""}`,seen=new Set(here.map(key));
       const best=claudeReachAttacks(u).filter(a=>a.from&&(a.from[0]!==u.q||a.from[1]!==u.r)&&!seen.has(key(a)));
       // Every legal weapon-target pair, in the bot's own evaluation order; pointless shots
