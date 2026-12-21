@@ -127,10 +127,36 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		s.invitePage(w, r, strings.TrimPrefix(path, "/i/"))
 		return
 	}
+	// /login and /auth/google are public (Python remote_server.py:1504-1508): the sign-in page
+	// and the endpoint Google posts to before any session cookie exists.
+	if path == "/login" && r.Method == http.MethodGet {
+		w.Header().Set("cache-control", "no-store")
+		w.Header().Set("content-type", "text/html; charset=utf-8")
+		_, _ = w.Write([]byte(s.loginPage()))
+		return
+	}
+	if path == "/auth/google" && r.Method == http.MethodPost {
+		s.googleAuth(w, r, user)
+		return
+	}
 
 	if user == nil {
+		googleOn := s.Access.GoogleClientID() != ""
 		if strings.HasPrefix(path, "/api/") {
-			if r.Method == http.MethodGet && s.Access.GoogleClientID() != "" {
+			if googleOn {
+				// Session gone/expired/revoked with Google sign-in configured: tell every caller
+				// (and the page's fetch wrapper) to go to /login instead of a silent 404.
+				w.Header().Set("x-ga-login", "/login")
+				writeJSON(w, map[string]any{"error": "login required", "login": "/login"}, 401)
+				return
+			}
+			writeJSON(w, map[string]any{"error": "not found"}, 404)
+			return
+		}
+		if googleOn {
+			// Python redirects every anonymous GET to /login when Google sign-in is on;
+			// non-GET paths stay a bare stealth 404.
+			if r.Method == http.MethodGet {
 				w.Header().Set("location", "/login")
 				w.WriteHeader(303)
 				return
@@ -138,7 +164,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			writeJSON(w, map[string]any{"error": "not found"}, 404)
 			return
 		}
-		s.serveStaticOrLogin(w, r, path)
+		s.serveStatic(w, r, path)
 		return
 	}
 
@@ -373,8 +399,6 @@ func (s *Server) routeAPI(w http.ResponseWriter, r *http.Request, user access.Se
 			return
 		}
 		writeJSON(w, map[string]any{"url": strings.TrimRight(s.Cfg.PublicURL, "/") + "/i/" + code}, 200)
-	case path == "/auth/google" && r.Method == http.MethodPost:
-		s.googleAuth(w, r, user)
 	default:
 		writeJSON(w, map[string]any{"error": "not found"}, 404)
 	}

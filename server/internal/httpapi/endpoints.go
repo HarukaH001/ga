@@ -306,53 +306,63 @@ func (s *Server) askAPI(w http.ResponseWriter, r *http.Request, user access.Sess
 	writeJSON(w, res, 200)
 }
 
-// googleAuth: Google sign-in POST (popup mode or redirect mode from Google itself).
-func (s *Server) googleAuth(w http.ResponseWriter, r *http.Request, user access.Session) {
-	credential := r.Header.Get("x-ga-credential")
-	if credential == "" {
-		if err := r.ParseForm(); err != nil {
-			writeJSON(w, map[string]any{"error": "bad form"}, 403)
+// googleAuth: Google sign-in POST (popup mode JSON or redirect mode form from Google itself).
+// Reached before the auth gate: a signed-out visitor posts here from /login, and Google's
+// cross-site form POST carries no session cookie (the invite code rides in ga_inv instead).
+func (s *Server) googleAuth(w http.ResponseWriter, r *http.Request, user *access.Session) {
+	isForm := strings.Contains(strings.ToLower(r.Header.Get("content-type")), "x-www-form-urlencoded")
+	var credential, code string
+	if isForm {
+		_ = r.ParseForm()
+		credential = r.PostFormValue("credential")
+		code = access.CookieValue(r.Header.Get("cookie"), "ga_inv")
+		user = nil // Google's cross-site POST never links, only signs in
+	} else {
+		credential = r.Header.Get("x-ga-credential")
+		if m, err := readJSON(r); err == nil {
+			if v := str(m["credential"]); v != "" {
+				credential = v
+			}
+			if v := str(m["code"]); v != "" {
+				code = v
+			}
+		}
+	}
+	var claims map[string]any
+	var sess string
+	var err error
+	claims, err = s.Access.GoogleClaims(credential)
+	if err == nil {
+		pid := ""
+		if user != nil {
+			pid = user.ID
+		}
+		sess, err = s.Access.GoogleLogin(claims, code, pid)
+	}
+	if isForm {
+		if err != nil || sess == "" {
+			w.Header().Set("content-type", "text/html; charset=utf-8")
+			w.WriteHeader(403)
+			_, _ = w.Write([]byte(pageHTML("บัญชี Google นี้ยังไม่ได้รับเชิญ",
+				`<p class="note">บัญชี Google นี้ยังไม่ได้รับเชิญ<br>This Google account isn't invited</p><p><a href="/login">ลองบัญชีอื่น · Try another account</a></p>`)))
 			return
 		}
-		credential = r.FormValue("credential")
+		s.setSessionCookie(w, r, sess, access.CookieAge)
+		w.Header().Set("location", "/")
+		w.WriteHeader(303)
+		return
 	}
-	claims, err := s.Access.GoogleClaims(credential)
-	if err != nil {
+	if err != nil || sess == "" {
 		writeJSON(w, map[string]any{"error": "บัญชี Google นี้ยังไม่ได้รับเชิญ / This Google account isn't invited"}, 403)
 		return
 	}
-	sess, err := s.Access.GoogleLogin(claims, r.FormValue("code"), user.ID)
-	if err != nil {
-		writeJSON(w, map[string]any{"error": "บัญชี Google นี้ยังไม่ได้รับเชิญ / This Google account isn't invited"}, 403)
-		return
+	if sess != "linked" {
+		s.setSessionCookie(w, r, sess, access.CookieAge)
 	}
-	if sess == "linked" {
-		writeJSON(w, map[string]any{"ok": true}, 200)
-		return
-	}
-	s.setSessionCookie(w, r, sess, access.CookieAge)
 	writeJSON(w, map[string]any{"ok": true}, 200)
 }
 
 // ---------- static + login/invite pages ----------
-
-func (s *Server) serveStaticOrLogin(w http.ResponseWriter, r *http.Request, path string) {
-	if path == "/login" {
-		w.Header().Set("content-type", "text/html; charset=utf-8")
-		_, _ = w.Write([]byte(s.loginPage()))
-		return
-	}
-	if strings.HasPrefix(path, "/i/") {
-		s.invitePage(w, r, strings.TrimPrefix(path, "/i/"))
-		return
-	}
-	if r.Method == http.MethodGet && s.Access.GoogleClientID() != "" && path == "/" {
-		w.Header().Set("location", "/login")
-		w.WriteHeader(303)
-		return
-	}
-	s.serveStatic(w, r, path)
-}
 
 func (s *Server) serveStatic(w http.ResponseWriter, r *http.Request, path string) {
 	if path == "/" || path == "/index.html" {
@@ -425,10 +435,18 @@ func (s *Server) invitePage(w http.ResponseWriter, r *http.Request, code string)
 	}
 	name, ok := s.Access.InviteInfo(code)
 	if !ok {
-		if user := s.Access.Lookup(r.Header.Get("cookie")); user != nil {
-			w.Header().Set("location", "/")
-			w.WriteHeader(303)
-			return
+		// used or expired: signed in -> the game, signed out with Google on -> the sign-in page
+		if r.Method == http.MethodGet {
+			if user := s.Access.Lookup(r.Header.Get("cookie")); user != nil {
+				w.Header().Set("location", "/")
+				w.WriteHeader(303)
+				return
+			}
+			if s.Access.GoogleClientID() != "" {
+				w.Header().Set("location", "/login")
+				w.WriteHeader(303)
+				return
+			}
 		}
 		writeJSON(w, map[string]any{"error": "not found"}, 404)
 		return
@@ -438,7 +456,11 @@ func (s *Server) invitePage(w http.ResponseWriter, r *http.Request, code string)
 	if name != "" {
 		field = `<p class="note">เพิ่มเครื่องนี้ให้ <b>` + escHTML(name) + `</b><br>Add this device</p><form method="post">`
 	}
-	_, _ = w.Write([]byte(pageHTML("คุณได้รับเชิญ · You're invited", field+`<button>เข้าเล่น · Enter</button></form>`)))
+	google := ""
+	if name == "" && s.Access.GoogleClientID() != "" {
+		google = `<div class="or">หรือ · or</div>` + s.googleButton(code)
+	}
+	_, _ = w.Write([]byte(pageHTML("คุณได้รับเชิญ · You're invited", field+`<button>เข้าเล่น · Enter</button></form>`+google)))
 }
 
 func escHTML(s string) string {
@@ -452,27 +474,79 @@ func pageHTML(lead, body string) string {
 <style>*{box-sizing:border-box}html,body{margin:0;min-height:100%}body{min-height:100dvh;display:grid;place-items:center;padding:24px 16px;max(24px,env(safe-area-inset-bottom));color:#e6f2ff;font:16px/1.45 system-ui;background:#050b14}
 .card{width:min(380px,100%);padding:32px 26px 26px;border:1px solid rgba(90,170,230,.35);border-radius:18px;text-align:center;background:linear-gradient(180deg,rgba(18,38,62,.92),rgba(8,18,32,.94))}
 h1{margin:0;font-size:1.7rem;letter-spacing:.32em}p{margin:6px 0 12px;color:#8fb3cf;font-size:.9rem}
+form{display:grid;gap:12px;text-align:left}label,.note{font-size:.9rem;color:#c7dbec}.note{text-align:center;margin:0 0 18px}
 input{width:100%;font:inherit;padding:13px 14px;border-radius:10px;border:1px solid #2f5f86;background:#071423;color:#e6f2ff}
-button{font:inherit;font-weight:700;width:100%;padding:13px;border-radius:10px;border:0;cursor:pointer;color:#04121f;background:linear-gradient(180deg,#6fd8ff,#2f93cf)}</style>
+button{font:inherit;font-weight:700;width:100%;padding:13px;border-radius:10px;border:0;cursor:pointer;color:#04121f;background:linear-gradient(180deg,#6fd8ff,#2f93cf)}
+a{color:#6fd8ff}.or{display:flex;align-items:center;gap:10px;margin:20px 0 14px;color:#6f8fa8;font-size:.8rem}.or::before,.or::after{content:"";flex:1;height:1px;background:#21405c}
+.g{display:flex;justify-content:center;min-height:44px}#gmsg{color:#ff9a9a;font-size:.85rem;min-height:1.2em;margin:8px 0 0}#gmsg.busy{color:#8fd8ff}</style>
 <main class="card"><h1>HANGAR</h1><p>` + escHTML(lead) + `</p>` + body + `</main></html>`
 }
 
-func (s *Server) loginPage() string {
-	google := ""
-	if cid := s.Access.GoogleClientID(); cid != "" {
-		google = `<script src="https://accounts.google.com/gsi/client" async></script>
-<div id="g_id_onload" data-client_id="` + escHTML(cid) + `" data-callback="gaGoogle" data-auto_prompt="false"></div>
-<div class="g"><div id="g_id_signin" data-type="standard"></div></div>
-<script>function gaGoogle(r){fetch('/auth/google',{method:'POST',headers:{'content-type':'application/json','x-ga-credential':r.credential}}).then(x=>x.json()).then(j=>{if(j.ok)return location.replace('/');});}</script>`
+// publicBaseURL: GA_PUBLIC_URL (the env is what the Python twin reads) with Cfg.PublicURL as
+// the fallback from config.Load.
+func (s *Server) publicBaseURL() string {
+	base := strings.TrimSpace(os.Getenv("GA_PUBLIC_URL"))
+	if base == "" && s.Cfg != nil {
+		base = strings.TrimSpace(s.Cfg.PublicURL)
 	}
-	return pageHTML("Members only · เฉพาะเพื่อนที่ได้รับเชิญ", google+`<p>เข้าด้วย Google ที่ผูกไว้ · Sign in with your linked Google account</p>`+func() string {
-		if google != "" {
-			return ""
+	return strings.TrimRight(base, "/")
+}
+
+// googleRedirectURI: full-page Google sign-in on the public https URL. LAN http keeps popup mode.
+func (s *Server) googleRedirectURI() string {
+	base := s.publicBaseURL()
+	if strings.HasPrefix(base, "https://") {
+		return base + "/auth/google"
+	}
+	return ""
+}
+
+func jsString(s string) string {
+	b, _ := json.Marshal(s)
+	return string(b)
+}
+
+// googleButton: Google Identity Services. Public https -> redirect mode (one tap, no popup);
+// otherwise popup mode with a JSON callback. Invite codes ride in the ga_inv cookie for the
+// redirect POST or in the JSON body for popup.
+func (s *Server) googleButton(code string) string {
+	cid := escHTML(s.Access.GoogleClientID())
+	if cid == "" {
+		return ""
+	}
+	uri := s.googleRedirectURI()
+	if uri != "" {
+		inv := ""
+		if code != "" {
+			q := jsString(code)
+			inv = `<script>document.cookie='ga_inv=` + strings.Trim(q, `"`) + `; Path=/auth/google; Max-Age=900; SameSite=None; Secure'</script>`
 		}
+		return `<script src="https://accounts.google.com/gsi/client" async></script>` + inv + `
+<div id="g_id_onload" data-client_id="` + cid + `" data-ux_mode="redirect" data-login_uri="` + escHTML(uri) + `" data-auto_prompt="true"
+ data-use_fedcm_for_prompt="true" data-cancel_on_tap_outside="false" data-context="signin"></div>
+<div class="g"><div id="g_id_signin" data-type="standard" data-theme="filled_black" data-shape="pill" data-size="large" data-text="continue_with" data-width="300"></div></div>`
+	}
+	return `<script src="https://accounts.google.com/gsi/client" async></script>
+<div id="g_id_onload" data-client_id="` + cid + `" data-callback="gaGoogle" data-auto_prompt="true"
+ data-use_fedcm_for_prompt="true" data-itp_support="true" data-cancel_on_tap_outside="false" data-context="signin"></div>
+<div class="g"><div id="g_id_signin" data-type="standard" data-theme="filled_black" data-shape="pill" data-size="large" data-text="continue_with" data-width="300"></div></div><p id="gmsg" aria-live="polite"></p>
+<script>let gaBusy=false;function gaGoogle(r){if(gaBusy)return;gaBusy=true;const m=document.getElementById('gmsg');m.className='busy';m.textContent='กำลังเข้าสู่ระบบ… · Signing in…';document.querySelector('.g').style.opacity='.35';
+fetch('/auth/google',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({credential:r.credential,code:` + jsString(code) + `})})
+.then(x=>x.json()).then(j=>{if(j.ok)return location.replace('/');throw new Error(j.error||'Sign-in failed')})
+.catch(e=>{gaBusy=false;m.className='';m.textContent=e.message;document.querySelector('.g').style.opacity=''})}</script>`
+}
+
+func (s *Server) loginPage() string {
+	btn := s.googleButton("")
+	body := ""
+	if btn != "" {
+		body = `<p class="note">เข้าด้วย Google ที่ผูกไว้<br>Sign in with your linked Google account</p>` + btn
+	} else {
 		// no Google client configured: the only way in is an invite / device link — say so
 		// instead of a dead end (user 2026-12-21: session loss looked like "everything broke").
-		return `<p class="note" style="margin-top:14px">เซสชันของเครื่องนี้หมดอายุ — เปิดลิงก์เชิญ (ลิงก์ /i/…) ที่ได้รับอีกครั้งเพื่อล็อกอินเครื่องนี้ใหม่<br><small>This server has no Google sign-in: open your invite / device link (the /i/… link) again to log this device back in.</small></p>`
-	}())
+		body = `<p class="note" style="margin-top:14px">เซสชันของเครื่องนี้หมดอายุ — เปิดลิงก์เชิญ (ลิงก์ /i/…) ที่ได้รับอีกครั้งเพื่อล็อกอินเครื่องนี้ใหม่<br><small>This server has no Google sign-in: open your invite / device link (the /i/… link) again to log this device back in.</small></p>`
+	}
+	return pageHTML("Members only · เฉพาะเพื่อนที่ได้รับเชิญ", body)
 }
 
 var _ = time.Now

@@ -42,4 +42,16 @@ test.describe("logged-out device", () => {
     const body = await page.evaluate(() => document.body.textContent);
     expect(body).toMatch(/\/i\/|ลิงก์เชิญ|device link/i);
   });
+
+  test("a 401 login-required answer bounces the page to /login", async ({ page }) => {
+    await page.route("**/api/me", route => route.fulfill({
+      status: 401,
+      contentType: "application/json",
+      headers: { "x-ga-login": "/login" },
+      body: JSON.stringify({ error: "login required", login: "/login" }),
+    }));
+    await page.goto("/");
+    await page.waitForURL("**/login", { timeout: 5000 });
+    await expect(page.locator("body")).toContainText(/\/i\/|ลิงก์เชิญ|device link/i);
+  });
 });

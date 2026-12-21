@@ -15,6 +15,7 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -62,6 +63,9 @@ type Access struct {
 	path    string
 	ownerMu sync.RWMutex
 	current Session // the request being served (SetCurrent/Current)
+
+	// TokenInfoURL overrides Google's tokeninfo endpoint (tests point it at an httptest server).
+	TokenInfoURL string
 }
 
 func New(path string) *Access {
@@ -236,11 +240,18 @@ func (a *Access) GoogleClaims(credential string) (map[string]any, error) {
 		return nil, errors.New("no google client")
 	}
 
-	resp, err := httpClient.Get("https://oauth2.googleapis.com/tokeninfo?" + url.Values{"id_token": {credential}}.Encode())
+	base := a.TokenInfoURL
+	if base == "" {
+		base = "https://oauth2.googleapis.com/tokeninfo"
+	}
+	resp, err := httpClient.Get(base + "?" + url.Values{"id_token": {credential}}.Encode())
 	if err != nil {
 		return nil, err
 	}
 	defer resp.Body.Close()
+	if resp.StatusCode != 200 {
+		return nil, errors.New("bad tokeninfo status")
+	}
 	var c map[string]any
 	if err := json.NewDecoder(resp.Body).Decode(&c); err != nil {
 		return nil, err
@@ -248,12 +259,28 @@ func (a *Access) GoogleClaims(credential string) (map[string]any, error) {
 	aud, _ := c["aud"].(string)
 	iss, _ := c["iss"].(string)
 	sub, _ := c["sub"].(string)
-	expf, _ := c["exp"].(float64)
+	exp := toFloat(c["exp"])
 	ev := strings.EqualFold(toString(c["email_verified"]), "true")
-	if aud != cid || (iss != "accounts.google.com" && iss != "https://accounts.google.com") || !ev || int64(expf) <= time.Now().Unix() || sub == "" {
+	if aud != cid || (iss != "accounts.google.com" && iss != "https://accounts.google.com") || !ev || int64(exp) <= time.Now().Unix() || sub == "" {
 		return nil, errors.New("bad claims")
 	}
 	return c, nil
+}
+
+// toFloat accepts numeric claims from tokeninfo whether they arrive as JSON numbers or strings
+// (Google's tokeninfo sends exp as a quoted decimal string, e.g. "1799999999").
+func toFloat(v any) float64 {
+	switch x := v.(type) {
+	case float64:
+		return x
+	case json.Number:
+		f, _ := x.Float64()
+		return f
+	case string:
+		f, _ := strconv.ParseFloat(strings.TrimSpace(x), 64)
+		return f
+	}
+	return 0
 }
 
 func toString(v any) string {
