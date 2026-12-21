@@ -305,11 +305,40 @@
     return { score, ...stats };
   }
 
-  function applyHardGarrisonEfficiency(state, choices) {
-    if (!hardMode(state)) return;
+  // A Garrison is only worth 2 VP. Unless the gameplan needs the defeat count, the
+  // attack creates another benefit (e.g. Mechazawa's Hacking System repair), or the
+  // 2 VP flips the final score, do not burn TL4 or a high-cost single-target AoE on it.
+  function garrisonKillAllowsExpensiveShot(state, unit, data, engine) {
+    const team = unit?.team;
+    if (!team) return false;
+    const destroyed = state.destroyedGarrisons?.[team] || 0;
+    if (destroyed < 3 && (state.hands?.[team] || []).includes("systematic-elimination")) return true;
+    if ((unit?.originalId || unit?.id) === "mechazawa" && (state.units || []).some(ally => ally.team === team && ally.zone === "board" && ally.hp < ally.maxHp)) return true;
+    if ((state.phase || 1) === 2 && (state.round || 1) >= 8) {
+      const strategy = strategicContext(state, team, engine);
+      const opponent = team === "fed" ? "zeon" : "fed";
+      const swing = Math.max(0, Number(data?.rules?.garrison?.defeatVp ?? 2));
+      const before = strategy.projected[team] - strategy.projected[opponent];
+      if (before < 0 && before + swing >= 0) return true;
+    }
+    return false;
+  }
+
+  function applyHardGarrisonEfficiency(state, unit, choices, data, engine) {
+    // Applies to NORMAL and HARD: expensive attacks on a Garrison are a last resort.
+    const planAllows = garrisonKillAllowsExpensiveShot(state, unit, data, engine);
+    for (const choice of choices) {
+      if (!choice.isGarrison || planAllows) continue;
+      const enemyUnitHit = (choice.aoeTargets || []).some(id => state.units.some(target => target.id === id && target.team !== unit.team && target.zone === "board"));
+      if (enemyUnitHit) continue;
+      const timeline = Number(choice.weapon?.timeline) || 0;
+      const aoeTargets = (choice.aoeTargets || []).length;
+      const singleTargetAoe = !!choice.weapon?.aoe && aoeTargets <= 1;
+      if (timeline >= 4 || (singleTargetAoe && timeline >= 3)) choice.garrisonCostBlocked = true;
+    }
     const groups = new Map();
     for (const choice of choices) {
-      if (!choice.isGarrison || !choice.target?.id) continue;
+      if (!choice.isGarrison || !choice.target?.id || choice.garrisonCostBlocked) continue;
       if (!groups.has(choice.target.id)) groups.set(choice.target.id, []);
       groups.get(choice.target.id).push(choice);
     }
@@ -324,8 +353,8 @@
       economical.score += 14;
       economical.garrisonEfficient = true;
       for (const choice of group) {
-        if (choice === economical) continue;
-        const enemyUnitHit = (choice.aoeTargets || []).some(id => state.units.some(unit => unit.id === id && unit.team === choice.target.team));
+        if (choice === economical || choice.garrisonCostBlocked) continue;
+        const enemyUnitHit = (choice.aoeTargets || []).some(id => state.units.some(target => target.id === id && target.team === choice.target.team));
         const multiTarget = (choice.aoeTargets || []).length > 1;
         if (choice.weapon?.aoe && (enemyUnitHit || multiTarget)) continue;
         if (choice.weapon.timeline <= minTimeline) continue;
@@ -402,8 +431,8 @@
       }
     }
     applyTimelineEfficiency(choices);
-    applyHardGarrisonEfficiency(state, choices);
-    return choices.sort((a, b) => b.score - a.score);
+    applyHardGarrisonEfficiency(state, unit, choices, data, engine);
+    return choices.filter(choice => !choice.garrisonCostBlocked).sort((a, b) => b.score - a.score);
   }
 
   function chooseAttack(state, unit, data, engine) {
