@@ -305,11 +305,40 @@
     return { score, ...stats };
   }
 
-  function applyHardGarrisonEfficiency(state, choices) {
-    if (!hardMode(state)) return;
+  // A Garrison is only worth 2 VP. Unless the gameplan needs the defeat count, the
+  // attack creates another benefit (e.g. Mechazawa's Hacking System repair), or the
+  // 2 VP flips the final score, do not burn TL4 or a high-cost single-target AoE on it.
+  function garrisonKillAllowsExpensiveShot(state, unit, data, engine) {
+    const team = unit?.team;
+    if (!team) return false;
+    const destroyed = state.destroyedGarrisons?.[team] || 0;
+    if (destroyed < 3 && (state.hands?.[team] || []).includes("systematic-elimination")) return true;
+    if ((unit?.originalId || unit?.id) === "mechazawa" && (state.units || []).some(ally => ally.team === team && ally.zone === "board" && ally.hp < ally.maxHp)) return true;
+    if ((state.phase || 1) === 2 && (state.round || 1) >= 8) {
+      const strategy = strategicContext(state, team, engine);
+      const opponent = team === "fed" ? "zeon" : "fed";
+      const swing = Math.max(0, Number(data?.rules?.garrison?.defeatVp ?? 2));
+      const before = strategy.projected[team] - strategy.projected[opponent];
+      if (before < 0 && before + swing >= 0) return true;
+    }
+    return false;
+  }
+
+  function applyHardGarrisonEfficiency(state, unit, choices, data, engine) {
+    // Applies to NORMAL and HARD: expensive attacks on a Garrison are a last resort.
+    const planAllows = garrisonKillAllowsExpensiveShot(state, unit, data, engine);
+    for (const choice of choices) {
+      if (!choice.isGarrison || planAllows) continue;
+      const enemyUnitHit = (choice.aoeTargets || []).some(id => state.units.some(target => target.id === id && target.team !== unit.team && target.zone === "board"));
+      if (enemyUnitHit) continue;
+      const timeline = Number(choice.weapon?.timeline) || 0;
+      const aoeTargets = (choice.aoeTargets || []).length;
+      const singleTargetAoe = !!choice.weapon?.aoe && aoeTargets <= 1;
+      if (timeline >= 4 || (singleTargetAoe && timeline >= 3)) choice.garrisonCostBlocked = true;
+    }
     const groups = new Map();
     for (const choice of choices) {
-      if (!choice.isGarrison || !choice.target?.id) continue;
+      if (!choice.isGarrison || !choice.target?.id || choice.garrisonCostBlocked) continue;
       if (!groups.has(choice.target.id)) groups.set(choice.target.id, []);
       groups.get(choice.target.id).push(choice);
     }
@@ -324,8 +353,8 @@
       economical.score += 14;
       economical.garrisonEfficient = true;
       for (const choice of group) {
-        if (choice === economical) continue;
-        const enemyUnitHit = (choice.aoeTargets || []).some(id => state.units.some(unit => unit.id === id && unit.team === choice.target.team));
+        if (choice === economical || choice.garrisonCostBlocked) continue;
+        const enemyUnitHit = (choice.aoeTargets || []).some(id => state.units.some(target => target.id === id && target.team === choice.target.team));
         const multiTarget = (choice.aoeTargets || []).length > 1;
         if (choice.weapon?.aoe && (enemyUnitHit || multiTarget)) continue;
         if (choice.weapon.timeline <= minTimeline) continue;
@@ -372,7 +401,7 @@
     return engine.aoeRawPattern(unit,rotation,weapon).filter(hex=>engine.inBounds(hex.q,hex.r));
   }
 
-  function attacksFrom(state, unit, data, engine) {
+  function attacksFrom(state, unit, data, engine, options = {}) {
     const choices = [];
     for (const baseWeapon of unit.weapons) {
       const weapon=unit.nextAttackCriticalOverdrive?{...baseWeapon,criticalOverdrivePerCrit:1}:baseWeapon;
@@ -402,23 +431,27 @@
       }
     }
     applyTimelineEfficiency(choices);
-    applyHardGarrisonEfficiency(state, choices);
-    return choices.sort((a, b) => b.score - a.score);
+    // The deterministic bot never fires the wasteful Garrison shots. The provider
+    // agent is still sent every rules-legal option (it is told the rule in its
+    // rules/scratchpad/gameplan instead of having the option hidden from it).
+    if (!options.includeBlockedGarrison) applyHardGarrisonEfficiency(state, unit, choices, data, engine);
+    const pool = options.includeBlockedGarrison ? choices : choices.filter(choice => !choice.garrisonCostBlocked);
+    return pool.sort((a, b) => b.score - a.score);
   }
 
   function chooseAttack(state, unit, data, engine) {
     return attacksFrom(state, unit, data, engine)[0] || null;
   }
 
-  function tacticAttacksFrom(state,unit,data,engine){
+  function tacticAttacksFrom(state,unit,data,engine,options={}){
     if(state.activation?.tacticUsed?.[unit.team]||state.activation?.actionUsed)return [];
     const cards=(state.hands?.[unit.team]||[]).map(id=>data.tactics.find(card=>card.id===id)).filter(card=>card?.timing==="ATTACK"&&(!card.unitOnly||card.unitOnly===(unit.originalId||unit.id)));
-    const normalChoices=attacksFrom(state,unit,data,engine);
+    const normalChoices=attacksFrom(state,unit,data,engine,options);
     const original=unit.weapons;
     const choices=[];
     for(const card of cards){
       unit.weapons=[card.weapon];
-      attacksFrom(state,unit,data,engine).forEach(choice=>{
+      attacksFrom(state,unit,data,engine,options).forEach(choice=>{
         // A finite card is a resource: require meaningful gain over a repeatable weapon.
         let score=choice.score-(hardMode(state)?18:14);
         if(card.id==="claiming-vengeance"){
@@ -427,7 +460,7 @@
           else if(objectives.some(objective=>!objective.owner))score+=70;
           if(hardMode(state)&&objectives.length){const strategy=strategicContext(state,unit.team,engine);score+=strategy.urgency*(strategy.posture==="attack"?45:20);}
         }
-        if(hardMode(state)&&choice.isGarrison){
+        if(hardMode(state)&&choice.isGarrison&&!options.includeBlockedGarrison){
           const aoeTargetCount=(choice.aoeTargets||[]).length;
           const hitsEnemyUnit=(choice.aoeTargets||[]).some(id=>state.units.some(target=>target.id===id&&target.team!==unit.team));
           const multiTargetValue=aoeTargetCount>1;

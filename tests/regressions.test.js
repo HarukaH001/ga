@@ -680,6 +680,40 @@ found('AI conserves Limiter Release against a nearly certain ordinary kill',()=>
  const value=AI.attackBoostValue(c.state,a,[d],w,E,3);assert(!AI.shouldUseResponse({id:'limiter-release'},{attackBoostValue:value}));
  d.hp=d.maxHp;assert(AI.shouldUseResponse({id:'limiter-release'},{attackBoostValue:AI.attackBoostValue(c.state,a,[d],w,E,3)}));
 });
+found('AI never spends TL4/expensive single-target AoE on a lone Garrison on Normal or Hard',()=>{
+ for(const aiMode of ['normal','hard']){
+  const c=azureHarness({fed:'white-devil',zeon:'zeon'}),s=c.state;s.aiMode=aiMode;s.objectives=[];
+  const a=c.unit('wing-zero-ew',4,4),tbr=a.weapons.find(w=>w.id==='twin-buster-rifle');
+  s.garrisons=[];const spot=E.aoeRawPattern(a,0,tbr).find(h=>E.inBounds(h.q,h.r)&&E.distance(a,h)>1&&E.hasTwinBusterLine(s,a,h,tbr));
+  s.garrisons=[{id:'g1',team:'zeon',q:spot.q,r:spot.r,hp:1,maxHp:1}];
+  assert(!AI.attacksFrom(s,a,D,E).some(ch=>ch.weapon.id==='twin-buster-rifle'),`${aiMode}: Twin Buster must not be fired at a lone Garrison`);
+  const near=E.neighbors(a.q,a.r)[0];s.garrisons=[{id:'g1',team:'zeon',q:near[0],r:near[1],hp:1,maxHp:1}];
+  assert(AI.attacksFrom(s,a,D,E).some(ch=>ch.weapon.id==='wing-beam-saber'),`${aiMode}: cheap attack on a Garrison is still allowed`);
+ }
+});
+found('Provider-agent attack list still exposes the rules-legal TL4 Garrison shot that the deterministic bot suppresses',()=>{
+ const c=azureHarness({fed:'white-devil',zeon:'zeon'}),s=c.state;s.objectives=[];
+ const a=c.unit('wing-zero-ew',4,4),tbr=a.weapons.find(w=>w.id==='twin-buster-rifle');
+ const spot=E.aoeRawPattern(a,0,tbr).find(h=>E.inBounds(h.q,h.r)&&E.distance(a,h)>1&&E.hasTwinBusterLine(s,a,h,tbr));
+ s.garrisons=[{id:'g1',team:'zeon',q:spot.q,r:spot.r,hp:1,maxHp:1}];
+ assert(!AI.attacksFrom(s,a,D,E).some(ch=>ch.weapon.id==='twin-buster-rifle'),'bot list suppresses the wasteful shot');
+ assert(AI.attacksFrom(s,a,D,E,{includeBlockedGarrison:true}).some(ch=>ch.weapon.id==='twin-buster-rifle'),'agent list still includes the legal shot');
+});
+found('Garrison TL4 exceptions: destruction-count gameplan, Hacking System benefit, late score flip, or an AoE that also hits a Unit',()=>{
+ const c=azureHarness({fed:'white-devil',zeon:'zeon'}),s=c.state;s.objectives=[];
+ const a=c.unit('wing-zero-ew',4,4),tbr=a.weapons.find(w=>w.id==='twin-buster-rifle');
+ const spot=E.aoeRawPattern(a,0,tbr).find(h=>E.inBounds(h.q,h.r)&&E.distance(a,h)>1&&E.hasTwinBusterLine(s,a,h,tbr));
+ s.garrisons=[{id:'g1',team:'zeon',q:spot.q,r:spot.r,hp:1,maxHp:1}];s.aiMode='hard';
+ const hasTbr=()=>AI.attacksFrom(s,a,D,E).some(ch=>ch.weapon.id==='twin-buster-rifle');
+ s.hands.fed=['systematic-elimination'];assert(hasTbr(),'Systematic Elimination still needs Garrison defeats below 3');
+ s.destroyedGarrisons.fed=3;assert(!hasTbr(),'once the Garrison count is met, stop paying TL4 for them');
+ s.hands.fed=[];
+ s.phase=2;s.round=9;s.vp={fed:10,zeon:11};assert(hasTbr(),'late 2 VP flips a one-point deficit');
+ s.vp={fed:5,zeon:20};assert(!hasTbr(),'when the 2 VP cannot flip the score, do not attack');
+ s.phase=1;s.round=1;s.vp={fed:0,zeon:0};const enemy=s.units.find(u=>u.team==='zeon'&&!u.rwsType);Object.assign(enemy,{q:4,r:2,zone:'board',hp:enemy.maxHp});
+ s.garrisons=[{id:'g1',team:'zeon',q:5,r:2,hp:1,maxHp:1}];
+ assert(AI.attacksFrom(s,a,D,E).some(ch=>ch.weapon.id==='twin-buster-rifle'&&(ch.aoeTargets||[]).includes(enemy.id)),'Twin Buster hitting an enemy Unit plus a Garrison is still allowed');
+});
 
 // HARD strategic layer: board-visible projected scoring, no changes to NORMAL.
 found('HARD projects both sides phase VP, including Leviathan weighted flags and no loose supply VP',()=>{
