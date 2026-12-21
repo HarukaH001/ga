@@ -206,6 +206,19 @@ found('Undo Move is not offered after Advance reveals a Mystery Upgrade',()=>{
  assert.equal(a.upgrades.strength,1);assert.equal(c.state.upgrades.length,0);assert.equal(c.canUndoAdvance(a),false,'revealing a hidden Mystery Upgrade must lock the move');
 });
 
+found('Confirm Move commits a placed Advance draft explicitly and leaves Undo Move available',()=>{
+ assert(/confirmAdvance=movementDraft\?\.placed&&movementDraft\.movementType==="advance"/.test(src));
+ assert(/action==="confirm-advance"\)\{if\(movementDraft\)commitMovementDraft/.test(src));
+ const c=harness();
+ c.load('clearAdvanceUndo','captureAdvanceUndo','canUndoAdvance','undoAdvanceMove','commitMovementDraft');
+ c.afterUnitMove=(u,t,cb)=>cb?.();
+ const a=c.unit('wing-zero-ew',0,1);c.state.activeUnitId=a.id;let rendered=0;c.renderActions=()=>{rendered++;};
+ c.movementDraft={unitId:a.id,origin:{q:0,r:0,zone:'board'},placed:true,cost:0,label:'Advance',movementType:'advance',primaryAction:false,activationBefore:{advanced:false,actionUsed:false,timelineSpent:0}};
+ c.commitMovementDraft(()=>{c.menuOpen=true;c.menuView='main';c.renderActions();});
+ assert.equal(c.movementDraft,null);assert.equal(rendered,1);assert.equal(c.state.activation.advanced,true);assert(c.canUndoAdvance(a));
+ c.undoAdvanceMove();assert.equal(a.q,0);assert.equal(a.r,0);assert.equal(c.advanceUndo,null);
+});
+
 found('Confirming a Dash clears any earlier Advance Undo window',()=>{
  const c=harness();
  c.load('clearAdvanceUndo','captureAdvanceUndo','commitMovementDraft');

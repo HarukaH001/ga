@@ -806,6 +806,7 @@
  "ผลทอย 7–8 เป็น Critical": "Rolls of 7–8 count as Critical",
  "การโจมตีครั้งถัดไปใช้ Timeline ลดลง 1": "Next attack costs Timeline -1",
  "ทำ Damage 1": "Deal Damage 1",
+ "ยืนยันการเคลื่อนที่": "Confirm Move",
  "‹ Back · เปลี่ยนจุด Dash": "‹ Back · Change Dash destination",
  "‹ Back · เปลี่ยนทิศ": "‹ Back · Change direction",
  "หลังยืนยันจะตรวจ Shuji Kick": "After confirming, resolve Shuji Kick",
