@@ -31,6 +31,20 @@ TimeoutStopSec=660
 [Install]
 WantedBy=default.target
 UNIT
+  # Carry the old Python units' settings drop-ins (GA_GOOGLE_CLIENT_ID, GA_PUBLIC_URL,
+  # GA_OWNER_EMAIL, provider keys) into the Go pods. Without them Google sign-in is off:
+  # anonymous visitors get the static game page instead of the /login redirect, and /login
+  # has no Google button. Existing ga-go@.service.d files are never overwritten.
+  if [ ! -d "$UNITS/ga-go@.service.d" ] || [ -z "$(ls -A "$UNITS/ga-go@.service.d" 2>/dev/null)" ]; then
+    mkdir -p "$UNITS/ga-go@.service.d"
+    for d in "$UNITS/ga-game.service.d" "$UNITS/ga-pod@.service.d"; do
+      if [ -d "$d" ]; then
+        for f in "$d"/*.conf; do
+          [ -e "$f" ] && cp "$f" "$UNITS/ga-go@.service.d/"
+        done
+      fi
+    done
+  fi
   cat > "$UNITS/ga-lb.service" <<'UNIT'
 [Unit]
 Description=Gundam Assemble load balancer (nginx, user instance; the system nginx on :80 is printhub's, not this)
