@@ -6,6 +6,25 @@
   const api = (url, body) => fetch(url, body ? { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) } : { cache: "no-store" }).then(r => r.json()).catch(() => null);
   const esc = s => String(s).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
 
+  // Auth loss anywhere (cookie expired, revoked, logged out on another device): when Google
+  // sign-in is configured the server answers anonymous /api/* with 401 + x-ga-login. Bounce the
+  // whole page to /login from one place, so no screen stays silently broken.
+  if (typeof globalThis.fetch === "function") {
+    const nativeFetch = globalThis.fetch.bind(globalThis);
+    globalThis.fetch = async (input, init) => {
+      const r = await nativeFetch(input, init);
+      let path = "";
+      try { path = new URL(typeof input === "string" ? input : input?.url || "", location.href).pathname; } catch {}
+      let toLogin = "";
+      if (path.startsWith("/api/")) {
+        if (r.status === 401) toLogin = r.headers.get("x-ga-login") || "/login";
+        else if (r.redirected) { try { if (new URL(r.url).pathname === "/login") toLogin = "/login"; } catch {} }
+      }
+      if (toLogin) location.replace(toLogin);
+      return r;
+    };
+  }
+
   function inviteDialog() {
     const d = document.createElement("dialog");
     d.className = "claude-token-dialog ga-invite-dialog";
@@ -155,7 +174,8 @@
     if (!document.body.classList.contains("title-active")) return; // in-match: the offline pill already tells the player
     let r = null;
     try { r = await fetch("/api/me", { cache: "no-store" }); } catch { return sessionBanner("offline"); }
-    if (r && (r.status === 404 || r.status === 401 || r.status === 403)) sessionBanner("loggedout");
+    if (r && r.status === 401) { location.replace(r.headers.get("x-ga-login") || "/login"); return; }
+    if (r && (r.status === 404 || r.status === 403)) sessionBanner("loggedout");
   };
 
   document.addEventListener("visibilitychange", async () => {
