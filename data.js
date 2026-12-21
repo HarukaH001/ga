@@ -1108,9 +1108,11 @@
     [11,4],[11,5],[11,6],[11,7]
   ];
   // Azure Fang Bases are ground level (user ruling 2026-12-15).
+  // Elevation 2 (user ruling 2026-12-21): the garrisons at (2,6) and (12,7) sit on level-2 hills,
+  // not level 1. Every other hill hex is level 1.
   const azureFangElevation1 = [
     [0,5],[0,6],[0,8],[0,9],
-    [2,1],[2,6],[2,7],[2,10],
+    [2,1],[2,7],[2,10],
     [3,4],[3,9],[3,10],
     [4,4],[4,10],
     [5,0],[5,3],
@@ -1120,13 +1122,14 @@
     [9,9],[9,12],
     [10,3],[10,9],
     [11,2],[11,3],[11,8],
-    [12,3],[12,6],[12,7],[12,12],
+    [12,3],[12,6],[12,12],
     [14,4],[14,5],[14,7],[14,8]
   ];
+  const azureFangElevation2 = [[2,6],[12,7]];
   const azureFangInvalidCells = [[1,13],[3,13],[5,13],[7,13],[9,13],[11,13],[13,13]];
   const azureFang = {
     id: "azure-fang", name: "Azure Fang", cols: 15, rows: 14, invalidCells: azureFangInvalidCells,
-    featureCoordinates: azureFangFeatures, elevation1: azureFangElevation1, elevation2: [], water: azureFangWater
+    featureCoordinates: azureFangFeatures, elevation1: azureFangElevation1, elevation2: azureFangElevation2, water: azureFangWater
   };
 
   // DX01 / OP01 boards share Azure Fang's 15x14 grid (odd columns stop at row 12).
