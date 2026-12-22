@@ -81,6 +81,20 @@ func (s *Store) Room(code string) (*Room, error) {
 	return &r, err
 }
 
+// SetRoomSetup changes a seat's team (and, when given, the scenario) before the first click.
+func (s *Store) SetRoomSetup(code, seat, setup, scenario string) (bool, error) {
+	col := "fed_setup"
+	if seat == "zeon" {
+		col = "zeon_setup"
+	}
+	res, err := s.db.Exec(`UPDATE rooms SET `+col+`=?, scenario=COALESCE(NULLIF(?,''), scenario) WHERE code=? AND NOT EXISTS (SELECT 1 FROM room_inputs WHERE code=?)`, setup, scenario, code, code)
+	if err != nil {
+		return false, err
+	}
+	n, _ := res.RowsAffected()
+	return n == 1, nil
+}
+
 // JoinRoom takes the second seat; false when someone else already has it.
 func (s *Store) JoinRoom(code, pid, setup string) (bool, error) {
 	res, err := s.db.Exec(`UPDATE rooms SET zeon_pid=?, zeon_setup=? WHERE code=? AND zeon_pid IS NULL`, pid, setup, code)

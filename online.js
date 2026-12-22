@@ -6,7 +6,7 @@
   const $ = s => document.querySelector(s);
   const KEY = "ga-online-v1";
   const G = () => globalThis.GA_ONLINE_GAME;
-  if (!$("#title-menu") || !/^https?:$/.test(location.protocol)) return;
+  if (!/^https?:$/.test(location.protocol)) return;
 
   let room = null;          // {code, seat}
   let started = false, applying = false;
@@ -25,15 +25,11 @@
   const remembered = () => { try { return JSON.parse(localStorage.getItem(KEY) || "null"); } catch { return null; } };
 
   // ---------- teams ----------
-  function teamChoices() {
-    const builtIn = [...document.querySelectorAll("#faction-select [data-faction]")].map(b => [b.dataset.faction, b.querySelector("strong")?.textContent || b.dataset.faction]);
-    const mine = (globalThis.GA_CUSTOM_UI?.slots() || []).map((t, i) => [t, i])
-      .filter(([t]) => t && !globalThis.GA_CUSTOM.validate(t) && t.units.length === 3).map(([t, i]) => [`slot:${i}`, t.name]);
-    return [...mine, ...builtIn];
-  }
-  function mySetup(value) {
-    const slot = value.startsWith("slot:") && globalThis.GA_CUSTOM_UI.slots()[Number(value.slice(5))];
-    return slot ? { faction: "custom", custom: { name: slot.name, units: slot.units, deck: slot.deck, icon: slot.icon || "" } } : { faction: value };
+  // Whatever the team screen returned (built-in, saved slot, 3/9 from a pool) as data the other browser can rebuild.
+  const teamData = t => ({ name: t.name, units: [...t.units], deck: [...t.deck], icon: t.icon || "" });
+  function mySetup(id) {
+    const custom = globalThis.GA_DATA.customTeams?.[id];
+    return custom ? { faction: "custom", custom: teamData(custom) } : { faction: id };
   }
   // A side's team as a faction id both browsers agree on. The other player's squad is validated: its name lands in HTML.
   function faction(seat, setup) {
@@ -42,59 +38,57 @@
     const t = setup.custom, bad = globalThis.GA_CUSTOM.validate(t);
     if (bad) throw new Error(bad);
     const id = `online-${seat}`;
-    (D.customTeams ||= {})[id] = { name: t.name, units: [...t.units], deck: [...t.deck], icon: t.icon || "" };
+    (D.customTeams ||= {})[id] = teamData(t);
     D.teams[id] = { name: t.name, short: t.name, color: "#d9b76a", icon: t.icon || globalThis.GA_CUSTOM.DEFAULT_ICON, phaseTwoTacticDraw: 3 };
     D.tacticDecks[id] = [...t.deck];
     return id;
   }
+  const mapName = id => document.querySelector(`#scenario-select [data-scenario="${CSS.escape(id || "")}"] strong`)?.textContent || "";
 
-  // ---------- lobby ----------
+  // ---------- lobby (PLAY settings come from home-menu.js; team and map screens from game.js) ----------
   const dialog = document.createElement("dialog");
   dialog.className = "cc-dialog online-dialog";
   dialog.dataset.noLocalize = "";
   document.body.appendChild(dialog);
-  const openBtn = document.createElement("button");
-  openBtn.type = "button"; openBtn.id = "title-online"; openBtn.className = "action-btn";
-  openBtn.textContent = "⚔ ONLINE · เล่นกับเพื่อน";
-  $("#title-play").after(openBtn);
-
-  const msg = text => { const m = dialog.querySelector(".online-msg"); if (m) m.textContent = text || ""; };
-  const option = ([v, label]) => { const o = document.createElement("option"); o.value = v; o.textContent = label; return o; };
-
-  function lobby(code = "") {
-    const scenarios = [...document.querySelectorAll("#scenario-select [data-scenario]")].map(b => [b.dataset.scenario, b.querySelector("strong")?.textContent || b.dataset.scenario]);
-    const last = remembered();
-    dialog.innerHTML = `<h2>ONLINE · เล่นกับเพื่อน</h2>
-      <label>ทีมของคุณ <select id="online-team"></select></label>
-      <label>ด่าน (คนสร้างห้องเลือก) <select id="online-map"></select></label>
-      <button type="button" class="primary-btn" id="online-create">สร้างห้อง</button>
-      <label>หรือใส่รหัสห้อง 4 ตัว <input id="online-code" inputmode="numeric" maxlength="4" autocomplete="off" placeholder="0000"></label>
-      <button type="button" class="primary-btn" id="online-join">เข้าห้อง</button>
-      ${last ? '<button type="button" class="action-btn" id="online-rejoin"></button>' : ""}
-      <p class="online-msg" aria-live="polite"></p><button type="button" class="action-btn" id="online-close">ปิด</button>`;
-    dialog.querySelector("#online-team").append(...teamChoices().map(option));
-    dialog.querySelector("#online-map").append(...scenarios.map(option));
-    dialog.querySelector("#online-code").value = code;
-    if (last) {
-      const b = dialog.querySelector("#online-rejoin");
-      b.textContent = `กลับเข้าห้อง ${last.code}`;
-      b.onclick = () => enter(last.code, last.seat);
-    }
-    const team = () => mySetup(dialog.querySelector("#online-team").value);
+  const msg = text => { const m = dialog.querySelector(".online-msg"); if (m) m.textContent = text || ""; else if (text) notice(text); };
+  function notice(title, extra = "") {
+    dialog.innerHTML = `<h2></h2>${extra}<p class="online-msg" aria-live="polite"></p><button type="button" class="action-btn" id="online-close">ปิด</button>`;
+    dialog.querySelector("h2").textContent = title;
     dialog.querySelector("#online-close").onclick = () => dialog.close();
-    dialog.querySelector("#online-create").onclick = () => attempt(async () => {
-      const made = await api("/api/room/create", { scenario: dialog.querySelector("#online-map").value, setup: team() });
-      await enter(made.code, "fed");
-    });
-    dialog.querySelector("#online-join").onclick = () => attempt(async () => {
-      const c = dialog.querySelector("#online-code").value.trim();
-      if (!/^\d{4}$/.test(c)) return msg("รหัสห้องคือเลข 4 ตัว");
-      await api("/api/room/join", { code: c, setup: team() });
-      await enter(c, "zeon");
-    });
     if (!dialog.open) dialog.showModal();
   }
-  const attempt = async fn => { try { msg("…"); await fn(); } catch (e) { msg(e.message); } };
+  const attempt = async fn => { try { await fn(); } catch (e) { notice(e.message); } };
+
+  function planned(scenario) {  // the team screen's "which map" line
+    const banner = $("#planned-map");
+    if (banner) { banner.hidden = !scenario; banner.textContent = scenario ? `ด่าน: ${mapName(scenario)}` : ""; }
+  }
+  async function open({ code, mode, timing, map, slot, pool }) {
+    stop(false);
+    if (!code) {  // host
+      const cc = mode === "cc", before = timing === "before";
+      planned(before ? map : "");
+      const team = cc ? null : await G().pickTeam();
+      if (!cc && !team) return;
+      // Blind timings leave the scenario open: the host picks it once the friend is in.
+      const made = await api("/api/room/create", { scenario: before ? map : "", setup: { mode, timing, ...(cc ? { pool: teamData(pool), slot } : mySetup(team)) } });
+      return enter(made.code, "fed");
+    }
+    const info = await api(`/api/room/info?code=${code}`);
+    if (info.full) throw new Error("ห้องเต็มแล้ว");
+    let setup;
+    if (info.mode === "cc") {
+      if (!pool) throw new Error("ห้องนี้เป็น Challenger Cup: สร้างทีม 4/12 ใน TEAM ก่อน");
+      setup = { pool: teamData(pool), slot };
+    } else {
+      planned(info.scenario);
+      const team = await G().pickTeam(info.faction);
+      if (!team) return;
+      setup = mySetup(team);
+    }
+    await api("/api/room/join", { code, setup });
+    return enter(code, "zeon");
+  }
 
   async function inviteLink() {
     const me = await api("/api/me");
@@ -103,31 +97,66 @@
     return location.origin + "/?room=" + room.code;
   }
   function waiting() {
-    dialog.innerHTML = `<h2>รอเพื่อนเข้าห้อง</h2><p class="online-code"></p>
-      <button type="button" class="primary-btn" id="online-copy">คัดลอกลิงก์เชิญ</button>
-      <p class="online-msg" aria-live="polite"></p><button type="button" class="action-btn" id="online-close">ยกเลิก</button>`;
+    notice("รอเพื่อนเข้าห้อง", '<p class="online-code"></p><button type="button" class="primary-btn" id="online-copy">คัดลอกลิงก์เชิญ</button>');
     dialog.querySelector(".online-code").textContent = room.code;
-    dialog.querySelector("#online-copy").onclick = () => attempt(async () => {
-      const url = await inviteLink();
-      if (navigator.share) { await navigator.share({ url }).catch(() => {}); msg(url); }
-      else { await navigator.clipboard?.writeText(url).catch(() => {}); msg("คัดลอกแล้ว: " + url); }
-    });
-    dialog.querySelector("#online-close").onclick = () => dialog.close();
-    if (!dialog.open) dialog.showModal();
+    dialog.querySelector("#online-copy").onclick = async () => {
+      try {
+        const url = await inviteLink();
+        if (navigator.share) await navigator.share({ url }).catch(() => {});
+        else await navigator.clipboard?.writeText(url).catch(() => {});
+        msg(url);
+      } catch (e) { msg(e.message); }
+    };
   }
-  dialog.addEventListener("close", () => { if (room && !started) stop(true); });
+  // Closing the lobby leaves the room; screens that replace it (team, map, 3/9) close it with `quiet`.
+  let quiet = false;
+  dialog.addEventListener("close", () => { if (quiet) { quiet = false; return; } if (room && !started) stop(true); });
+  const hide = () => { if (dialog.open) { quiet = true; dialog.close(); } };
 
   async function enter(code, seat) {
     stop(false);
     room = { code, seat };
     await poll();
-    if (room && !started) waiting();
+  }
+
+  // Both are in: finish whatever is still open (secret 3/9, late scenario), then start.
+  let preparing = false, shown = "";
+  async function prepare(state) {
+    if (preparing) return;
+    if (!state.zeon) { if (shown !== "wait") { shown = "wait"; waiting(); } return; }
+    const { mode, timing } = state.fed, mine = state[room.seat], cur = room;
+    const send = extra => api("/api/room/setup", { code: cur.code, seat: cur.seat, ...extra });
+    const needMap = !state.scenario, needPick = mode === "cc" && !mine.custom;
+    const picksDone = mode !== "cc" || (state.fed.custom && state.zeon.custom);
+    preparing = true;
+    try {
+      if (needMap && (timing === "pool" || picksDone)) {
+        if (cur.seat !== "fed") { if (shown !== "map") { shown = "map"; notice("รอเจ้าของห้องเลือกด่าน…"); } return; }
+        hide();
+        const scenario = await G().pickScenario();
+        if (cur !== room) return;
+        if (!scenario) return stop(true);
+        await send({ scenario, setup: mine });
+      } else if (needPick) {
+        hide();
+        const other = state[cur.seat === "fed" ? "zeon" : "fed"].pool;
+        const esc = s => String(s).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
+        const bad = globalThis.GA_CUSTOM.validate(other);
+        if (bad) throw new Error(bad);
+        const pick = await globalThis.GA_CUSTOM_UI.pick(mine.pool, { key: `cc-${mine.slot}`, map: mapName(state.scenario), intro: `<small>${esc(mapName(state.scenario) || "ด่าน: เลือกหลังล็อกทีม")} · ทีมอีกฝั่ง: ${esc(other.units.map(id => globalThis.GA_CUSTOM.U.get(id)?.name || id).join(", "))}</small>` });
+        if (cur !== room) return;
+        if (!pick) return stop(true);
+        await send({ setup: { ...mine, faction: "custom", custom: teamData({ ...mine.pool, ...pick }) } });
+      } else if (!picksDone) {
+        if (shown !== "pick") { shown = "pick"; notice("รออีกฝั่งจัดทีม 3/9…"); }
+      } else begin(state);
+    } finally { preparing = false; }
   }
 
   // ---------- match ----------
   function stop(forget) {
     clearTimeout(pollTimer);
-    room = null; started = false; count = 0; queue = new Map(); hashes = {}; hostSnap = null; resynced = -1; snapSeen = -1;
+    room = null; started = false; preparing = false; shown = ""; count = 0; queue = new Map(); hashes = {}; hostSnap = null; resynced = -1; snapSeen = -1;
     delete document.body.dataset.onlineSeat;
     bar.hidden = true;
     if (forget) remember();
@@ -142,9 +171,9 @@
     if (snap) { count = snap.n; snapSeen = snap.n; hostSnap = snap; resynced = snap.n; queue = new Map(); }
     started = true;
     remember();
-    if (dialog.open) dialog.close();
+    hide();
     document.body.dataset.onlineSeat = room.seat;
-    G().start({ seat: room.seat, seed: state.seed, startedAt: state.created * 1000, factions, scenario: state.scenario, restore: snap ? { body: snap.body, rng: snap.rng } : null });
+    G().start({ seat: room.seat, seed: state.seed, startedAt: state.created * 1000, factions, scenario: state.scenario, clock: state.fed.mode === "cc", restore: snap ? { body: snap.body, rng: snap.rng } : null });
   }
 
   async function poll() {
@@ -154,9 +183,8 @@
     try {
       const state = await api(`/api/room?code=${mine.code}&seat=${mine.seat}&after=${count}&snap=${snapSeen}`);
       if (mine !== room) return;
-      if (!started && state.zeon) {
-        begin(state);
-        if (state.snap) { pollTimer = setTimeout(poll, 100); return; }  // fetch the clicks after the snapshot
+      if (!started) {
+        prepare(state).then(() => { if (started && state.snap) poll(); }).catch(e => { if (mine === room) notice(e.message); });  // then the clicks after the snapshot
       } else if (state.snap) { hostSnap = state.snap; snapSeen = state.snap.n; compare(); }
       if (started) {
         for (const i of state.inputs) if (i.n > count) queue.set(i.n, JSON.parse(i.d));
@@ -281,13 +309,16 @@
     } finally { applying = false; }
   }, 150);
 
-  openBtn.onclick = () => lobby();
+  Object.assign(globalThis.GA_ONLINE, {
+    open: settings => attempt(() => open(settings)),
+    last: () => remembered()?.code || "",
+    rejoin: () => { const last = remembered(); if (last) attempt(() => enter(last.code, last.seat)); },
+  });
   const params = new URLSearchParams(location.search);
   const invited = params.get("room"), again = params.get("rejoin");
   if (invited || again) {
     history.replaceState(null, "", location.pathname);
-    const last = remembered();
-    if (again && last?.code === again) { lobby(); attempt(() => enter(last.code, last.seat)); }
-    else lobby(/^\d{4}$/.test(invited || "") ? invited : "");
+    if (again && remembered()?.code === again) globalThis.GA_ONLINE.rejoin();
+    else if (/^\d{4}$/.test(invited || "")) globalThis.GA_HOME_ONLINE?.(invited);
   }
 })();

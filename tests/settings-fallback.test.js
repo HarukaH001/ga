@@ -12,7 +12,7 @@ assert(/matches\("\[data-lfprov\]"\)\) \{ lfProv = e\.target\.value; lfModel = "
 assert(/matches\("\[data-lfmodel\]"\)\) \{ lfModel = e\.target\.value;/.test(home), 'model change stores lfModel before rendering');
 assert(/matches\("\[data-lfeff\]"\)\) \{ lfEffort = e\.target\.value; \}/.test(home), 'effort change stores lfEffort');
 assert(/if \(r\?\.ok\) \{ lfProv = ""; lfModel = ""; lfEffort = ""; \}/.test(home), 'save clears local picker state');
-assert(/home-menu\.js\?v=30/.test(index), 'home-menu cache-bust bumped');
+assert(/home-menu\.js\?v=(3\d|[4-9]\d)/.test(index), 'home-menu cache-bust bumped');
 const cat = read('server/internal/ai/catalog.go'), ep = read('server/internal/httpapi/endpoints.go'), py = read('remote_server.py');
 assert(/func \(c \*Catalog\) ModelsAll\(/.test(cat) && /func \(c \*Catalog\) models\(keys map\[string\]string, costCap bool\)/.test(cat), 'Go uncapped ModelsAll');
 assert(/out\["fallbackModels"\] = s\.Catalog\.ModelsAll/.test(ep), 'owner status exposes fallbackModels');

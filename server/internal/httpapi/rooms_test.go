@@ -31,12 +31,18 @@ func TestRoomFlow(t *testing.T) {
 	}
 	call("POST", "/api/room/join", map[string]any{"code": code, "setup": map[string]any{"faction": "fed"}}, 409)
 	call("POST", "/api/room/join", map[string]any{"code": code, "setup": map[string]any{"faction": "zeon"}}, 200)
+	info := jsonMap(t, call("GET", "/api/room/info?code="+code, nil, 200))
+	if info["faction"] != "fed" || info["scenario"] != "" {
+		t.Fatal(info) // a scenario is only shown early when the host chose "map first"
+	}
+	call("POST", "/api/room/setup", map[string]any{"code": code, "seat": "fed", "scenario": "s2", "setup": map[string]any{"faction": "fed"}}, 200)
 	in := func(data string, want int) {
 		call("POST", "/api/room/input", map[string]any{"code": code, "seat": "fed", "n": 1, "data": data}, want)
 	}
 	in("a", 200)
-	in("a", 200) // retry
-	in("b", 409) // two different clicks claim the same place: out of sync
+	in("a", 200)                                                                                                                 // retry
+	in("b", 409)                                                                                                                 // two different clicks claim the same place: out of sync
+	call("POST", "/api/room/setup", map[string]any{"code": code, "seat": "fed", "setup": map[string]any{"faction": "fed"}}, 409) // the match has started
 	out := jsonMap(t, call("GET", "/api/room?code="+code+"&seat=zeon&after=0&snap=-1", nil, 200))
 	if len(out["inputs"].([]any)) != 1 || out["zeon"] == nil {
 		t.Fatal(out)

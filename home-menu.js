@@ -91,9 +91,11 @@
     const availEfforts = modelEfforts(selProv, selModel);
     pref.effort = syncEffortForAgent(selProv, selModel, pref.effort);
     const style = loadStyle();
+    const online = pref.opponent === "online", joining = online && pref.room === "join";
     let html = `<header><h2>PLAY · เล่น</h2><button type="button" data-close aria-label="Close">×</button></header>
-      <h3>1. เล่นกับอะไร</h3>${tiles("opponent", [["bot", "VS BOT", "บอทในเครื่อง"], ["ai", "VS AI", st ? "Claude · GPT · Gemini" : "ต้องเล่นผ่านเซิร์ฟเวอร์", !st], ["player", "VS PLAYER", "2 คน เครื่องเดียว"], ["online", "ONLINE", "เร็ว ๆ นี้", true]], pref.opponent)}
-      <h3>2. โหมด</h3>${tiles("mode", [["standard", "STANDARD", "ทีม 3/9"], ["cc", "CHALLENGER CUP", pref.opponent === "bot" ? "VS AI / PLAYER" : "pool 4/12 · นาฬิกา 30:00", pref.opponent === "bot"]], pref.mode)}`;
+      <h3>1. เล่นกับอะไร</h3>${tiles("opponent", [["bot", "VS BOT", "บอทในเครื่อง"], ["ai", "VS AI", st ? "Claude · GPT · Gemini" : "ต้องเล่นผ่านเซิร์ฟเวอร์", !st], ["player", "VS PLAYER", "2 คน เครื่องเดียว"], ["online", "ONLINE", "เล่นกับเพื่อน"]], pref.opponent)}
+      ${online ? `<h3>ห้อง</h3>${tiles("room", [["create", "สร้างห้อง", "ตั้งค่าแล้วรอเพื่อน"], ["join", "เข้าห้อง", "ใส่รหัส 4 ตัว"]], joining ? "join" : "create")}` : ""}
+      ${joining ? "" : `<h3>2. โหมด</h3>${tiles("mode", [["standard", "STANDARD", "ทีม 3/9"], ["cc", "CHALLENGER CUP", pref.opponent === "bot" ? "VS AI / PLAYER" : "pool 4/12 · นาฬิกา 30:00", pref.opponent === "bot"]], pref.mode)}`}`;
     if (pref.opponent === "bot") html += `<h3>3. ความยาก</h3>${tiles("bot", [["normal", "NORMAL", "STANDARD"], ["hard", "HARD", "TACTICAL"]], pref.bot)}`;
     if (pref.opponent === "ai") {
       // Brand first, then only that brand's models. choices() is {provider, model} objects (#121).
@@ -107,26 +109,28 @@
       html += `<h3>4. แนวทีมของ AI</h3>${tiles("style", [["aggro", "AGGRO", "บุกเร็ว"], ["mid", "MID", "ยืดหยุ่น"], ["balance", "BALANCE", "สมดุล"], ["defensive", "DEFENSIVE", "ตั้งรับ"], ["custom", "CUSTOM", "เขียนเอง"], ["", "ปล่อย AI เลือก", ""]], style.style || "")}
         ${style.style === "custom" ? `<textarea data-custom rows="3" maxlength="400" placeholder="เช่น เน้นยูนิตบิน ยึด objective ไกล">${esc(style.custom || "")}</textarea>` : ""}`;
     }
+    if (joining) html += `<h3>รหัสห้อง</h3><input class="online-code-input" data-code inputmode="numeric" maxlength="4" autocomplete="off" placeholder="0000" value="${esc(joinCode)}">`;
+    if (online && globalThis.GA_ONLINE?.last()) html += `<button type="button" class="action-btn" data-rejoin>กลับเข้าห้อง ${esc(globalThis.GA_ONLINE.last())}</button>`;
     // Everything about the match is set here: pools (Challenger Cup), then the scenario or random; team picking comes after.
-    if (pref.mode === "cc") {
+    if (pref.mode === "cc" || joining) {
       const pools = poolSlots(), item = ([t, i]) => [String(i), `SLOT 0${i + 1} · ${esc(t.name)}`, esc(t.units.map(id => globalThis.GA_CUSTOM.U.get(id)?.name || id).join(", "))];
       if (!pools.some(([, i]) => String(i) === pref.p1)) pref.p1 = pools[0] ? String(pools[0][1]) : null;
       if (!pools.some(([, i]) => String(i) === pref.p2)) pref.p2 = pools[1] ? String(pools[1][1]) : pref.p1;
-      html += `<h3>Pool 4/12</h3>${!pools.length ? `<p class="home-hint">ยังไม่มีทีม 4 ยูนิต / 12 การ์ด: กด TEAM แล้วสร้างก่อน</p>`
+      html += `<h3>Pool 4/12${joining ? " (ถ้าห้องเป็น Challenger Cup)" : ""}</h3>${!pools.length ? `<p class="home-hint">ยังไม่มีทีม 4 ยูนิต / 12 การ์ด: กด TEAM แล้วสร้างก่อน</p>`
         : `<p class="home-hint">${pref.opponent === "player" ? "ผู้เล่น 1" : "Pool ของคุณ"}</p>${tiles("p1", pools.map(item), pref.p1)}`
         + (pref.opponent === "player" ? `<p class="home-hint">ผู้เล่น 2</p>${tiles("p2", pools.map(item), pref.p2)}`
           : `<p class="home-hint">Pool ของ AI</p>${tiles("aiPool", [["new", "สร้างใหม่", "AI จัด pool เอง"], ["keep", "ใช้ pool เดิม", "pool ล่าสุดของ AI"]], pref.aiPool)}`)}
-        <label class="home-check"><input type="checkbox" data-enforce ${pref.enforce ? "checked" : ""}> บังคับนาฬิกา 0:00 (OPRG 6.9)</label>`;
+        ${online ? "" : `<label class="home-check"><input type="checkbox" data-enforce ${pref.enforce ? "checked" : ""}> บังคับนาฬิกา 0:00 (OPRG 6.9)</label>`}`;
     }
     // "After": teams/pools are locked before anyone (AI included) knows the scenario; "before": everyone knows it while picking.
     if (pref.mode !== "cc" && pref.mapTiming === "pool") pref.mapTiming = "before"; // no pool outside Challenger Cup: same as map first
-    html += `<h3>ด่าน · Scenario</h3>${row("เปิดด่านเมื่อไร", tiles("mapTiming", [["before", "MAP FIRST", "รู้ด่านก่อนทุกอย่าง"],
+    if (!joining) html += `<h3>ด่าน · Scenario</h3>${row("เปิดด่านเมื่อไร", tiles("mapTiming", [["before", "MAP FIRST", "รู้ด่านก่อนทุกอย่าง"],
       ...(pref.mode === "cc" ? [["pool", "POOL → MAP", "ล็อก pool แล้วเปิดด่าน ค่อยจัดทีมจาก pool"]] : []),
       ["after", "BLIND PICK", "ล็อกทีมก่อน แล้วค่อยเปิดด่าน"]], pref.mapTiming))}
       ${pref.mapTiming === "before" ? row("ด่าน", tiles("map", [...scenarios(), ["random", "🎲 สุ่ม", "RANDOM"]], pref.map)) : ""}
       ${row("🎲 สุ่มจาก", `<div class="home-map-pool">${scenarios().map(([v, l]) => `<label class="home-check"><input type="checkbox" data-map-pool value="${esc(v)}" ${mapPool().includes(v) ? "checked" : ""}> ${l}</label>`).join("")}</div>`)}`;
-    html += `<h3>โหมดฝึก · Training</h3><label class="home-check home-check-training"><input type="checkbox" data-training ${pref.training ? "checked" : ""}> TRAINING: ย้อนการกระทำ (UNDO), ปักหมุด SNAP แล้ว ROLLBACK ได้ · ไม่นับในประวัติแข่ง</label>`;
-    html += `<p class="home-msg" aria-live="polite"></p><div class="home-actions"><button type="button" class="action-btn" data-team>TEAM · จัดทีม</button><button type="button" class="primary-btn" data-go>เลือกทีม ›</button></div>`;
+    if (!online) html += `<h3>โหมดฝึก · Training</h3><label class="home-check home-check-training"><input type="checkbox" data-training ${pref.training ? "checked" : ""}> TRAINING: ย้อนการกระทำ (UNDO), ปักหมุด SNAP แล้ว ROLLBACK ได้ · ไม่นับในประวัติแข่ง</label>`;
+    html += `<p class="home-msg" aria-live="polite"></p><div class="home-actions"><button type="button" class="action-btn" data-team>TEAM · จัดทีม</button><button type="button" class="primary-btn" data-go>${joining ? "เข้าห้อง ›" : "เลือกทีม ›"}</button></div>`;
     let n = 0;
     play.innerHTML = html.replace(/<h3>(?:\d+\. )?/g, () => `<h3>${++n}. `); // sections numbered top to bottom
   }
@@ -135,6 +139,7 @@
     if (e.target.closest("[data-close]")) return play.close();
     if (e.target.closest("[data-team]")) { play.close(); return $("#title-team-builder")?.click(); }
     if (e.target.closest("[data-go]")) return go();
+    if (e.target.closest("[data-rejoin]")) { play.close(); return globalThis.GA_ONLINE.rejoin(); }
     const tile = e.target.closest(".home-tile"), group = tile?.closest("[data-pick]")?.dataset.pick;
     if (!tile || tile.disabled) return;
     if (group === "style") { const s = loadStyle(); localStorage.setItem(AI().STYLE_KEY, JSON.stringify({ ...s, style: tile.dataset.v })); }
@@ -163,11 +168,25 @@
       pref.mapPool = ticked; save();
     }
   });
+  let joinCode = "";
+  play.addEventListener("input", e => { if (e.target.matches("[data-code]")) joinCode = e.target.value; });
+  // An invite link lands here: PLAY opens on "join" with the code filled in.
+  globalThis.GA_HOME_ONLINE = async code => {
+    pref.opponent = "online"; pref.room = "join"; joinCode = code;
+    pendingMap = null; await refresh(); renderPlay(); if (!play.open) play.showModal();
+  };
   play.addEventListener("input", e => { if (e.target.matches("[data-custom]")) localStorage.setItem(AI().STYLE_KEY, JSON.stringify({ style: "custom", custom: e.target.value })); });
 
   async function go() {
     const msg = play.querySelector(".home-msg"), maps = scenarios().map(([v]) => v);
     const map = pref.mapTiming === "pool" ? "@pool" : pref.mapTiming !== "before" ? "" : pref.map === "random" || !maps.includes(pref.map) ? randomMap() : pref.map;
+    if (pref.opponent === "online") {
+      const join = pref.room === "join", pool = pref.p1 === null ? null : globalThis.GA_CUSTOM_UI.slots()[Number(pref.p1)];
+      if (join && !/^\d{4}$/.test(joinCode.trim())) { msg.textContent = "รหัสห้องคือเลข 4 ตัว"; return; }
+      if (!join && pref.mode === "cc" && !pool) { msg.textContent = "สร้างทีม 4/12 ใน TEAM ก่อน"; return; }
+      play.close();
+      return globalThis.GA_ONLINE.open({ code: join ? joinCode.trim() : "", mode: pref.mode === "cc" ? "cc" : "std", timing: pref.mapTiming, map, slot: Number(pref.p1), pool });
+    }
     if (pref.mode === "cc" && (pref.p1 === null || pref.p2 === null)) { msg.textContent = "สร้างทีม 4/12 ใน TEAM ก่อน"; return; }
     const cc = { map, slot: Number(pref.p1), p1: Number(pref.p1), p2: Number(pref.p2), enforce: pref.enforce, keepAi: pref.aiPool === "keep" };
     pendingMap = pref.mode === "cc" || !map || map === "@pool" ? null : map;
