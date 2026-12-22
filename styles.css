@@ -401,7 +401,7 @@ body.modal-open { overflow: hidden; overscroll-behavior: none; }
 #replay-hud select { font:inherit; padding:5px 6px; border-radius:8px; border:1px solid #2f5f86; background:#0d1a26; color:#e6f2ff; }
 #replay-hud .replay-cap { font-weight:900; font-size:.62rem; letter-spacing:.14em; color:#5fd0ff; }
 #replay-hud .replay-count { color:#8fa9bf; font-size:.8rem; }
-#replay-hud .replay-delta { flex-basis:100%; margin:4px 0 0; padding:6px 10px; max-height:30dvh; overflow:auto; border-top:1px solid #23435c; font-size:.8rem; color:#c7dbec; }
+#replay-hud .replay-delta { flex-basis:100%; margin:4px 0 0; padding:6px 10px; max-height:30dvh; overflow:auto; border-top:1px solid #23435c; list-style:none; font-size:.8rem; color:#c7dbec; }
 #replay-hud .replay-delta li { margin:2px 0; }
 .log-toggle {
   display: flex;

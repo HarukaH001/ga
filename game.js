@@ -7075,7 +7075,7 @@
       return;
     }
     const s=replaySteps[i];
-    restoreGame(s.body,{fromTitle:i===0,idle:true});
+    restoreGame(s.body,{fromTitle:i===0,view:true});
     const prev=i>0?replaySteps[i-1]:null,delta=(state.history||[]).slice(prev?prev.n:0);
     const hud=$("#replay-hud");
     if(hud){const box=hud.querySelector(".replay-delta");
@@ -7237,7 +7237,8 @@
     if(idle)idleTimer=setTimeout(idleCheckpoint,350);  // after this render's FX and follow-up calls settle
   }
   // idle: a training point inside the human's turn (go on from it); otherwise the top of an activation (start it).
-  function restoreGame(body,{fromTitle=false,idle=false}={}) {
+  // view: replay — draw the board only, never run it (snapshots are activation tops, so startActivation would play on).
+  function restoreGame(body,{fromTitle=false,idle=false,view=false}={}) {
     const snap=JSON.parse(body,unpackReviver);
     gameEpoch+=1;
     if(aiThinkingTimer){clearTimeout(aiThinkingTimer);aiThinkingTimer=null;}
@@ -7259,12 +7260,13 @@
     D.map=D.maps?.[selectedScenarioId]||D.map;
     ({matchMode,matchAiMode,humanTeam,aiTeam,claudeMatch,ccClock,ccEnforce,matchFactions,claudeForecast,claudeForecastStreak}=snap.match);
     claudePlan=null;
-    if(claudeMatch&&snap.ai&&globalThis.GA_CLAUDE?.post){globalThis.GA_CLAUDE.memory=snap.ai;globalThis.GA_CLAUDE.post("/api/claude/memory",snap.ai);}
+    if(!view&&claudeMatch&&snap.ai&&globalThis.GA_CLAUDE?.post){globalThis.GA_CLAUDE.memory=snap.ai;globalThis.GA_CLAUDE.post("/api/claude/memory",snap.ai);}
     state=snap.state;
     lastDice=null;mode=null;pendingAttack=null;movementDraft=null;advanceUndo=null;losInspection={enabled:false};menuOpen=false;menuView="main";contextAnchor=null;
     const go=()=>{
       $("#board")?.setAttribute("aria-label",`กระดาน Hex ${D.map.name}`);
       renderAll();
+      if(view)return;
       const u=activeUnit();
       // An idle point (training) is the human's turn already under way; the game save is the top of an activation.
       if(idle&&u)focusCameraOnUnit(u);
@@ -7471,6 +7473,6 @@
   });
   // Read-only hooks for remote-seat.js (a remote player on a LAN server).
   globalThis.GA_REPLAY_OPEN=(text,logLines)=>replayOpen(text,logLines);  // match-history's battle-report button calls this
-globalThis.GA_BRIDGE={replayLog:()=>replayBuf,gzipText:(t,w)=>gzipText(t,w),replayOpen:(text,logLines)=>replayOpen(text,logLines),cmdDump:()=>({log:CMD.log.slice(),tape:CMD.tape.slice(),stopped:CMD.stopped}),cmdOn:on=>{CMD.on=!!on;if(!on){CMD.log=[];CMD.tape=[];CMD.ti=0;}},cmdReplay:record=>cmdReplayRun(record),volume:()=>({...volume}),setVolume:(kind,v)=>{volume[kind]=Math.max(0,Math.min(1,Number(v)||0));try{localStorage.setItem(VOLUME_KEY,JSON.stringify(volume));}catch(_){/* private mode */}SFX.applyVolume();BGM.applyVolume();TitleBGM.applyVolume();},state:()=>state,activeUnit,featureAt,getTactic,teamName,deckList,setClaudeMatch:on=>{claudeMatch=!!on;},setCcClock:(on,enforce)=>{ccClock=!!on;ccEnforce=!!on&&!!enforce;},setTraining:on=>{trainingNext=!!on;},claudeMatch:()=>claudeMatch,aiTeam:()=>aiTeam,matchInfo:()=>({mode:matchMode,aiMode:matchAiMode,ccClock,ccEnforce,humanTeam,aiTeam})};
+globalThis.GA_BRIDGE={replayLog:()=>replayBuf,replaying:()=>replayMode,gzipText:(t,w)=>gzipText(t,w),replayOpen:(text,logLines)=>replayOpen(text,logLines),cmdDump:()=>({log:CMD.log.slice(),tape:CMD.tape.slice(),stopped:CMD.stopped}),cmdOn:on=>{CMD.on=!!on;if(!on){CMD.log=[];CMD.tape=[];CMD.ti=0;}},cmdReplay:record=>cmdReplayRun(record),volume:()=>({...volume}),setVolume:(kind,v)=>{volume[kind]=Math.max(0,Math.min(1,Number(v)||0));try{localStorage.setItem(VOLUME_KEY,JSON.stringify(volume));}catch(_){/* private mode */}SFX.applyVolume();BGM.applyVolume();TitleBGM.applyVolume();},state:()=>state,activeUnit,featureAt,getTactic,teamName,deckList,setClaudeMatch:on=>{claudeMatch=!!on;},setCcClock:(on,enforce)=>{ccClock=!!on;ccEnforce=!!on&&!!enforce;},setTraining:on=>{trainingNext=!!on;},claudeMatch:()=>claudeMatch,aiTeam:()=>aiTeam,matchInfo:()=>({mode:matchMode,aiMode:matchAiMode,ccClock,ccEnforce,humanTeam,aiTeam})};
   initTitle();
 })();
