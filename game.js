@@ -2402,7 +2402,7 @@
   }
 
   function resetGame() {
-    gameEpoch+=1;
+    gameEpoch+=1;claudeWaiting=false;document.body.classList.remove("claude-thinking");
     if(aiThinkingTimer){clearTimeout(aiThinkingTimer);aiThinkingTimer=null;}
     aiBusy=false;
     aiPerforming=false;
@@ -6228,10 +6228,15 @@
     const t=String(use??"").trim().toLowerCase(),head=t.split(":")[0].trim();
     return cards.find(c=>[t,head].includes(String(c.id).toLowerCase())||t===String(c.name).toLowerCase())||null;
   }
+  // The AI is working on an answer. An answer for a board that was left (undo, new game) must not end the wait of a newer one.
+  function aiThinking(on,epoch=gameEpoch) {
+    if(epoch!==gameEpoch)return;
+    claudeWaiting=on;document.body.classList.toggle("claude-thinking",on);renderTraining();
+  }
   function claudeAsk(kind,payload,done) {
-    const epoch=gameEpoch;claudeWaiting=true;document.body.classList.add("claude-thinking");
+    const epoch=gameEpoch;aiThinking(true);
     globalThis.GA_CLAUDE.ask(kind,payload).catch(()=>null).then(answer=>{
-      claudeWaiting=false;document.body.classList.remove("claude-thinking");
+      aiThinking(false,epoch);
       if(epoch===gameEpoch&&state?.status==="playing")done(answer||null);
     });
   }
@@ -6496,8 +6501,8 @@
     const go=facts=>claudeAsk("gameplan",{step:"gameplan",phase:state.phase,scenario:claudeLookahead(unit).objectiveRule,...facts,yourDeck:deckList(team).filter(id=>!isUsed(id,team)).map(id=>getTactic(id,team)).filter(Boolean).map(c=>`${c.id}: ${c.name} [${c.timing}] ${c.textEn||c.text}`),enemyDeck:deckList(team==="fed"?"zeon":"fed").map(id=>getTactic(id,team==="fed"?"zeon":"fed")).filter(Boolean).map(c=>`${c.name} [${c.timing}] ${c.textEn||c.text}`),previousPlan:mind.gameplan},answer=>{
       mind.phase=state.phase;aiPlanChange(mind,answer);next();
     });
-    claudeWaiting=true;document.body.classList.add("claude-thinking");
-    aiSim("gameplan",packGame(),team,deckList(team).filter(id=>!isUsed(id,team))).catch(e=>{console.error("AI: game plan facts",e);return {};}).then(facts=>{claudeWaiting=false;document.body.classList.remove("claude-thinking");if(epoch===gameEpoch&&state?.status==="playing")go(facts);});
+    aiThinking(true);
+    aiSim("gameplan",packGame(),team,deckList(team).filter(id=>!isUsed(id,team))).catch(e=>{console.error("AI: game plan facts",e);return {};}).then(facts=>{aiThinking(false,epoch);if(epoch===gameEpoch&&state?.status==="playing")go(facts);});
   }
   function aiPlanChange(mind,change) {
     if(!change||typeof change!=="object")return;
@@ -6532,7 +6537,7 @@
     const live=()=>epoch===gameEpoch&&state?.status==="playing"&&state.activeUnitId===unit.id&&aiRun===run;
     const bot=why=>{console.error("AI:",why);addLog(`AI · ${why} — บอทในตัวเกมเล่นต่อให้`);aiBotTurn(unit);};
     // The model may think for minutes: the same "thinking" state covers the list being made and the answer being checked.
-    const sim=(fn,arg)=>{claudeWaiting=true;document.body.classList.add("claude-thinking");return aiSim(fn,body,team,arg).finally(()=>{claudeWaiting=false;document.body.classList.remove("claude-thinking");});};
+    const sim=(fn,arg)=>{aiThinking(true);return aiSim(fn,body,team,arg).finally(()=>aiThinking(false,epoch));};
     const failed=e=>{if(live())bot(`ตัวจำลองมีปัญหา (${String(e?.message||e).split("\n")[0].slice(0,120)})`);};
     sim("plan").then(list=>{
       if(!live())return;
@@ -6944,6 +6949,8 @@
     return !!u&&!!state.training&&!isAiTeam(u.team)&&!mode&&!movementDraft&&!pendingAttack&&!aiBusy&&!aiPerforming&&!claudeWaiting&&!transitionBusy&&!aiResponsePending&&!aiEffectPending&&!aiAttackResolving&&!attackTargetingBusy
       &&!$("#game-modal.show")&&!$("#dice-roll-overlay.show")&&!$("#phase-transition-overlay.show");
   }
+  // UNDO also works while the AI thinks: its question is dropped and the human is back at their last own position.
+  const trainingAiThinks=()=>!!state?.training&&state.status==="playing"&&claudeWaiting;
   function idleCheckpoint() {
     if(!trainingIdle())return;
     const key=positionKey();
@@ -6962,7 +6969,7 @@
     if(!on)return;
     const cur=undoStack.at(-1),key=idle&&cur?positionKey():null;  // after an action, the top entry may not be the current position yet
     const back=undoStack.length-(key===cur?.key?1:0);
-    if($("#undo-btn"))$("#undo-btn").disabled=!idle||back<1;
+    if($("#undo-btn"))$("#undo-btn").disabled=!(idle||trainingAiThinks())||back<1;
     if($("#snap-btn"))$("#snap-btn").disabled=!idle;
     if($("#rollback-btn")){$("#rollback-btn").disabled=!idle||!pins.length;$("#rollback-btn").textContent=`⟲ ROLLBACK${pins.length?` (${pins.length})`:""}`;}
     clearTimeout(idleTimer);
@@ -6979,6 +6986,7 @@
     if(diceRollInterval){clearInterval(diceRollInterval);diceRollInterval=null;}
     clearAttackTargetingFx();
     document.querySelectorAll(".attack-targeting-fx,.combat-shot-fx,.combat-impact-fx,.combat-explosion-fx,.bazooka-bonus-fx,.unit-state-fx").forEach(node=>node.remove());
+    {const diceOverlay=$("#dice-roll-overlay");if(diceOverlay){releaseResolutionModalLock(diceOverlay);diceOverlay.classList.remove("show");}}
     closeModal();hidePhaseTransition();
     $("#pass-overlay")?.classList.remove("show");setPassControlLock(false);
     aiBusy=aiPerforming=aiResponsePending=aiEffectPending=aiAttackResolving=transitionBusy=claudeWaiting=false;aiPreferredTargetKey=null;
@@ -7010,12 +7018,13 @@
     }else go();
   }
   function trainingUndo() {
-    if(!trainingIdle())return;
+    const stop=trainingAiThinks();
+    if(!stop&&!trainingIdle())return;
     const key=positionKey();
-    while(undoStack.length&&undoStack.at(-1).key===key)undoStack.pop();  // the position on screen now
+    while(!stop&&undoStack.length&&undoStack.at(-1).key===key)undoStack.pop();  // the position on screen now
     const to=undoStack.at(-1);if(!to)return renderTraining();
     restoreGame(to.body,{idle:true});checkpoint(true);  // CONTINUE resumes from here, not from the undone future
-    addLog(`TRAINING · UNDO → ${to.label}`);renderAll();
+    addLog(`TRAINING · UNDO${stop?" (หยุด AI)":""} → ${to.label}`);renderAll();
   }
   function trainingSnap() {
     if(!trainingIdle())return;
