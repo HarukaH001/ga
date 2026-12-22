@@ -99,7 +99,7 @@
     // Asked again after the Primary Action: only the free things are left.
     if (s.activation.actionUsed) {
       const left = after({ state: s }); if (!left.some(o => o.do === "end")) left.unshift({ do: "end", why: "stay", text: at(facts(s)) });
-      return { unit: unit.id, ms: Date.now() - t0, searched: left.length, routes: left.map((o, i) => ({ id: `R${i + 1}`, cmds: [o.do], text: `R${i + 1} [${o.why}] ${o.do} | ${o.text}`, no: [] })) };
+      return { unit: unit.id, ms: Date.now() - t0, searched: left.length, routes: left.map((o, i) => ({ id: `R${i + 1}`, cmds: [o.do], text: `R${i + 1} [${o.why}] ${o.do} | ${o.text}`, no: [] })), stakes: { routes: left.length, lead: 0, die: 0 } };
     }
     if (unit.statuses.slow && !s.activation.advanced) { const un = attempt(() => S.command(s, "mv:unslow")); if (un) return finish(s, unit, search(un.leaves[0].state, ["mv:unslow"], false), max, late, t0); }
     return finish(s, unit, search(s, [], must), max, late, t0);
@@ -210,7 +210,13 @@
     const keep = [], reasons = new Set();
     for (const r of list) { const w = r.why.join(); if (!reasons.has(`${w}|${r.cmds.at(-1).split("+")[0]}`)) { reasons.add(`${w}|${r.cmds.at(-1).split("+")[0]}`); keep.push(r); } }
     const chosen = [...keep, ...list.filter(r => !keep.includes(r))].slice(0, max).sort((a, b) => b.worth - a.worth);
-    return { unit: unit.id, ms: Date.now() - t0, searched: all.length, routes: chosen.map((r, i) => describe(s, r, `R${i + 1}`, !late(1), chosen)), hexes: hexes(places) };
+    return { unit: unit.id, ms: Date.now() - t0, searched: all.length, routes: chosen.map((r, i) => describe(s, r, `R${i + 1}`, !late(1), chosen)), stakes: stakes(chosen), hexes: hexes(places) };
+  }
+  // How hard the choice is, for AUTO effort only (the server picks how deep the model thinks; the model never sees this):
+  // the number of routes, how far the best plan leads the best different one (another target or another end hex), and the chance the unit dies on it.
+  function stakes(chosen) {
+    const plan = r => r.cmds.find(c => c.startsWith("atk:"))?.split("/")[1].split("+")[0] || r.cmds.filter(c => /^(mv|dash):/.test(c)).at(-1), best = chosen[0], next = chosen.find(r => plan(r) !== plan(best));
+    return { routes: chosen.length, lead: next ? +(best.worth - next.worth).toFixed(1) : 99, die: +(best?.risk?.kill || 0).toFixed(2) };
   }
   const withPlus = (cmds, o, k) => cmds.map((c, i) => i === o.at ? `${c}+${o.name === k || o.keys.length === 1 && !/^(card|response)/.test(o.name) ? o.name : o.keys.includes(k) && S.card(k) ? k : `${o.name}:${k}`}` : c);
   // A chosen attack may still have choices to name (Pull hexes): play every way.

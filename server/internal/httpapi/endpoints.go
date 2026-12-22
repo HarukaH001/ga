@@ -80,11 +80,17 @@ func (s *Server) statusAPI(w http.ResponseWriter, user access.Session) {
 		cur = s.Chain.DefaultPick() // first-boot status: never blank, like the twin
 	}
 	gd := s.guestDefault()
+	if !owner { // a guest's effort is never their own pick: AUTO, or the owner's default
+		cur.Effort = ""
+		if e, ok := gd["effort"].(string); ok && !s.Chain.GuestAutoEffort() {
+			cur.Effort = e
+		}
+	}
 	out := map[string]any{
 		"hasToken": keys[cur.Provider], "keys": keys, "owner": owner,
 		"provider": cur.Provider, "model": cur.Model, "effort": cur.Effort,
 		"last": s.Chain.LastLine(), "error": s.Chain.LastError(), "game": s.Chain.GameUsage(),
-		"note": s.Chain.Note(), "plan": s.Chain.Plan(),
+		"note": s.Chain.Note(), "plan": s.Chain.Plan(), "guestAutoEffort": s.Chain.GuestAutoEffort(),
 	}
 	if !owner { // the guest screens read the allow list + effort options too (twin remote_server.py:1655)
 		out["guestAllow"] = s.Chain.GuestAllow()
@@ -101,7 +107,6 @@ func (s *Server) statusAPI(w http.ResponseWriter, user access.Session) {
 		out["enabledProviders"] = enabled
 		out["guestDefault"] = gd
 		out["guestAllow"] = s.Chain.GuestAllow()
-		out["guestAutoEffort"] = s.Chain.GuestAutoEffort() // the SETTING switch (user 2026-12-20)
 		out["lastFallback"] = s.Chain.LastFallback()
 		out["usage"] = s.Chain.UsageSummary()
 	}
@@ -147,7 +152,10 @@ func (s *Server) settingsAPI(w http.ResponseWriter, r *http.Request, user access
 		errJSON(w, err.Error(), 400)
 		return
 	}
-	eff := s.Chain.ResolveEffort(provider, model, str(m["effort"]))
+	eff := "" // AUTO
+	if want := str(m["effort"]); want != "" {
+		eff = s.Chain.ResolveEffort(provider, model, want)
+	}
 	if !owner {
 		pref := s.Chain.GuestPick(user.ID)
 		if !s.Chain.GuestAllowed(provider, model) && !(pref.Provider == provider && pref.Model == model) {
@@ -172,7 +180,7 @@ func (s *Server) settingsAPI(w http.ResponseWriter, r *http.Request, user access
 			s.Chain.SaveLastFallback("", "", "")
 		}
 	}
-	writeJSON(w, map[string]any{"ok": true, "provider": provider, "model": model, "effort": s.Chain.ResolveEffort(provider, model, eff), "efforts": s.Chain.EffortsFor(provider, model)}, 200)
+	writeJSON(w, map[string]any{"ok": true, "provider": provider, "model": model, "effort": eff, "efforts": s.Chain.EffortsFor(provider, model)}, 200)
 }
 
 // guestAPI: owner sets the guest default + allow list.
@@ -203,7 +211,7 @@ func (s *Server) guestAPI(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	s.Chain.SaveGuestDefault(pairs[0].p, pairs[0].mdl)
+	s.Chain.SaveGuestDefault(pairs[0].p, pairs[0].mdl, str(d["effort"]))
 	var allowPairs [][2]string
 	for _, p := range pairs[1:] {
 		allowPairs = append(allowPairs, [2]string{p.p, p.mdl})
@@ -287,6 +295,12 @@ func (s *Server) askAPI(w http.ResponseWriter, r *http.Request, user access.Sess
 	payload, _ := m["payload"].(map[string]any)
 	state, _ := m["state"].(map[string]any)
 	dec := ai.Decision{Kind: kind, Payload: payload, State: state, IsGuest: user.Role == "guest"}
+	if st, ok := m["stakes"].(map[string]any); ok {
+		routes, _ := st["routes"].(float64)
+		lead, _ := st["lead"].(float64)
+		die, _ := st["die"].(float64)
+		dec.Stakes = &ai.Stakes{Routes: int(routes), Lead: lead, Die: die}
+	}
 	if user.Role == "guest" {
 		dec.GuestAllow = s.Chain.GuestAllowPairs()
 		dec.CurrentPick = s.Chain.GuestPick(user.ID)

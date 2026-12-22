@@ -114,66 +114,45 @@ func (c *Chain) capEffort(provider, model, level string) string {
 	return best
 }
 
-// autoEffort: route the reasoning effort per turn from the state the game already sends.
-// The final stretch of the game gets max; otherwise the game's own ranked plan scores decide —
-// a runaway best plan is obvious (low), a near tie needs deep thought (max), in between is the
-// default. The ratios are relative to the top score (scale-free) and tunable via env; the
-// clear/close-gap rules use the setScores harness the page builds (claudeMoveOptions).
+// Stakes: how hard this activation is to decide, from the page's route list (ai-routes.js stakes()).
+type Stakes struct {
+	Routes int     `json:"routes"`
+	Lead   float64 `json:"lead"` // VP the best plan is ahead of the best different plan
+	Die    float64 `json:"die"`  // chance the unit dies if it plays the best plan
+}
+
+// autoEffort: how deep the model thinks about this decision. Tuned on 83 logged boards (2026-12-23): a near tie is
+// no sign of a hard turn (two safe hexes read alike), a unit about to die or the last ticks of the game are.
 func (c *Chain) autoEffort(d Decision) string {
-	endgame := 2
-	if v, err := strconv.Atoi(os.Getenv("GA_AUTO_ENDGAME_TICKS")); err == nil && v >= 0 {
-		endgame = v
+	s := d.Stakes
+	if s == nil { // game plan, cards, squad, or a page without route facts
+		return "high"
 	}
 	tick, endAt := toInt(d.State["currentTick"]), toInt(d.State["phaseEndsAfterTick"])
-	if endAt >= 20 && tick > 0 && endAt-tick <= endgame { // the last ticks of phase 2 only: a phase break is not the endgame
+	switch {
+	case s.Routes <= 3:
+		return "low"
+	case s.Die >= .5 || endAt >= 20 && endAt-tick <= 2:
 		return "max"
-	}
-	if scores := numberSlice(d.State["setScores"]); len(scores) >= 2 && scores[0] > 0 {
-		clearRatio, closeRatio := 0.5, 0.1
-		if f, err := strconv.ParseFloat(os.Getenv("GA_AUTO_CLEAR_RATIO"), 64); err == nil && f > 0 {
-			clearRatio = f
-		}
-		if f, err := strconv.ParseFloat(os.Getenv("GA_AUTO_CLOSE_RATIO"), 64); err == nil && f >= 0 {
-			closeRatio = f
-		}
-		gap := scores[0] - scores[1]
-		if float64(gap) >= clearRatio*scores[0] {
-			return "low"
-		}
-		if float64(gap) <= closeRatio*scores[0] {
-			return "max"
-		}
+	case s.Lead >= 5:
+		return "low"
 	}
 	return "high"
 }
 
-// numberSlice: a ranked number list as float64s — from JSON it arrives as []any; Go callers
-// may pass []float64 directly. Tolerates missing/non-numeric entries.
-func numberSlice(v any) []float64 {
-	switch arr := v.(type) {
-	case []any:
-		out := make([]float64, 0, len(arr))
-		for _, x := range arr {
-			if f, ok := x.(float64); ok {
-				out = append(out, f)
-			}
-		}
-		return out
-	case []float64:
-		return arr
-	}
-	return nil
-}
-
-// routeEffort: the effort for this ask. An explicitly requested one wins (API compat); the
-// owner is always auto; guests follow the owner's switch (SETTING).
+// routeEffort: the owner's locked effort wins, else AUTO; guests follow the owner's switch (SETTING), never above high.
 func (c *Chain) routeEffort(d Decision) (eff string, auto bool) {
-	eff = d.CurrentPick.Effort
-	if eff != "" {
-		return eff, false
+	if d.IsGuest {
+		if !c.GuestAutoEffort() {
+			return settings().GuestDefaultGet().Effort, false
+		}
+		if eff = c.autoEffort(d); eff == "max" {
+			eff = "high"
+		}
+		return eff, true
 	}
-	if d.IsGuest && !c.GuestAutoEffort() {
-		return settings().GuestDefaultGet().Effort, false
+	if d.CurrentPick.Effort != "" {
+		return d.CurrentPick.Effort, false
 	}
 	return c.autoEffort(d), true
 }
@@ -195,8 +174,8 @@ func (c *Chain) SaveSettings(provider, model, effort string) {
 	settings().SaveSettings(Use{Provider: provider, Model: model, Effort: effort})
 }
 func (c *Chain) GuestDefault() map[string]any { return useToMap(settings().GuestDefaultGet()) }
-func (c *Chain) SaveGuestDefault(provider, model string) {
-	u := Use{Provider: provider, Model: model, Effort: c.ResolveEffort(provider, model, "")}
+func (c *Chain) SaveGuestDefault(provider, model, effort string) {
+	u := Use{Provider: provider, Model: model, Effort: c.ResolveEffort(provider, model, effort)}
 	if provider == "claude-code" && u.Effort == "" {
 		u.Effort = "low"
 	}
@@ -391,6 +370,9 @@ func (c *Chain) Review(data map[string]any) {
 		if c.Token(use.Provider) == "" {
 			continue
 		}
+		if use.Effort == "" { // AUTO
+			use.Effort = c.capEffort(use.Provider, use.Model, "high")
+		}
 		res, err := c.callOne(context2(600*time.Second), use, StepPrompts["review"], prompt)
 		out = res.Text
 		if err == nil && len(strings.TrimSpace(out)) > 200 && strings.Contains(out, "#") {
@@ -468,7 +450,7 @@ func (c *Chain) ChainStatus() ([]map[string]any, map[string]any) {
 	}
 	var thinking map[string]any
 	if act := c.nowActive(); act != nil {
-		thinking = map[string]any{"provider": act["provider"], "model": act["model"], "seconds": int(time.Now().Unix() - toInt64(act["since"]))}
+		thinking = map[string]any{"provider": act["provider"], "model": act["model"], "effort": act["effort"], "seconds": int(time.Now().Unix() - toInt64(act["since"]))}
 	}
 	return uses, thinking
 }

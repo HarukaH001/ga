@@ -361,6 +361,7 @@ type Decision struct {
 	CurrentPick Use
 	SkipState   *SkipState // the player's skip taps; JobID names this decision for cross-pod skip.
 	JobID       string
+	Stakes      *Stakes // AUTO effort only, never in the prompt
 }
 
 var noJSON = errors.New("no JSON in answer")
@@ -379,13 +380,15 @@ func (c *Chain) Ask(ctx context.Context, d Decision) (map[string]any, error) {
 
 	now := time.Now()
 	uses := c.order(d, now)
-	// effort routing (user 2026-12-20: no effort picker anywhere — the chain routes per turn).
-	// An explicitly requested effort (API compat) wins; the owner is always auto; guests follow
-	// the owner's SETTING switch. The routed level is capped at each model's top effort.
+	// The final fallback keeps the effort set beside it in SETTING; every other model gets the routed one, capped at its top.
 	eff, auto := c.routeEffort(d)
 	if eff != "" {
 		for i := range uses {
-			uses[i].Effort = c.capEffort(uses[i].Provider, uses[i].Model, eff)
+			own := eff
+			if u, lf := uses[i], d.LastFB; lf != nil && lf.Effort != "" && u.Provider == lf.Provider && u.Model == lf.Model && (u.Provider != d.CurrentPick.Provider || u.Model != d.CurrentPick.Model) {
+				own = lf.Effort
+			}
+			uses[i].Effort = c.capEffort(uses[i].Provider, uses[i].Model, own)
 		}
 	}
 	if len(uses) == 0 {
@@ -451,7 +454,7 @@ func (c *Chain) Ask(ctx context.Context, d Decision) (map[string]any, error) {
 		if use.Provider == "ollama" && helped == "" {
 			attempt += AskClaude
 		}
-		c.aiNow(map[string]any{"active": map[string]any{"provider": use.Provider, "model": use.Model, "since": time.Now().Unix(), "kind": d.Kind}})
+		c.aiNow(map[string]any{"active": map[string]any{"provider": use.Provider, "model": use.Model, "effort": use.Effort, "since": time.Now().Unix(), "kind": d.Kind}})
 		t0 := time.Now()
 
 		callCtx, cancel := context.WithTimeout(ctx, left)

@@ -1,6 +1,5 @@
-// Effort auto-routing (user 2026-12-20: nobody picks effort by hand — the chain routes per turn).
-// Three internal levels (low/high/max); the routed level is capped at the model's top supported
-// effort, an explicitly requested effort still wins, and guests follow the owner's SETTING switch.
+// AUTO effort: a hard activation is thought about longer, an easy one shorter; a locked effort wins; guests follow the
+// owner's switch; the final fallback keeps its own effort.
 package ai
 
 import (
@@ -9,68 +8,80 @@ import (
 	"time"
 )
 
-func TestAutoEffortEndgameTicksToMax(t *testing.T) {
-	files := testFiles(t)
-	pa := &stubProvider{res: CallResult{Text: `{"move": [1, 2]}`}}
-	c := newStubChain(t, files, map[string]Provider{"anthropic": pa})
-	_ = c.SaveToken("anthropic", "k-ant-0000000000000000")
-
-	d := moveDecision(pickAnthropic(), lfPlay())
-	d.State = map[string]any{"currentTick": 19, "phaseEndsAfterTick": 20, "vp": map[string]any{"fed": 20, "zeon": 18}}
-	d.CurrentPick.Effort = "" // the UI no longer sends an effort: the chain routes it
-	if _, err := c.Ask(context.Background(), d); err != nil {
-		t.Fatalf("endgame ask: %v", err)
-	}
-	last := pa.attempts[len(pa.attempts)-1]
-	if last.Effort != "max" {
-		t.Fatalf("the final stretch must route to max, got %q", last.Effort)
-	}
-
-	pa2 := &stubProvider{res: CallResult{Text: `{"move": [1, 2]}`}}
-	c2 := newStubChain(t, files, map[string]Provider{"anthropic": pa2})
-	_ = c2.SaveToken("anthropic", "k-ant-0000000000000000")
-	d2 := moveDecision(pickAnthropic(), lfPlay())
-	d2.State = map[string]any{"currentTick": 5, "phaseEndsAfterTick": 10}
-	d2.CurrentPick.Effort = ""
-	if _, err := c2.Ask(context.Background(), d2); err != nil {
-		t.Fatalf("mid-game ask: %v", err)
-	}
-	if got := pa2.attempts[len(pa2.attempts)-1].Effort; got != "high" {
-		t.Fatalf("a mid-game turn routes to high, got %q", got)
+func TestAutoEffortFollowsStakes(t *testing.T) {
+	c := newStubChain(t, testFiles(t), nil)
+	for _, tc := range []struct {
+		why   string
+		s     *Stakes
+		tick  int
+		end   int
+		wants string
+	}{
+		{"no route facts (game plan, card, squad)", nil, 19, 20, "high"},
+		{"three routes or fewer", &Stakes{Routes: 3, Lead: .1}, 19, 20, "low"},
+		{"best plan far ahead", &Stakes{Routes: 9, Lead: 8.9}, 15, 20, "low"},
+		{"near tie between safe plans is an ordinary turn", &Stakes{Routes: 9, Lead: .1}, 5, 10, "high"},
+		{"the unit likely dies", &Stakes{Routes: 8, Lead: 8, Die: .94}, 5, 10, "max"},
+		{"last ticks of the game", &Stakes{Routes: 8, Lead: 8}, 18, 20, "max"},
+		{"end of Phase 1 is not the end", &Stakes{Routes: 8, Lead: 1}, 9, 10, "high"},
+	} {
+		if got := c.autoEffort(Decision{Stakes: tc.s, State: map[string]any{"currentTick": tc.tick, "phaseEndsAfterTick": tc.end}}); got != tc.wants {
+			t.Errorf("%s: %q, want %q", tc.why, got, tc.wants)
+		}
 	}
 }
 
-func TestAutoEffortCappedAtModelTop(t *testing.T) {
-	files := testFiles(t)
-	pg := &stubProvider{res: CallResult{Text: `{"move": [1, 2]}`}}
-	c := newStubChain(t, files, map[string]Provider{"gemini": pg})
+func TestAutoEffortReachesTheModel(t *testing.T) {
+	hard := &Stakes{Routes: 9, Die: .9}
+	stub := func() *stubProvider { return &stubProvider{res: CallResult{Text: `{"move": [1, 2]}`}} }
+	pa, pg, pb := stub(), stub(), stub()
+	c := newStubChain(t, testFiles(t), map[string]Provider{"anthropic": pa, "gemini": pg, "openrouter-play": pb})
+	_ = c.SaveToken("anthropic", "k-ant-0000000000000000")
 	_ = c.SaveToken("gemini", "k-gem-000000000000000000")
-
-	d := moveDecision(Use{Provider: "gemini", Model: "gemini-3.8-flash"}, lfPlay())
-	d.State = map[string]any{"currentTick": 19, "phaseEndsAfterTick": 20}
-	d.CurrentPick.Effort = ""
-	if _, err := c.Ask(context.Background(), d); err != nil {
-		t.Fatalf("ask: %v", err)
+	_ = c.SaveToken("openrouter-play", "k-play-000000000000000")
+	ms := &memSettings{guestDef: Use{Provider: "openrouter-play", Model: "z-ai/glm-5.3-flash", Effort: "low"}}
+	c.UseSettings(ms)
+	ask := func(p *stubProvider, u Use, guest bool) string {
+		t.Helper()
+		d := moveDecision(u, lfPlay())
+		d.Stakes, d.IsGuest = hard, guest
+		if _, err := c.Ask(context.Background(), d); err != nil {
+			t.Fatalf("ask: %v", err)
+		}
+		return p.attempts[len(p.attempts)-1].Effort
 	}
-	// gemini's ladder stops at high: max must cap there, never jump to the lowest (ResolveEffort)
-	if got := pg.attempts[len(pg.attempts)-1].Effort; got != "high" {
-		t.Fatalf("routed max must cap at the model's top effort, got %q", got)
+	sonnet, flash, glm := Use{Provider: "anthropic", Model: "claude-sonnet-5-5"}, Use{Provider: "gemini", Model: "gemini-3.8-flash"}, Use{Provider: "openrouter-play", Model: "z-ai/glm-5.3-flash", Effort: "medium"}
+	if got := ask(pa, sonnet, false); got != "max" {
+		t.Fatalf("AUTO on a hard turn = %q, want max", got)
 	}
-}
-
-func TestAutoEffortExplicitRequestWins(t *testing.T) {
-	files := testFiles(t)
-	pa := &stubProvider{res: CallResult{Text: `{"move": [1, 2]}`}}
-	c := newStubChain(t, files, map[string]Provider{"anthropic": pa})
-	_ = c.SaveToken("anthropic", "k-ant-0000000000000000")
-
-	d := moveDecision(Use{Provider: "anthropic", Model: "claude-sonnet-5-5", Effort: "xhigh"}, lfPlay())
-	d.State = map[string]any{"currentTick": 19, "phaseEndsAfterTick": 20}
-	if _, err := c.Ask(context.Background(), d); err != nil {
-		t.Fatalf("ask: %v", err)
+	if got := ask(pg, flash, false); got != "high" {
+		t.Fatalf("max is capped at the model's top, got %q", got)
 	}
-	if got := pa.attempts[len(pa.attempts)-1].Effort; got != "xhigh" {
-		t.Fatalf("an explicitly requested effort must win over the routing, got %q", got)
+	sonnet.Effort = "xhigh"
+	if got := ask(pa, sonnet, false); got != "xhigh" {
+		t.Fatalf("a locked effort wins, got %q", got)
+	}
+	c.SaveGuestAutoEffort(false)
+	if got := ask(pb, glm, true); got != "low" {
+		t.Fatalf("AUTO off: guests play at the owner's default effort, got %q", got)
+	}
+	c.SaveGuestAutoEffort(true)
+	if got := ask(pb, glm, true); got != "high" {
+		t.Fatalf("AUTO on: a guest is routed, never above high, whatever effort their pick holds; got %q", got)
+	}
+	// every model before it fails: the final fallback answers at the effort set for it
+	fail := &stubProvider{err: context.DeadlineExceeded}
+	pb2 := stub()
+	c2 := newStubChain(t, testFiles(t), map[string]Provider{"anthropic": fail, "openrouter-play": pb2})
+	_ = c2.SaveToken("anthropic", "k-ant-0000000000000000")
+	_ = c2.SaveToken("openrouter-play", "k-play-000000000000000")
+	d := moveDecision(Use{Provider: "anthropic", Model: "claude-sonnet-5-5"}, lfPlay())
+	d.Stakes, d.LastFB = hard, &glm
+	if _, err := c2.Ask(context.Background(), d); err != nil {
+		t.Fatalf("fallback ask: %v", err)
+	}
+	if got := pb2.attempts[len(pb2.attempts)-1].Effort; got != "medium" {
+		t.Fatalf("the final fallback keeps its own effort, got %q", got)
 	}
 }
 
@@ -95,69 +106,5 @@ func TestOllamaKeylessStillChained(t *testing.T) {
 	}
 	if !found {
 		t.Fatalf("keyless ollama (URL only) must stay in the chain: %+v", uses)
-	}
-}
-
-func TestAutoEffortSetScoresRouting(t *testing.T) {
-	files := testFiles(t)
-	pa := &stubProvider{res: CallResult{Text: `{"move": [1, 2]}`}}
-	c := newStubChain(t, files, map[string]Provider{"anthropic": pa})
-	_ = c.SaveToken("anthropic", "k-ant-0000000000000000")
-
-	ask := func(setScores []float64) string {
-		pa.attempts = nil
-		d := moveDecision(pickAnthropic(), lfPlay())
-		d.CurrentPick.Effort = ""
-		d.State = map[string]any{"currentTick": 5, "phaseEndsAfterTick": 10, "setScores": setScores}
-		if _, err := c.Ask(context.Background(), d); err != nil {
-			t.Fatalf("ask: %v", err)
-		}
-		return pa.attempts[len(pa.attempts)-1].Effort
-	}
-	// a runaway best plan: the choice is obvious → low
-	if got := ask([]float64{80, 20, 10}); got != "low" {
-		t.Fatalf("runaway top plan routes low, got %q", got)
-	}
-	// a near tie between the top two: deep thought → max
-	if got := ask([]float64{50, 48, 10}); got != "max" {
-		t.Fatalf("near-tie top plans route max, got %q", got)
-	}
-	// in between: the default
-	if got := ask([]float64{60, 42, 10}); got != "high" {
-		t.Fatalf("an ordinary turn routes high, got %q", got)
-	}
-	// fewer than two scores: no gap signal → the default
-	if got := ask([]float64{60}); got != "high" {
-		t.Fatalf("a single plan has no gap signal, got %q", got)
-	}
-}
-
-func TestAutoEffortGuestFollowsOwnerSwitch(t *testing.T) {
-	files := testFiles(t)
-	pb := &stubProvider{res: CallResult{Text: `{"move": [1, 2]}`}}
-	c := newStubChain(t, files, map[string]Provider{"openrouter-play": pb})
-	_ = c.SaveToken("openrouter-play", "k-play-000000000000000")
-	c.UseSettings(&memSettings{guestDef: Use{Provider: "openrouter-play", Model: "z-ai/glm-5.3-flash", Effort: "low"}})
-	c.SaveGuestAutoEffort(false) // the owner turned AUTO off for guests
-
-	d := moveDecision(Use{Provider: "openrouter-play", Model: "z-ai/glm-5.3-flash"}, lfPlay())
-	d.IsGuest = true
-	d.State = map[string]any{"currentTick": 19, "phaseEndsAfterTick": 20}
-	d.CurrentPick.Effort = ""
-	if _, err := c.Ask(context.Background(), d); err != nil {
-		t.Fatalf("guest ask: %v", err)
-	}
-	// switch off: the guest keeps the stored default's effort (low for the guest default)
-	if got := pb.attempts[len(pb.attempts)-1].Effort; got != "low" {
-		t.Fatalf("guests with AUTO off keep their locked effort, got %q", got)
-	}
-
-	c.SaveGuestAutoEffort(true)
-	d.CurrentPick.Effort = ""
-	if _, err := c.Ask(context.Background(), d); err != nil {
-		t.Fatalf("guest ask with AUTO on: %v", err)
-	}
-	if got := pb.attempts[len(pb.attempts)-1].Effort; got != "xhigh" {
-		t.Fatalf("guests with AUTO on route like the owner (max capped to the model's xhigh), got %q", got)
 	}
 }

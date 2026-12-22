@@ -511,6 +511,11 @@ func TestClaudeStatusOwner(t *testing.T) {
 		t.Fatalf("the default pick is claude-code and its token is saved: hasToken must be true (%v)", s0["hasToken"])
 	}
 
+	// PLAY sends no effort: it stays AUTO, never the model's lowest (a filled-in "low" switched AUTO off, 2026-12-23)
+	code, _, body = f.do(http.MethodPost, "/api/claude/settings", map[string]any{"provider": "claude-code", "model": "haiku"}, ck(ownerToken))
+	if got := jsonMap(t, body)["effort"]; code != 200 || got != "" {
+		t.Fatalf("a pick without effort must stay AUTO: %d %v", code, got)
+	}
 	// save a pick
 	code, _, body = f.do(http.MethodPost, "/api/claude/settings", map[string]any{"provider": "claude-code", "model": "haiku", "effort": "medium"}, ck(ownerToken))
 	if code != 200 {
@@ -639,7 +644,7 @@ func TestClaudeStatusGuest(t *testing.T) {
 		t.Fatalf("status guest: %d", code)
 	}
 	st := jsonMap(t, body)
-	want := []string{"chain", "effort", "efforts", "error", "game", "guestAllow", "hasToken", "keys", "last", "model", "note", "owner", "plan", "provider"}
+	want := []string{"chain", "effort", "efforts", "error", "game", "guestAllow", "guestAutoEffort", "hasToken", "keys", "last", "model", "note", "owner", "plan", "provider"}
 	if got := keysOf(st); strings.Join(got, ",") != strings.Join(want, ",") {
 		t.Fatalf("guest status keys: got %v, want %v", got, want)
 	}

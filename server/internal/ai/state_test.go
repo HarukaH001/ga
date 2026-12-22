@@ -72,11 +72,11 @@ func TestSettingsStoreRoundTrip(t *testing.T) {
 	}
 
 	// guest default: effort resolves to the provider's own default
-	c.SaveGuestDefault("ollama", "qwen3.5:9b")
+	c.SaveGuestDefault("ollama", "qwen3.5:9b", "")
 	if ms.guestDef.Effort != "medium" || ms.guestDef.Provider != "ollama" {
 		t.Fatalf("guest default = %+v, want ollama/medium", ms.guestDef)
 	}
-	c.SaveGuestDefault("claude-code", "haiku")
+	c.SaveGuestDefault("claude-code", "haiku", "")
 	if ms.guestDef.Effort != "low" {
 		t.Fatalf("claude-code guest default effort = %q, want low", ms.guestDef.Effort)
 	}
