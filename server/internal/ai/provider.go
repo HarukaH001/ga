@@ -480,6 +480,10 @@ func (c ClaudeCode) Call(ctx context.Context, a Attempt, system, prompt, key str
 		if ctx.Err() != nil {
 			return CallResult{}, ErrSkip
 		}
+		var failed struct{ Result string }
+		if json.Unmarshal([]byte(stdout.String()), &failed) == nil && failed.Result != "" { // the reason ("You've hit your limit") sits behind 1000 characters of usage numbers
+			return CallResult{}, errors.New(failed.Result)
+		}
 		return CallResult{}, errors.New(strings.TrimSpace(stderr.String()) + " " + strings.TrimSpace(stdout.String()))
 	}
 	var res map[string]any

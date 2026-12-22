@@ -83,7 +83,7 @@
       garrisons: (st.garrisons || []).map(g => ({ id: g.id, team: g.team, q: g.q, r: g.r, hp: g.hp })),
       rws: (st.rws || []).filter(r => r.zone === "board").map(r => ({ id: r.id, name: r.name, team: r.team, q: r.q, r: r.r })),
       energyTokens: (st.energy || []).map(x => [x.q, x.r]),
-      upgradeTokens: (st.upgrades || []).map(x => [x.q, x.r, x.type].filter(v => v !== undefined)),
+      upgradeTokens: (st.upgrades || []).map(x => [x.q, x.r]), // no type: Mystery Upgrades lie face down for both players
       objectives: (st.objectives || []).map(o => ({ id: o.id, q: o.q, r: o.r, owner: o.owner ?? o.team ?? null, carrierId: o.carrierId || undefined })),
       yourHand: (st.hands?.[me] || []).map(id => { const c = B().getTactic(id, me); return `${id}: ${c?.name} [${c?.timing || ""}${c?.trigger ? " " + c.trigger : ""}] - ${c?.textEn || c?.text || ""}`; }),
       gameplan: st.aiMind?.gameplan, activationsSoFar: st.aiMind?.done?.slice(-10).map(d => `${d.at} ${d.unit}: ${d.cmds.join(" ; ")}`),

@@ -303,6 +303,18 @@ func TestClaudeCodeCallFailure(t *testing.T) {
 	}
 }
 
+// 2026-12-22: the log only showed usage numbers, and the chain kept calling an account that was out of quota.
+func TestClaudeCodeNamesTheLimit(t *testing.T) {
+	p := filepath.Join(t.TempDir(), "limited")
+	if err := os.WriteFile(p, []byte("#!/bin/sh\necho '{\"usage\":{\"input_tokens\":0},\"is_error\":true,\"result\":\"You hit your session limit\"}'\nexit 1\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	_, err := ClaudeCode{Bin: p}.Call(context.Background(), Attempt{Model: "haiku"}, "S", "P", "k")
+	if err == nil || err.Error() != "You hit your session limit" || !quotaRE.MatchString(err.Error()) {
+		t.Fatalf("want the limit message, read as a quota failure, got %v", err)
+	}
+}
+
 func TestClaudeCodeBadJSON(t *testing.T) {
 	dir := t.TempDir()
 	bin := claudeCodeScript(t, dir, "NOT JSON AT ALL")
