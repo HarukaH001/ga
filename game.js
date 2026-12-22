@@ -9,6 +9,10 @@
   // choices onto the log; a replay consumes them in the same order, so the same game replays to
   // the same result. The record carries both (match-history buildRecord -> commands/rand).
   const CMD = { on: false, replay: false, log: [], tape: [], ti: 0 };
+  // SIM: the dice branch being explored by the invisible copy of the game (ai-sim-host.js). AIX: the AI command being carried
+  // out, in that copy or in the real match (see "AI commands" below).
+  const HEADLESS = !!globalThis.GA_HEADLESS;
+  let SIM = null, AIX = null;
   // RND: THE one randomness source for this game. Never call Math.random directly.
   // Online match (online.js): both browsers run this same game from one seed and replay each other's clicks.
   let online=null;  // {seat:"fed"|"zeon", rng:uint32}
@@ -17,6 +21,8 @@
     t=Math.imul(t^(t>>>15),t|1);t^=t+Math.imul(t^(t>>>7),t|61);return ((t^(t>>>14))>>>0)/4294967296;
   }
   function RND() {
+    if(SIM)return (simDie()-.5)/10;
+    if(AIX)AIX.rolled=true;
     if(online)return seededRandom();
     if (!CMD.on) return Math.random();
     if (CMD.replay) {
@@ -287,7 +293,10 @@
   function uniTransfer(unit,target,spend){
     const types=["shield","speed","strength"],initial={...unit.upgrades},totals=Object.fromEntries(types.map(t=>[t,(unit.upgrades[t]||0)+(target.upgrades[t]||0)])),draft={...initial};
     const apply=()=>{spend();for(const t of types){const delta=draft[t]-initial[t];if(delta>0)E.transferUpgrade(target,unit,t,delta);else if(delta<0)E.transferUpgrade(unit,target,t,-delta);}addLog(`Material Transfer: ${unit.name} ↔ ${target.name}`);closeModal();renderAll();};
-    if(isAiTeam(unit.team)){draft.strength=0;draft.speed=Math.min(1,totals.speed);draft.shield=Math.min(2,totals.shield);apply();return;}
+    if(isAiTeam(unit.team)){
+      const splits=[];for(let a=0;a<=totals.shield;a++)for(let b=0;b<=totals.speed;b++)for(let c=0;c<=totals.strength;c++)splits.push({id:`shield${a}-speed${b}-strength${c}`,shield:a,speed:b,strength:c});
+      aiDecide(unit.team,"Material Transfer: keep",splits,splits.find(x=>x.strength===0&&x.speed===Math.min(1,totals.speed)&&x.shield===Math.min(2,totals.shield)),x=>{Object.assign(draft,{shield:x.shield,speed:x.speed,strength:x.strength});apply();});return;
+    }
     const modal=ensureModal();modal.dataset.owner=unit.team;const render=()=>{modal.innerHTML=`<div class="modal-card"><span class="eyebrow">MATERIAL TRANSFER</span><h2>${unit.name} ↔ ${target.name}</h2><p>จัดสรร Upgrade โดยยอดรวมแต่ละประเภทไม่เปลี่ยน</p>${types.map(t=>`<div class="modal-actions"><button class="action-btn" data-transfer="${t}:1" ${draft[t]>=totals[t]?"disabled":""}>‹</button><span>${draft[t]} · ${t.toUpperCase()} · ${totals[t]-draft[t]}</span><button class="action-btn" data-transfer="${t}:-1" ${draft[t]<=0?"disabled":""}>›</button></div>`).join("")}<div class="modal-actions"><button class="primary-btn" data-transfer-confirm>Confirm</button><button class="action-btn" data-transfer-cancel>Cancel</button></div></div>`;modal.classList.add("show");lockResolutionModal(modal);modal.querySelectorAll("[data-transfer]").forEach(b=>b.onclick=()=>{const [t,d]=b.dataset.transfer.split(":");draft[t]=Math.max(0,Math.min(totals[t],draft[t]+Number(d)));render();});modal.querySelector("[data-transfer-confirm]").onclick=apply;modal.querySelector("[data-transfer-cancel]").onclick=()=>{closeModal();renderAll();};};render();
   }
   function uniCommandIssue(card,unit){
@@ -339,7 +348,7 @@
       }
       CMD.replay=false;CMD.stopped="choice mismatch at "+label;
     }
-    if(isAiTeam(owner)){const sorted=options.slice().sort((a,b)=>score(b)-score(a));onChoose(sorted[0]);return true;}
+    if(HEADLESS||isAiTeam(owner)){aiDecide(owner,label,options,options.slice().sort((a,b)=>score(b)-score(a))[0],x=>x?onChoose(x):onSkip(),{skip:!!onSkip});return true;}
     const modal=ensureModal();modal.dataset.owner=owner;
     modal.innerHTML=`<div class="modal-card"><span class="eyebrow">${label}</span><h2>เลือก / SELECT</h2><div class="modal-actions">${options.map((x,i)=>`<button class="primary-btn" data-ex-choice="${i}">${format(x)}</button>`).join("")}${onSkip?`<button class="action-btn" data-ex-skip>${skipLabel}</button>`:""}</div></div>`;
     modal.classList.add("show");lockResolutionModal(modal);
@@ -357,7 +366,7 @@
       }
       CMD.replay=false;CMD.stopped="hex mismatch at "+label;
     }
-    if(isAiTeam(actor.team)){const picked=claudeCommandHexKey&&cells.find(h=>E.key(h.q,h.r)===claudeCommandHexKey);claudeCommandHexKey=null;if(picked){onChoose(picked);return true;}const choice=cells.slice().sort((a,b)=>(score?score(b)-score(a):A.positionScore(state,actor,b.q,b.r,D,E)-A.positionScore(state,actor,a.q,a.r,D,E)))[0];onChoose(choice);return true;}
+    if(isAiTeam(actor.team)){const picked=claudeCommandHexKey&&cells.find(h=>E.key(h.q,h.r)===claudeCommandHexKey);claudeCommandHexKey=null;if(picked){onChoose(picked);return true;}const choice=cells.slice().sort((a,b)=>(score?score(b)-score(a):A.positionScore(state,actor,b.q,b.r,D,E)-A.positionScore(state,actor,a.q,a.r,D,E)))[0];aiDecide(actor.team,label,cells,choice,h=>h?onChoose(h):onCancel(),{skip:!!onCancel&&/\(2\/2\)/.test(label)});return true;}
     mode={type:"ex-hex",unitId:actor.id,targets:new Set(cells.map(h=>E.key(h.q,h.r))),hint:label,callback:onChoose,onCancel,required:!onCancel,returnMenu:"main",previewRws,previewHex:null};menuOpen=true;renderAll();return true;
   }
   // Selecting an RWS destination is a draft; only Confirm invokes the effect.
@@ -522,7 +531,7 @@
     let resolved=false;
     const skip=()=>{if(resolved)return;resolved=true;done();};
     const apply=x=>{if(resolved)return;if(aerial.energy<1||!dice.includes(x)){skip();return;}resolved=true;E.setCriticalDie(state,attacker,defender,weapon,result,x.i);aerial.energy--;clearAdvanceUndo(aerial);if(result.sharedThreshold)result.aoeDisplay=sharedAoeDiceDisplay(attacker,weapon,result.dice,attacker.lastAoeTargets||[]);addLog(`Permet Burst: ${aerial.name} เปลี่ยนเต๋า ${x.d} เป็น Critical`);lastDice=result;renderAll();done();};
-    if(isAiTeam(attacker.team)){const miss=dice.find(x=>x.result==="miss");if(miss||(!result.criticals&&weapon.critical))apply(miss||dice[0]);else skip();return;}
+    if(isAiTeam(attacker.team)){const miss=dice.find(x=>x.result==="miss"),die=miss||dice[0];aiDecide(attacker.team,"Permet Burst",[{id:"use",name:`Energy 1: turn a ${die.result} into a Critical`}],miss||(!result.criticals&&weapon.critical)?undefined:null,x=>x?apply(die):skip(),{skip:true});return;}
     exConfirmPermet(aerial,dice,apply,skip,allDice);
   }
   function exConfirmPermet(aerial,dice,apply,skip,allDice=dice){
@@ -537,7 +546,7 @@
   function exLockdown(attacker,defender,done){
     const r=E.ownRws(state,attacker);if(uniCombatBlocked(attacker.team)||E.responsesBlocked(attacker,[defender],attacker.team)||attacker.rwsType!=="corax"||attacker.zone!=="board"||attacker.energy<1||!defender?.weapons||defender.zone!=="board"||r?.zone!=="board"||E.distance(r,defender)!==1){done();return;}
     const apply=()=>{attacker.energy--;clearAdvanceUndo(attacker);applyDebuff(defender,"slow");addLog(`Lockdown: ${defender.name} ติด Slow`);renderAll();done();};
-    if(isAiTeam(attacker.team)){if(!defender.statuses.slow)apply();else done();return;}
+    if(isAiTeam(attacker.team)){if(defender.statuses.slow)done();else aiDecide(attacker.team,"Lockdown",[{id:"use",name:`Energy 1: Slow ${defender.name}`}],undefined,x=>x?apply():done(),{skip:true});return;}
     exChoose(attacker.team,[defender],"Lockdown · Energy 1",apply,done,t=>`${t.name} → Slow`,undefined,"Skip Ability");
   }
   // ---- PA01 (Promotional Pack 01) abilities and Tactics. Text quoted from the printed cards. ----
@@ -1247,8 +1256,7 @@
       closeModal();renderAll();onComplete(type||null);
     };
     if(isAiTeam(ownerTeam)){
-      const selected=A.chooseUpgrade(target,false);
-      apply(choices.includes(selected)?selected:choices[0]);return true;
+      aiUpgradeChoice(ownerTeam,label,target,choices,apply);return true;
     }
     const modal=ensureModal();modal.dataset.owner=ownerTeam;
     modal.innerHTML=`<div class="modal-card"><span class="eyebrow">${label.toUpperCase()} // DESTROY UPGRADE</span><h2>เลือก Upgrade ที่จะทำลาย</h2><p>${target.name} — ฝ่ายที่ใช้การ์ดเป็นผู้เลือก Upgrade 1 ใบ</p><div class="modal-actions">${choices.map(type=>`<button class="primary-btn" data-tactic-upgrade="${type}">${type.toUpperCase()} · ${target.upgrades[type]}</button>`).join("")}</div></div>`;
@@ -1272,6 +1280,7 @@
     offerBeforeAttackRollTacticsCore(attacker,targets,weapon,onComplete);
   }
   function offerBeforeAttackRollTacticsCore(attacker,targets,weapon,onComplete=()=>{}) {
+    if(AIX)AIX.windows=true; // from here on, optional cards and abilities are "+name" extras of the command
     dxResetChallenge();
     const finishWindow=()=>{
       // A movement Response during Challenge can destroy the replacement defender.
@@ -1373,7 +1382,7 @@
     };
     if(isAiTeam(attacker.team)){
       const choice=objectives.slice().sort((a,b)=>((b.owner&&b.owner!==attacker.team)?2:b.owner?0:1)*E.objectiveVp(b)-((a.owner&&a.owner!==attacker.team)?2:a.owner?0:1)*E.objectiveVp(a))[0];
-      capture(choice);return;
+      aiDecide(attacker.team,"Claiming Vengeance",objectives,choice,capture);return;
     }
     if(objectives.length===1){capture(objectives[0]);return;}
     const modal=ensureModal();modal.dataset.owner=attacker.team;
@@ -4055,7 +4064,7 @@
     };
     if(isAiTeam(unit.team)){
       const target=targets.slice().sort((a,b)=>(b.vp||0)-(a.vp||0)||(a.hp||0)-(b.hp||0))[0];
-      resolveTarget(target);
+      aiDecide(unit.team,"Shuji Kick",targets,target,t=>t?resolveTarget(t):continueDash(),{skip:true});
       return true;
     }
     mode={
@@ -4221,7 +4230,7 @@
       if(!legalChoices.length)return false;
       const preferred=legalChoices.find(choice=>choice.rotation===options.rotation);
       const best=preferred||legalChoices.slice().sort((a,b)=>b.targets.reduce((sum,target)=>sum+(target.vp||D.rules.garrison?.defeatVp||2),0)-a.targets.reduce((sum,target)=>sum+(target.vp||D.rules.garrison?.defeatVp||2),0))[0];
-      fire(best.rotation);return true;
+      aiDecide(attacker.team,`${weapon.name} direction`,legalChoices.map(choice=>({...choice,id:`r${choice.rotation}`})),{id:`r${best.rotation}`},choice=>fire(choice.rotation));return true;
     }
     // Human players can inspect all six fixed directions even when every current
     // target is blocked. This makes the red/gray Twin Buster footprint an aiming
@@ -4531,8 +4540,7 @@
     if(!choices.length){addLog(`${weapon.name}: เป้าหมายไม่มี Upgrade Token ให้ทำลาย`);onComplete();return;}
     if(choices.length===1){destroyUpgradeToken(defender,choices[0],weapon.name);renderAll();onComplete();return;}
     if(isAiTeam(attacker.team)){
-      const selected=A.chooseUpgrade(defender,false);
-      destroyUpgradeToken(defender,choices.includes(selected)?selected:choices[0],weapon.name);renderAll();onComplete();return;
+      aiUpgradeChoice(attacker.team,weapon.name,defender,choices,type=>{destroyUpgradeToken(defender,type,weapon.name);renderAll();onComplete();});return;
     }
     const modal=ensureModal();modal.dataset.owner=attacker.team;
     modal.innerHTML=`<div class="modal-card"><span class="eyebrow">${weapon.name.toUpperCase()} // AFTER ATTACK ROLL</span><h2>เลือก Upgrade Token ที่จะทำลาย</h2><p>${defender.name} มี Upgrade หลายชนิด — Heat Hawk ทำลายได้ 1 ชิ้น</p><div class="modal-actions">${choices.map(type=>`<button class="primary-btn" data-weapon-upgrade="${type}">${type.toUpperCase()} · ${defender.upgrades[type]}</button>`).join("")}</div></div>`;
@@ -4605,9 +4613,10 @@
       if(isUnit()&&defender.entityType!=="rws")afterUnitMove(defender,"pull",onComplete,true);else onComplete();
     };
     if(isAiTeam(attacker.team)){
-      const choice=A.choosePullDirection?.(state,attacker,defender,options,E)||null;
-      if(!choice||choice.score<=0){addLog(`AI · ${attacker.name} เลือก Pull 0`);finish();return true;}
-      choose(choice);return true;
+      const choice=A.choosePullDirection?.(state,attacker,defender,options,E)||null,stop={id:"0",name:"Pull 0"};
+      aiDecide(attacker.team,`${label} pull`,[...options.map(o=>({...o,id:E.key(o.q,o.r)})),stop],!choice||choice.score<=0?stop:{id:E.key(choice.q,choice.r)},o=>{
+        if(o===stop){addLog(`AI · ${attacker.name} เลือก Pull 0`);finish();}else choose(o);
+      });return true;
     }
     mode={type:"pull-target",unitId:attacker.id,targets:new Set(options.map(hex=>E.key(hex.q,hex.r))),hint:`${label}: เลือก Hex ที่ใกล้ผู้ดึงขึ้น 1 ช่อง หรือ Pull 0 · Collision เกิดเฉพาะพื้นที่สูง/Unit/Garrison/Base`,callback:choose,required:true,canStop:true,stopCallback:()=>{addLog(`${label}: เลือก Pull 0 — เป้าหมายไม่เคลื่อนที่`);finish();}};
     menuOpen=true;renderAll();return true;
@@ -4677,8 +4686,7 @@
     const apply=type=>{destroyUpgradeToken(defender,type,"Checkmate");closeModal();renderAll();onComplete();};
     if(choices.length===1){apply(choices[0]);return;}
     if(isAiTeam(attacker.team)){
-      const selected=A.chooseUpgrade(defender,false);
-      apply(choices.includes(selected)?selected:choices[0]);return;
+      aiUpgradeChoice(attacker.team,"Checkmate",defender,choices,apply);return;
     }
     const modal=ensureModal();modal.dataset.owner=attacker.team;
     modal.innerHTML=`<div class="modal-card"><span class="eyebrow">CHECKMATE // AFTER ATTACK ROLL</span><h2>เลือก Upgrade ที่จะทำลาย</h2><p>${defender.name} — Checkmate ทำลาย Upgrade 1 ชิ้นบนเป้าหมาย</p><div class="modal-actions">${choices.map(type=>`<button class="primary-btn" data-checkmate-upgrade="${type}">${type.toUpperCase()} · ${defender.upgrades[type]}</button>`).join("")}</div></div>`;
@@ -5001,9 +5009,11 @@
         renderAll();offerStep();
       };
       if(isAiTeam(source.team)){
-        const choice=A.choosePushDirection?.(state,source,target,options,remaining,E)||options[0];
-        if(!choice||choice.score<=0){addLog(`AI · ${source.name} เลือกหยุด Push`);finish();return;}
-        addLog(`AI · ${source.name} เลือก Hex ถัดไปของ Push`);choose(choice);return;
+        const choice=A.choosePushDirection?.(state,source,target,options,remaining,E)||options[0],stop={id:"0",name:"stop the Push"};
+        aiDecide(source.team,`${label} push`,[...options.map(o=>({...o,id:E.key(o.q,o.r)})),stop],!choice||choice.score<=0?stop:{id:E.key(choice.q,choice.r)},o=>{
+          if(o===stop){addLog(`AI · ${source.name} เลือกหยุด Push`);finish();return;}
+          addLog(`AI · ${source.name} เลือก Hex ถัดไปของ Push`);choose(o);
+        });return;
       }
       mode={
         type:"push-direction",unitId:source.id,pushTargetId:target.id,remaining,label,required:true,canStop:true,
@@ -5180,7 +5190,7 @@
     } else if ((unit?.originalId||unit?.id)==="guncannon") {
       selectEnemy(unit,3,"Critical Shot: เลือกศัตรู",target=>{spend();applyDebuff(target,"fracture");addLog(`${target.name} ติด Fracture`);});
     } else if ((unit?.originalId||unit?.id)==="guntank") {
-      spend(); const dice=Array.from({length:5},()=>Math.floor(RND()*10)+1); const crit=dice.filter(x=>x>=9).length; lastDice={dice,results:dice.map(x=>x>=9?"critical":"miss"),hits:0,criticals:crit,damage:crit,accuracy:0};
+      spend(); if(SIM){SIM.faces=[];simDice(5,face=>face>=9);} const dice=Array.from({length:5},()=>Math.floor(RND()*10)+1); const crit=dice.filter(x=>x>=9).length; lastDice={dice,results:dice.map(x=>x>=9?"critical":"miss"),hits:0,criticals:crit,damage:crit,accuracy:0};
       renderAll();showDiceRoll(lastDice,"SATURATED FIRE",()=>{const targets=E.livingEnemies(state,unit).filter(x=>E.distance(unit,x)<=4&&E.hasLineOfSight(state,unit,x));const entries=targets.map(target=>({source:unit,target,amount:crit,label:"Saturated Fire"}));addLog(`Saturated Fire: ${crit} Critical — สร้าง Damage ${crit} แก่ศัตรู ${targets.length} ตัวใน Range 4 และ Line of Sight`);damageUnitsResolved(entries,()=>renderAll());},{manualClose:!isAiTeam(unit.team),aiRoll:isAiTeam(unit.team)});return;
     } else if ((unit?.originalId||unit?.id)==="chars-zaku") {
       beginAttack(unit.weapons[0],{free:true,onDeclare:spend});
@@ -5296,8 +5306,7 @@
 
   function chooseWhiteBaseUpgrade(target,onChoose) {
     if(isAiTeam(activeUnit()?.team)){
-      const type=A.chooseUpgrade(target,true);
-      onChoose();grantUpgrade(target,type,1);addLog(`AI · White Base Unity: ${target.name} ได้รับ ${type.toUpperCase()} Upgrade 1`);renderAll();return;
+      aiDecide(activeUnit().team,"White Base Unity",["shield","speed","strength"],A.chooseUpgrade(target,true),type=>{onChoose();grantUpgrade(target,type,1);addLog(`AI · White Base Unity: ${target.name} ได้รับ ${type.toUpperCase()} Upgrade 1`);renderAll();});return;
     }
     const modal=ensureModal();modal.dataset.owner=activeUnit()?.team;
     modal.innerHTML=`<div class="modal-card"><span class="eyebrow">WHITE BASE UNITY</span><h2>เลือก Upgrade ให้ ${target.name}</h2><div class="modal-actions">${["shield","speed","strength"].map(type=>`<button class="primary-btn" data-white-base-upgrade="${type}">${type.toUpperCase()}</button>`).join("")}<button class="action-btn" id="cancel-white-base">ยกเลิก</button></div></div>`;
@@ -5316,9 +5325,10 @@
     const damagedAllies=state.units.filter(target=>target.team===unit.team&&target.zone==="board"&&target.hp<target.maxHp);
     if((unit?.originalId||unit?.id)!=="zaku-line"||!damagedAllies.length){onComplete();return;}
     if(isAiTeam(unit.team)){
-      const ally=damagedAllies.sort((a,b)=>(b.maxHp-b.hp)-(a.maxHp-a.hp))[0];
-      const repaired=Math.min(2,ally.maxHp-ally.hp);ally.hp+=repaired;
-      addLog(`AI · Rescue the Mechanics: ${ally.name} ซ่อมแซม Damage ${repaired}`);renderAll();onComplete();return;
+      aiDecide(unit.team,"Rescue the Mechanics",damagedAllies,damagedAllies.sort((a,b)=>(b.maxHp-b.hp)-(a.maxHp-a.hp))[0],ally=>{
+        const repaired=Math.min(2,ally.maxHp-ally.hp);ally.hp+=repaired;
+        addLog(`AI · Rescue the Mechanics: ${ally.name} ซ่อมแซม Damage ${repaired}`);renderAll();onComplete();
+      });return;
     }
     const modal=ensureModal();modal.dataset.owner=unit.team;
     modal.innerHTML=`<div class="modal-card tactic-confirm-modal"><div class="tactic-confirm-layout"><img class="modal-card-image" src="${globalThis.GA_I18N?.cardPath(unit.card)||unit.card}" alt="Unit Card ${unit.name}"><div><span class="eyebrow">UNIT RESPONSE // AFTER RESCUE</span><h2>Rescue the Mechanics</h2><p>${globalThis.GA_I18N?.language === "en" ? (unit.response.textEn || unit.response.text) : unit.response.text}${englishCardText(unit.response)}</p><div class="modal-actions"><button class="primary-btn" id="confirm-rescue-mechanics">ใช้ Response</button><button class="action-btn" id="skip-rescue-mechanics">ไม่ใช้ Response <span>SKIP</span></button></div></div></div></div>`;
@@ -5357,7 +5367,7 @@
     const consumeTrigger=()=>{unit.hackingPending=Math.max(0,(unit.hackingPending||0)-1);};
     if(!damaged.length){consumeTrigger();addLog("Hacking System: ไม่มี Unit ฝ่ายเราที่มี Damage — ข้าม Response");continuePending();return;}
     const repair=target=>{consumeTrigger();const amount=Math.min(1,target.maxHp-target.hp);target.hp+=amount;addLog(`Hacking System: ${target.name} ซ่อม Damage ${amount}`);renderAll();continuePending();};
-    if(isAiTeam(unit.team)){repair(damaged.sort((a,b)=>(b.maxHp-b.hp)-(a.maxHp-a.hp))[0]);return;}
+    if(isAiTeam(unit.team)){aiDecide(unit.team,"Hacking System",damaged,damaged.sort((a,b)=>(b.maxHp-b.hp)-(a.maxHp-a.hp))[0],repair);return;}
     const modal=ensureModal();modal.dataset.owner=unit.team;
     modal.innerHTML=`<div class="modal-card tactic-confirm-modal"><div class="tactic-confirm-layout"><img class="modal-card-image" src="${globalThis.GA_I18N?.cardPath(unit.card)||unit.card}" alt="${unit.name}"><div><span class="eyebrow">RESPONSE // GARRISON EVENT</span><h2>Hacking System</h2><p>Trigger ${pending}: ซ่อม Damage 1 ให้ Unit ฝ่ายเรา 1 ตัว หรือข้าม Response นี้</p><div class="modal-actions"><button class="primary-btn" id="use-hacking">USE</button><button class="action-btn" id="skip-hacking">SKIP</button></div></div></div></div>`;
     modal.classList.add("show");lockResolutionModal(modal);
@@ -5620,7 +5630,7 @@
     const choices=["shield","speed","strength"].filter(type=>target.upgrades[type]>0);
     const apply=type=>{markCommand(card);if(type){target.upgrades[type]-=1;if(type==="shield")target.inactiveShields=Math.min(target.inactiveShields||0,target.upgrades.shield);}const status=card.id==="lock-down"?"slow":"fracture";applyDebuff(target,status);addLog(`${target.name}${type?` เสีย ${type} Upgrade 1 และ`:""} ติด ${status==="slow"?"Slow":"Fracture"}`);closeModal();renderAll();};
     if(!choices.length){apply(null);return;}
-    if(isAiTeam(tacticOwner(card))){const selected=A.chooseUpgrade(target,false);apply(choices.includes(selected)?selected:choices[0]);return;}
+    if(isAiTeam(tacticOwner(card))){aiUpgradeChoice(tacticOwner(card),card.name,target,choices,apply);return;}
     const modal=ensureModal();modal.dataset.owner=tacticOwner(card);
     modal.innerHTML=`<div class="modal-card"><button class="modal-close" aria-label="ปิด">×</button><span class="eyebrow">${card.name.toUpperCase()}</span><h2>เลือก Upgrade ที่จะทำลาย</h2><p>${target.name} — การทำลาย Upgrade เป็นตัวเลือก แต่ Status จะเกิดขึ้นเสมอ</p><div class="modal-actions">${choices.map(type=>`<button class="primary-btn" data-upgrade-choice="${type}">${type.toUpperCase()} · ${target.upgrades[type]}</button>`).join("")}<button class="action-btn" id="skip-upgrade-destroy">ไม่ทำลาย Upgrade</button></div></div>`;
     modal.classList.add("show");lockResolutionModal(modal);modal.querySelector(".modal-close").addEventListener("click",()=>apply(null));modal.querySelectorAll("[data-upgrade-choice]").forEach(button=>button.addEventListener("click",()=>apply(button.dataset.upgradeChoice)));modal.querySelector("#skip-upgrade-destroy").addEventListener("click",()=>apply(null));
@@ -5652,6 +5662,7 @@
   function openResponse(cards,onPlay,onSkip=closeModal,decisionContext={}) {
     if(cards?.length&&timedOut(tacticOwner(cards[0]))){onSkip();return;}
     cards=cards.filter(c=>!uniCombatBlocked(tacticOwner(c)));if(!cards.length){onSkip();return;}
+    if(HEADLESS&&!isAiTeam(tacticOwner(cards[0]))){simEnemyMay(cards.map(c=>c.name));onSkip();return;} // the other player's hand is hidden: never played, never read
     const aiCards=cards.filter(card=>isAiTeam(tacticOwner(card)));
     if(aiCards.length){
       const responseTarget=pendingAttack?.defender;
@@ -5668,14 +5679,16 @@
         const who=x=>x?.weapons?`${x.name} (HP ${x.hp}/${x.maxHp}, VP ${x.vp}, team ${x.team})`:x?.entityType==="rws"?`RWS ${x.name}`:x?"Garrison":null;
         const numbers=Object.fromEntries(Object.entries(context).filter(([,v])=>typeof v==="number"||typeof v==="boolean"));
         const w=decisionContext.weapon;
-        claudeAsk("response",{step:"response",attacker:who(decisionContext.attacker||pendingAttack?.attacker||activeUnit()),defenders:(decisionContext.defenders||[pendingAttack?.defender]).filter(Boolean).map(who),weapon:w?`${w.name} (Strength ${w.strength}${w.aoe?", AoE":""})`:undefined,numbers,
+        const askClaude=()=>claudeAsk("response",{step:"response",attacker:who(decisionContext.attacker||pendingAttack?.attacker||activeUnit()),defenders:(decisionContext.defenders||[pendingAttack?.defender]).filter(Boolean).map(who),weapon:w?`${w.name} (Strength ${w.strength}${w.aoe?", AoE":""})`:undefined,numbers,
           cards:aiCards.map(c=>`${c.id}: ${c.name} [${c.timing}${c.trigger?" "+c.trigger:""}] - ${c.textEn||c.text}`),
           ifYouPass:claudeResponseStakes(pendingAttack?.defender,context.effectiveDamage)},answer=>{
           const card=claudeCardChoice(aiCards,answer?.use);
           if(card)showAiTacticCard(card,()=>onPlay(card));else onSkip();
         });
+        if(AIX)aiDecide(tacticOwner(aiCards[0]),"card",aiCards,null,card=>card?showAiTacticCard(card,()=>onPlay(card)):onSkip(),{skip:true,ask:askClaude});else askClaude();
         return;
       }
+      if(AIX){aiDecide(tacticOwner(aiCards[0]),"card",aiCards,null,card=>card?showAiTacticCard(card,()=>onPlay(card)):onSkip(),{skip:true});return;}
       const aiCard=aiCards.filter(card=>A.shouldUseResponse(card,contextFor(card))).sort((a,b)=>(contextFor(b).responsePriority??0)-(contextFor(a).responsePriority??0))[0];
       // Once the AI commits to a Response, reveal the played card and pause the
       // resolution until the human closes it. Declined cards remain private.
@@ -5814,68 +5827,133 @@
     try{handleHexClick(q,r);}finally{aiPerforming=false;}
   }
 
-  function scheduleAiResolveMode(delay=AI_PACE.target) {
-    scheduleAiCallback(()=>{
-      const unit=modeUnit();
-      if(!unit||!isAiTeam(unit.team)||!mode)return;
-      let choice=null;
-      // VS CLAUDE: free moves (Zaku Bazooka Dash, Crimson Dash, Alaya-Vijnana, Iron-Blooded Tenacity...)
-      // are Claude's call too; the built-in bot left Char's Zaku next to Barbatos after a Bazooka shot.
-      if(claudeWaiting)return; // a second queued resolve must not let the bot move while Claude is still choosing
-      // The activation answer already gave this unit's end hex (freeMoves): no extra prompt per moving unit.
-      if(mode.type==="move"&&claudeActive(unit.team)&&!mode.claudeAsked){
-        const fm=claudePlan?.action?.freeMoves,key=fm&&typeof fm==="object"?[unit.id,unit.name].find(k=>k in fm):undefined;
-        if(key!==undefined){
-          const h=fm[key];delete fm[key];
-          if(Array.isArray(h)&&mode.targets.has(E.key(+h[0],+h[1]))){aiPreferredTargetKey=null;aiClickHex(+h[0],+h[1]);return;}
-          if((h===null||Array.isArray(h)&&+h[0]===unit.q&&+h[1]===unit.r)&&mode.allowStay){aiPreferredTargetKey=null;addLog(`AI · ${unit.name} เลือกคงตำแหน่งสำหรับ ${mode.label||"Move"}`);aiPerforming=true;try{completeMove(unit.q,unit.r);}finally{aiPerforming=false;}return;}
-        }
+  function scheduleAiResolveMode(delay=AI_PACE.target) { scheduleAiCallback(()=>aiResolveMode(),delay); }
+  // The board is waiting for the AI side to pick a hex or a target (mode): list the legal picks and let aiDecide choose.
+  function aiResolveMode() {
+    const unit=modeUnit(),m=mode;
+    if(!unit||!m||!(isAiTeam(unit.team)||HEADLESS)||claudeWaiting)return false;
+    const hexPick=["move","ex-hex","push-direction","pull-target"].includes(m.type);
+    const at=k=>{const [q,r]=E.fromKey(k),piece=hexPick?null:state.units.find(u=>u.zone!=="reserve"&&u.q===q&&u.r===r)||E.rwsAt(state,q,r)||(m.type==="select-objective"?state.objectives:state.garrisons).find(x=>x.q===q&&x.r===r);return {q,r,id:piece?.id||k,name:piece?.name||k};};
+    const options=[...(m.targets||[])].map(at);
+    if(m.type==="move"&&m.allowStay)options.push({q:unit.q,r:unit.r,id:"stay",name:"stay"});
+    const cancel=()=>{const onCancel=m.onCancel;mode=null;menuOpen=false;if(onCancel)onCancel();renderAll();};
+    if(!options.length){cancel();return true;}
+    const kick=m.type==="char-kick",bot=()=>{const at=aiBotModeChoice(unit,m);return at?options.find(o=>o.q===at.q&&o.r===at.r):null;};
+    aiDecide(unit.team,m.type==="attack"?`${m.weapon.name} target`:kick?"Char Kick":m.label||String(m.hint||m.type).split(":")[0],options,bot,o=>{
+      if(mode!==m)return;
+      if(!o){cancel();return;}
+      if(o.id==="stay"){addLog(`AI · ${unit.name} เลือกคงตำแหน่งสำหรับ ${m.label||"Move"}`);aiPerforming=true;try{completeMove(unit.q,unit.r);}finally{aiPerforming=false;}return;}
+      aiClickHex(o.q,o.r);
+    },{skip:kick,ask:m.type==="move"&&!AIX&&m.label!=="Critical Rescue"?done=>{
+      let options;
+      try{options=claudeRepositionOptions(unit,m);}catch(e){console.warn("AI reposition options failed",e);options={step:"free move",unit:unit.name,move:m.label||"Move",at:[unit.q,unit.r],stay:m.allowStay?"allowed":"not allowed",hexes:[...m.targets]};}
+      claudeAsk("reposition",options,answer=>{const h=answer?.hex;done(Array.isArray(h)?E.key(+h[0],+h[1]):answer&&m.allowStay?"stay":undefined);});
+    }:null});
+    return true;
+  }
+  function aiBotModeChoice(unit,m) {
+    const preferred=aiPreferredTargetKey&&m.targets?.has(aiPreferredTargetKey)?aiPreferredTargetKey:null;aiPreferredTargetKey=null;
+    if(preferred){const [q,r]=E.fromKey(preferred);return {q,r};}
+    if(m.type!=="move")return A.chooseModeTarget(state,unit,m,D,E);
+    if(m.label==="Critical Rescue"){
+      const path=E.bestMovementPath(state,unit,m.allowance,m.reachOptions,null,uniRouteTargets(unit,m.label),h=>A.positionScore(state,unit,h.q,h.r,D,E)*.15);
+      if(path)return path.at(-1);
+    }
+    const aggressive=/Drive Them Back|Crimson Dash/.test(m.label||"");
+    const enemyPieces=aggressive?[
+      ...state.units.filter(target=>target.team!==unit.team&&target.zone==="board"),
+      ...(/Drive Them Back/.test(m.label||"")?[]:[...state.garrisons,...E.deployedRws(state)].filter(target=>target.team!==unit.team))
+    ]:[];
+    const attackKeys=aggressive?[...m.targets].filter(value=>{const [q,r]=E.fromKey(value);return enemyPieces.some(target=>E.distance({q,r},target)===1);}):[];
+    return A.chooseMove(state,unit,attackKeys.length?attackKeys:m.targets,D,E,!!m.allowStay);
+  }
+
+  // ---- AI commands ----
+  // The AI plays with command ids only, never free text. One command = one thing a player does on their activation:
+  //   mv:10,8   mv:unslow   atk:<weapon>/<target>   dash:q,r   cmd:<ability>/<choices>   card:<card>/<choices>   rescue   energize   drop   pickup
+  // Choices the rules ask for on the way follow in order after "/" (target, Pull hex or 0, Push hexes...). Optional extras are named with "+":
+  //   atk:beam-rifle/vidar-zeon-2+limiter-release+psycho-frame-synchrony    dash:9,5+char-kick:vidar-zeon-2
+  // The same runner plays them in the invisible copy (simCommand, every dice result) and in the real match (aiRunPlan).
+  const aiKey=x=>typeof x==="string"?x:String(x.id??x.w?.id??x.m?.id??x.unit?.id??x.type??(x.q!==undefined?E.key(x.q,x.r):"use"));
+  const aiSlug=label=>String(label).split(/[·:]/)[0].toLowerCase().replace(/[^a-z0-9]+/g,"-").replace(/^-|-$/g,"")||"choice";
+  // Every choice the AI side makes goes through here: options is the legal list, bot what the built-in bot would take
+  // (undefined = the first option; a function is only worked out when needed), done(option) or done(null) to skip when skip is allowed.
+  function aiDecide(owner,label,options,bot,done,{skip=false,ask=null}={}) {
+    const keys=options.map(aiKey),name=aiSlug(label),x=AIX;
+    const botKey=()=>{const b=typeof bot==="function"?bot():bot;return b===null?null:b===undefined?keys[0]:aiKey(b);};
+    const byBot=()=>{const k=botKey();done(k===null?null:options[Math.max(0,keys.indexOf(k))]);};
+    if(!x||owner!==x.team){
+      if(HEADLESS&&x){simEnemyMay([String(label).split("·")[0].trim()]);return skip?done(null):byBot();}
+      if(ask&&claudeActive(owner))return ask(k=>{const i=keys.indexOf(k);if(i>=0)done(options[i]);else byBot();});
+      return byBot();
+    }
+    if(options.length===1&&!skip){if(x.args[x.n]===keys[0])x.n++;return done(options[0]);}
+    const optional=skip&&(x.windows||!["card","cmd"].includes(x.verb));
+    if(optional){
+      for(const o of x.opts){
+        const [n,k]=o.split(":"),i=n===name?(k===undefined?Math.max(0,keys.indexOf(botKey())):keys.indexOf(k)):keys.indexOf(o);
+        if(i>=0)return done(options[i]);
       }
-      const preferred=aiPreferredTargetKey&&mode.targets?.has(aiPreferredTargetKey)?aiPreferredTargetKey:null;
-      if(!preferred&&mode.type==="move"&&mode.label!=="Critical Rescue"&&claudeActive(unit.team)&&!mode.claudeAsked){
-        const m=mode;let options;
-        try{options=claudeRepositionOptions(unit,m);}catch(e){console.warn("AI reposition options failed",e);options={step:"free move",unit:unit.name,move:m.label||"Move",at:[unit.q,unit.r],stay:m.allowStay?"allowed":"not allowed",hexes:[...m.targets]};}
-        m.claudeAsked=true;
-        claudeAsk("reposition",options,answer=>{
-          if(mode!==m||modeUnit()!==unit)return;
-          const h=answer?.hex;
-          if(Array.isArray(h)&&m.targets.has(E.key(+h[0],+h[1]))){aiClickHex(+h[0],+h[1]);return;}
-          if(answer&&!h&&m.allowStay){addLog(`AI · ${unit.name} เลือกคงตำแหน่งสำหรับ ${m.label||"Move"}`);aiPerforming=true;try{completeMove(unit.q,unit.r);}finally{aiPerforming=false;}return;}
-          scheduleAiResolveMode(0); // no usable answer: the bot picks
-        });
-        return;
-      }
-      if(preferred){const [q,r]=E.fromKey(preferred);choice={q,r};}
-      else if(mode.type==="move"){
-        if(mode.label==="Critical Rescue"){
-          const path=E.bestMovementPath(state,unit,mode.allowance,mode.reachOptions, null,uniRouteTargets(unit,mode.label),h=>A.positionScore(state,unit,h.q,h.r,D,E)*.15);
-          if(path){mode.selectedPath=path;const h=path.at(-1);aiPreferredTargetKey=null;aiClickHex(h.q,h.r);return;}
-        }
-        const aggressive=/Drive Them Back|Crimson Dash/.test(mode.label||"");
-        const enemyPieces=aggressive?[
-          ...state.units.filter(target=>target.team!==unit.team&&target.zone==="board"),
-          ...(/Drive Them Back/.test(mode.label||"")?[]:[...state.garrisons,...E.deployedRws(state)].filter(target=>target.team!==unit.team))
-        ]:[];
-        const attackKeys=aggressive?[...mode.targets].filter(value=>{const [q,r]=E.fromKey(value);return enemyPieces.some(target=>E.distance({q,r},target)===1);}):[];
-        choice=A.chooseMove(state,unit,attackKeys.length?attackKeys:mode.targets,D,E,!!mode.allowStay);
-      }
-      else choice=A.chooseModeTarget(state,unit,mode,D,E);
-      aiPreferredTargetKey=null;
-      if(choice){
-        // A.chooseMove may legitimately decide that staying put is best when the
-        // movement mode allows zero displacement (notably Guncannon/Char Critical
-        // Dash follow-ups). The current hex is intentionally not in mode.targets,
-        // so routing that decision through handleHexClick used to leave the AI
-        // stuck in MOVE mode indefinitely. Commit the stay directly instead.
-        if(mode.type==="move"&&mode.allowStay&&choice.q===unit.q&&choice.r===unit.r){
-          addLog(`AI · ${unit.name} เลือกคงตำแหน่งสำหรับ ${mode.label||"Move"}`);
-          aiPerforming=true;try{completeMove(unit.q,unit.r);}finally{aiPerforming=false;}return;
-        }
-        aiClickHex(choice.q,choice.r);return;
-      }
-      if(mode.type==="move"&&mode.allowStay){aiPerforming=true;try{completeMove(unit.q,unit.r);}finally{aiPerforming=false;}return;}
-      const onCancel=mode.onCancel;mode=null;menuOpen=false;if(onCancel)onCancel();renderAll();
-    },delay);
+      if(x.no.has(name)||keys.every(k=>x.no.has(k)))return done(null);
+    }else if(!x.rolled){
+      const k=x.args[x.n];
+      if(k!==undefined){
+        x.n++;const i=keys.indexOf(k);
+        if(i>=0)return done(options[i]);
+        if(k==="skip"&&skip)return done(null);
+        if(HEADLESS)throw new SimStop("illegal",`"${k}" is not a legal choice for ${label}; legal: ${keys.slice(0,40).join(" ")}${skip?" skip":""}`);
+      }else if(HEADLESS)throw new SimStop("need",label,{label,name,keys:skip?[...keys,"skip"]:keys});
+    }
+    if(HEADLESS){
+      const seen=x.rolled?x.asks:x.offers;
+      if(!seen.some(o=>o.name===name))seen.push({label:String(label),name,keys,skip,optional});
+      const pick=x.rolled&&x.picks.find(k=>keys.includes(k)||k==="skip"&&skip);
+      if(pick)return done(pick==="skip"?null:options[keys.indexOf(pick)]);
+      if(optional)return done(null);
+      if(keys.includes("stay"))return done(options[keys.indexOf("stay")]);
+      return done(options[Math.max(0,keys.indexOf(keys.includes(x.args[0])&&x.verb==="atk"?x.args[0]:botKey()))]); // a repeated attack hits the same target again
+    }
+    byBot();
+  }
+  function aiUpgradeChoice(owner,label,target,choices,done) {
+    const selected=A.chooseUpgrade(target,false);
+    aiDecide(owner,`${label}: destroy`,choices,choices.includes(selected)?selected:choices[0],done);
+  }
+  // Start one command. Returns "" or why it is not legal now. In the real match the caller then waits for the board to settle.
+  function aiStart(unit,cmd,{picks=[],no=[]}={}) {
+    const [head,...opts]=String(cmd).split("+"),cut=head.indexOf(":"),verb=cut<0?head:head.slice(0,cut),args=cut<0?[]:head.slice(cut+1).split("/").filter(Boolean);
+    const act=state.activation,card=verb==="card"?getTactic(args[0],unit.team):null;
+    AIX={team:unit.team,verb,args:["atk","cmd","card"].includes(verb)?args.slice(1):args,n:0,opts,picks,no:new Set(no),rolled:false,windows:false,offers:[],asks:[]};
+    if(!unit||unit.id!==state.activeUnitId||unit.zone!=="board")return "the unit is not active on the board";
+    if(["atk","dash","rescue","energize"].includes(verb)&&act.actionUsed)return "the Primary Action of this activation is already used";
+    if(verb==="mv"){
+      if(act.advanced)return "Advance is already used this activation";
+      if(!!unit.statuses.slow!==(args[0]==="unslow"))return unit.statuses.slow?"this unit is Slowed: its Advance can only clear Slow (mv:unslow)":"this unit is not Slowed";
+      if(unit.statuses.slow){handleAction("advance");return "";}
+      return startMove(D.rules.advance.distance+(unit.upgrades.speed||0)+(unit.movementBonus||0),D.rules.advance.timeline,"Advance",moved=>afterUnitMove(unit,"advance",null,moved))?"":"no hex to Advance to";
+    }
+    if(verb==="dash"){handleAction("dash");return mode?"":"no hex to Dash to";}
+    if(verb==="energize"){handleAction("energize");return "";}
+    if(verb==="rescue")return rescueGarrison(unit,1,true)?"":"no allied Garrison within 1 hex";
+    if(verb==="drop"||verb==="pickup"){handleAction(`${verb}-objective`);return "";}
+    if(verb==="atk"){
+      const weapon=unit.weapons.find(w=>w.id===args[0]);
+      return !weapon?`no weapon "${args[0]}"`:beginAttack(weapon,{onComplete:()=>{aiAttackResolving=false;}})?"":`${weapon.name} has no legal target from here`;
+    }
+    if(verb==="cmd"){
+      if(args[0]==="fusion"){if(!(unit.fusionCharges>0)||act.commandUsed.fusion)return "no Fusion Charges to place";gdPlaceCharges(unit);return "";}
+      const slot=[unit.command,unit.command2].findIndex(a=>a&&a.id===args[0]),ability=slot?unit.command2:unit.command;
+      if(slot<0)return `no Command "${args[0]}"`;
+      if(!canUseCommandAbility(unit,ability))return commandAbilityUsed(ability)?"that Command is already used this activation":`that Command needs ${ability.energy||0} Energy and an attack still to come`;
+      useUnitAbility(unit,slot+1);return "";
+    }
+    if(verb==="card"){
+      if(!card||!inHand(unit.team,card.id))return `no card "${args[0]}" in hand`;
+      const issue=tacticPlayIssue(card,unit,unit.team);if(issue)return issue;
+      if(card.timing==="ATTACK")return useAttackTactic(card)?"":`${card.name} has no legal target from here`;
+      useCommandTactic(card);return "";
+    }
+    return `unknown command "${verb}"`;
   }
 
   function aiWaitForSettled(unit,next,attempt=0) {
@@ -6390,7 +6468,8 @@
   // position, what the hex contests, engagement, the single worst enemy hit and one combined
   // number — instead of the per-enemy prose wall, which grew the prompts and made weak models
   // over-react to small percentages (user 2026-12-20: drop/optimize the risk percentages).
-  function claudeBrief(unit,q,r,reach) {
+  const claudeBrief=(unit,q,r,reach)=>claudeHexFacts(unit,q,r,reach).text;
+  function claudeHexFacts(unit,q,r,reach) {
     const supply=E.supplyScenario(state);
     const flags=state.objectives.filter(o=>E.distance({q,r},o)<=(supply?0:1)).map(o=>`${o.id}(${E.objectiveVp(o)}VP,${o.owner?(o.owner===unit.team?"ours":"enemy"):"open"})`);
     const crate=E.carriedObjective(state,unit),at={q:unit.q,r:unit.r},hitters=[];
@@ -6411,7 +6490,7 @@
           }
         }finally{Object.assign(e,eat);e.weapons=ews;}
         if(top){hitters.push({e,dist:top.dist||A.attackOutcomeStats?.(state,e,unit,e.weapons.find(w=>w.name===top.w)||e.weapons[0],E)?.takenDist});
-          if(!worst||top.kill>worst.kill||(top.kill===worst.kill&&top.dmg>worst.dmg))worst={...top,who:e.name,tick:e.nextAt};}
+          if(!worst||top.kill>worst.kill||(top.kill===worst.kill&&top.dmg>worst.dmg))worst={...top,who:e.name,id:e.id,tick:e.nextAt};}
       }
     }finally{Object.assign(unit,at);}
     const engages=(()=>{try{Object.assign(unit,{q,r});return E.engagedEnemies(state,unit).map(e=>e.name);}finally{Object.assign(unit,at);}})();
@@ -6423,8 +6502,9 @@
     // The crate-drop trap kept from the full stakes: a Push/Pull hex can cost the carried Objective with no kill at all.
     const push=reach.some(x=>x.push&&x.hexes.some(h=>E.distance(h,{q,r})===1&&!(h.q===q&&h.r===r)));
     if(push)parts.push(crate?`Push/Pull here DROPS your carried crate (-${E.objectiveVp(crate)} VP)`:"Push/Pull here deals collision damage");
-    if(before.length>1)parts.push(`combined kill ${Math.round(claudeKillAll(unit.hp,before.map(h=>h.dist))*100)}% if all ${before.length} act before you`);
-    return parts.join(" | ");
+    const kill=before.length?claudeKillAll(unit.hp,before.map(h=>h.dist)):0;
+    if(before.length>1)parts.push(`combined kill ${Math.round(kill*100)}% if all ${before.length} act before you`);
+    return {text:parts.join(" | "),note:claudeHexNote(q,r),flags,engages,worst,kill,push,crate:!!crate,dmg:worst?.dmg||0};
   }
   // Response timing: what happens to the AI's defender if it passes now. Who can hit it again before it acts,
   // with kill chances at its HP after this hit, and which of them ban Responses (Unicorn's Newtype Destroyer):
@@ -7660,8 +7740,116 @@
     card(id){handleTactic(id);},
     cardImage(id){const c=online&&getTactic(id,online.seat);return c&&(globalThis.GA_I18N?.cardPath(c.card)||c.card);},
   });
+  // ---- The invisible copy (ai-sim-host.js): plays one command on a copy of the board through the real rules code above ----
+  let simBase=null,simUnseen=[];
+  class SimStop extends Error { constructor(kind,why,need){super(why);this.kind=kind;this.need=need;} }
+  function simEnemyMay(names) { if(SIM)names.forEach(n=>SIM.enemyMay.add(n)); }
+  // One random event with n results: follow the branch being explored, or take the likeliest and note the others for later.
+  function simBranch(probs) {
+    const at=SIM.path.length,forced=SIM.prefix[at];let i=forced;
+    if(i===undefined){i=0;probs.forEach((p,j)=>{if(p>probs[i])i=j;});probs.forEach((p,j)=>{if(j!==i&&p>0)SIM.later.push({prefix:[...SIM.path,j],p:SIM.p*p});});}
+    SIM.path.push(i);SIM.p*=probs[i];return i;
+  }
+  function simDie() {
+    if(AIX)AIX.rolled=true;
+    if(SIM.faces?.length)return SIM.faces.shift();
+    const kinds=SIM.kinds||[1,2,3,4,5,6,7,8,9,10].map(f=>({f,p:.1}));
+    return kinds[simBranch(kinds.map(k=>k.p))].f;
+  }
+  // Attack dice come in handfuls, and only how many of each result matters. Faces that give the same result on every target are one
+  // kind; a handful is a count of each kind with its exact (multinomial) chance.
+  function simDice(n,resultOf) {
+    const kinds=[];
+    for(let f=1;f<=10;f++){const key=resultOf(f),k=kinds.find(x=>x.key===key);if(k)k.p+=.1;else kinds.push({key,f,p:.1});}
+    SIM.kinds=kinds;
+    const sets=[],go=(i,left,p,counts)=>{if(i===kinds.length-1){sets.push({p:p*kinds[i].p**left,counts:[...counts,left]});return;}for(let c=0,ways=1;c<=left;ways=ways*(left-c)/(c+1),c++)go(i+1,left-c,p*ways*kinds[i].p**c,[...counts,c]);};
+    if(n>0)go(0,n,1,[]);else return;
+    sets[simBranch(sets.map(x=>x.p))].counts.forEach((c,i)=>{for(let j=0;j<c;j++)SIM.faces.push(kinds[i].f);});
+  }
+  const simWrapDice=(fn,count)=>{const real=E[fn];E[fn]=(...a)=>{
+    if(!SIM)return real(...a);
+    const [st,attacker,defender,weapon]=a,targets=(weapon.aoeTargets||[].concat(defender)).map(t=>t.weapons?t:{...t,upgrades:{shield:0,speed:0,strength:0},statuses:{}});
+    const resultOf=f=>targets.map(t=>E.attackResultFromDice(st,attacker,t,weapon,[f]).results[0]).join();
+    AIX&&(AIX.rolled=true);SIM.faces=[];simDice(count(real,a,resultOf),resultOf);
+    try{return real(...a.slice(0,-1),RND);}finally{SIM.faces=null;}
+  };};
+  function simClone(s) { return Object.assign(structuredClone({...s,board:null,log:[],history:[]}),{board:s.board}); }
+  // Two results are the same position when the whole saved state is equal.
+  const simKey=s=>JSON.stringify({...s,board:0,log:0,history:0,clock:0},(k,v)=>v instanceof Set||v instanceof Map?[...v]:v);
+  function simRun(from,cmd,prefix,options) {
+    state=simClone(from);mode=null;pendingAttack=null;lastDice=null;movementDraft=null;advanceUndo=null;aiPreferredTargetKey=null;aiPerforming=aiBusy=attackTargetingBusy=transitionBusy=false;
+    SIM={prefix,path:[],p:1,later:[],faces:null,kinds:null,enemyMay:new Set()};
+    globalThis.GA_SIM_TIMERS.clear();
+    try{
+      const why=aiStart(activeUnit(),cmd,options);
+      if(why)throw new SimStop("illegal",why);
+      for(let i=0;i<60;i++){globalThis.GA_SIM_TIMERS.drain();if(!mode)break;if(!aiResolveMode())throw new SimStop("illegal",`${cmd}: stuck at ${mode?.type}`);}
+      if(mode)throw new SimStop("illegal",`${cmd}: did not finish`);
+      if(AIX.n<AIX.args.length)throw new SimStop("illegal",`${cmd}: "${AIX.args.slice(AIX.n).join("/")}" is not a choice this command asks for`);
+      const hits=lastDice&&{hits:lastDice.hits,crits:lastDice.criticals};
+      return {p:SIM.p,later:SIM.later,state,crit:!!lastDice?.criticals,rolled:AIX.rolled,dice:hits,asks:AIX.asks,offers:AIX.offers,enemyMay:SIM.enemyMay};
+    }finally{SIM=null;AIX=null;}
+  }
+  // Every result of a command, likeliest first, until `cover` of all dice results is played out (or `max` runs): {leaves:[{p,state,...}],covered}.
+  // Throws SimStop: "need" lists the choice the command id still has to name, "illegal" says why it cannot be played.
+  function simCommand(from,cmd,{cover=.995,max=400,...options}={}) {
+    const heap=[{prefix:[],p:1}],leaves=new Map(),offers=new Map(),asks=new Map(),enemyMay=new Set();let covered=0,runs=0;
+    while(heap.length&&runs<max&&covered<cover){
+      let best=0;for(let i=1;i<heap.length;i++)if(heap[i].p>heap[best].p)best=i;
+      const [next]=heap.splice(best,1),run=simRun(from,cmd,next.prefix,options);runs++;
+      heap.push(...run.later);covered+=run.p;
+      run.offers.forEach(o=>offers.set(o.name,o));run.enemyMay.forEach(n=>enemyMay.add(n));
+      run.asks.forEach(o=>{const a=asks.get(o.name);if(a){a.p+=run.p;o.keys.forEach(k=>a.keys.includes(k)||a.keys.push(k));}else asks.set(o.name,{...o,keys:[...o.keys],p:run.p});});
+      const key=simKey(run.state)+run.crit,same=leaves.get(key);
+      if(same)same.p+=run.p;else leaves.set(key,{p:run.p,state:run.state,crit:run.crit,rolled:run.rolled,asks:run.asks});
+    }
+    const list=[...leaves.values()].sort((a,b)=>b.p-a.p);
+    if(list.length===1&&simKey(list[0].state)===simKey(from))throw new SimStop("illegal",`${cmd} changes nothing here`);
+    return {leaves:list,covered,runs,offers:[...offers.values()],asks:[...asks.values()],enemyMay:[...enemyMay]};
+  }
+  // body = packGame() of the match on screen; team = the side whose AI is about to decide. Hidden things are dropped here.
+  function simLoad(body,team) {
+    const snap=JSON.parse(body,unpackReviver);
+    for(const [f,t] of Object.entries(snap.teams||{})){
+      if(t.team)(D.teams||={})[f]=t.team;
+      if(t.deck)(D.tacticDecks||={})[f]=t.deck;
+      if(t.custom)D.customTeams={...(D.customTeams||{}),[f]:t.custom};
+    }
+    selectedScenarioId=D.maps?.[snap.scenario]?snap.scenario:selectedScenarioId;D.map=D.maps?.[selectedScenarioId]||D.map;
+    matchFactions=snap.match.matchFactions;matchMode="ai";aiTeam=team;humanTeam=team==="fed"?"zeon":"fed";claudeMatch=false;
+    state=simBase=snap.state;
+    const count=(list,type)=>list.filter(x=>x===type).length,seen=(simBase.history||[]).map(l=>/Mystery Upgrade: ([A-Z]+)/.exec(typeof l==="string"?l:l.message||l.text||"")?.[1]?.toLowerCase()).filter(Boolean);
+    simUnseen=["shield","speed","strength"].map(type=>({type,n:Math.max(0,count(D.mysteryPool,type)-count(seen,type))}));
+    simBase.upgrades.forEach(t=>{t.type="unknown";});
+    return simBase;
+  }
+  if(HEADLESS) {
+    const none=()=>{},now=(...a)=>{a.find(f=>typeof f==="function")?.();};
+    renderAll=renderBoard=renderActions=renderHeader=closeModal=playDamageFeedback=playCombatFeedback=playResolvedAttackFeedback=queueUnitStateFx=queueObjectiveCaptureFx=playPickupFeedback=focusCameraOnUnit=none;
+    scheduleAiResolveMode=scheduleAiCallback=scheduleAiTurn=scheduleStartActivation=cmdRecord=none;
+    showDiceRoll=appendDiceRoll=showAiTacticCard=vortexNotice=now;
+    playAttackTargetingFx=({onComplete})=>onComplete?.();
+    ensureModal=()=>{throw new SimStop("illegal","a choice of the other player is needed");};
+    simWrapDice("rollAttack",(real,a)=>real(...a.slice(0,-1),()=>0).dice.length);
+    simWrapDice("addAttackDice",(real,a)=>a[5]);
+    simWrapDice("rerollAttackPool",(real,a)=>a[4]?.dice?.length||0);
+    for(const fn of ["resolveDisarmAttack","resolveSharedDisarmAttack"])simWrapDice(fn,(real,a,resultOf)=>a[1]?.statuses?.disarm&&a[4]?.disarmedPending?a[4].dice.filter(f=>resultOf(f).split(",").some(x=>x!=="miss")).length:0);
+    // Mystery Upgrades: what lies on the hex is hidden from the AI, so all three types are played out with their real odds.
+    const pickup=E.pickupAt;
+    E.pickupAt=(st,unit)=>{
+      const token=SIM&&st.upgrades.find(t=>t.q===unit.q&&t.r===unit.r);
+      if(token){const left=simUnseen,total=left.reduce((n,x)=>n+x.n,0);token.type=left[simBranch(left.map(x=>x.n/total))].type;}
+      return pickup(st,unit);
+    };
+  }
   // Read-only hooks for remote-seat.js (a remote player on a LAN server).
   globalThis.GA_REPLAY_OPEN=(text,logLines)=>replayOpen(text,logLines);  // match-history's battle-report button calls this
 globalThis.GA_BRIDGE={replayLog:()=>replayBuf,replaying:()=>replayMode,gzipText:(t,w)=>gzipText(t,w),replayOpen:(text,logLines)=>replayOpen(text,logLines),cmdDump:()=>({log:CMD.log.slice(),tape:CMD.tape.slice(),stopped:CMD.stopped}),cmdOn:on=>{CMD.on=!!on;if(!on){CMD.log=[];CMD.tape=[];CMD.ti=0;}},cmdReplay:record=>cmdReplayRun(record),volume:()=>({...volume}),setVolume:(kind,v)=>{volume[kind]=Math.max(0,Math.min(1,Number(v)||0));try{localStorage.setItem(VOLUME_KEY,JSON.stringify(volume));}catch(_){/* private mode */}SFX.applyVolume();BGM.applyVolume();TitleBGM.applyVolume();},state:()=>state,activeUnit,featureAt,getTactic,teamName,deckList,setClaudeMatch:on=>{claudeMatch=!!on;},setCcClock:(on,enforce)=>{ccClock=!!on;ccEnforce=!!on&&!!enforce;},setTraining:on=>{trainingNext=!!on;},claudeMatch:()=>claudeMatch,aiTeam:()=>aiTeam,matchInfo:()=>({mode:matchMode,aiMode:matchAiMode,ccClock,ccEnforce,humanTeam,aiTeam})};
-  initTitle();
+  // ai-routes.js (the list of activations offered to the AI) works on these; at(s,f) runs f with s as the current game.
+  if(HEADLESS)globalThis.GA_BRIDGE.sim={D,E,A,load:simLoad,command:simCommand,base:()=>simBase,unseen:()=>simUnseen,
+    at:(s,f)=>{const keep=state;state=s;try{return f(activeUnit());}finally{state=keep;}},
+    commands:u=>[...[u.command,u.command2].filter(a=>a&&canUseCommandAbility(u,a)).map(a=>a.id),...(u.fusionCharges>0&&!state.activation.commandUsed.fusion?["fusion"]:[])],
+    cards:u=>(state.hands?.[u.team]||[]).map(id=>getTactic(id,u.team)).filter(c=>c&&c.timing==="COMMAND"&&!tacticPlayIssue(c,u,u.team)).map(c=>c.id),
+    onBase,facts:claudeHexFacts,reach:claudeEnemyReach,reachAttacks:claudeReachAttacks,attacks:claudeAttacks,card:getTactic};
+  else initTitle();
 })();
