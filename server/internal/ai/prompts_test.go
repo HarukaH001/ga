@@ -76,7 +76,6 @@ func TestDecisionBookkeepingPrompts(t *testing.T) {
 	for _, want := range []string{
 		"GROUNDING AND YOUR OWN BOOKKEEPING",
 		"roster is CLOSED",
-		"Wing Zero [EW]",
 		"engine prices your squad's combo at its CURRENT value",
 		"bank is the damage your unspent units still hold this Phase",
 		"idle is the price of doing nothing",
@@ -90,9 +89,25 @@ func TestDecisionBookkeepingPrompts(t *testing.T) {
 			t.Fatalf("move prompt missing %q", want)
 		}
 	}
+	if strings.Contains(move, "Wing Zero") { // a past game's roster must not leak into this one: it is a real unit now
+		t.Fatal("move prompt names a unit from a past game")
+	}
 	if !strings.Contains(StepPrompts["action"], "dossier.idle/bank/engine price this last action") ||
 		!strings.Contains(StepPrompts["action"], `"ledger"`) {
 		t.Fatal("action prompt does not price the final action or ask for the ledger")
+	}
+	// 2026-12-22: a plan the engine could not read cost a second prompt mid-activation
+	// ("no action" after an Advance, a copied attack line, "dash" with no hex). The prompts
+	// now state the accepted forms; game.js reads them leniently either way.
+	for _, p := range []string{move, StepPrompts["action"]} {
+		for _, want := range []string{"attack line", "never \"no action\""} {
+			if !strings.Contains(p, want) {
+				t.Fatalf("prompt missing the primary-action grammar (%q)", want)
+			}
+		}
+	}
+	if !strings.Contains(move, "reachable hex nearest to it") {
+		t.Fatal("move prompt does not say what happens to a Dash hex that is out of reach")
 	}
 	rules := Rules()
 	for _, want := range []string{
