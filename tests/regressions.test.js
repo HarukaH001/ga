@@ -333,8 +333,8 @@ found('EX02 AI Direct still commits automatically, without entering a human prev
 });
 found('AI Direct uses the hex the AI model picked (game 2026-12-18 21:16: it asked 9,6, bot put 8,6)',()=>{
  const c=rwsPreviewHarness(),a=c.unit('aerial',3,3),r=E.ownRws(c.state,a);c.isAiTeam=()=>true;
- const cells=E.rwsDestinations(c.state,a,r),want=cells.at(-1);c.claudeCommandHexKey=E.key(want.q,want.r);
- assert(c.exDirect(a,{name:'Direct'},()=>{}));assert.deepEqual([r.q,r.r],[want.q,want.r]);assert.equal(c.claudeCommandHexKey,null,'used once');
+ const cells=E.rwsDestinations(c.state,a,r),want=cells.at(-1);c.AIX={team:a.team,verb:'cmd',args:[E.key(want.q,want.r)],n:0,opts:[],picks:[],no:new Set(),rolled:false};
+ assert(c.exDirect(a,{name:'Direct'},()=>{}));assert.deepEqual([r.q,r.r],[want.q,want.r]);assert.equal(c.AIX.n,1,'the hex named in the command was used');
 });
 
 // RWS feedback and same-attack snapshots (including a primary RWS that returns to Supply).

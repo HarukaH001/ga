@@ -96,6 +96,11 @@
     const s = S.base(), t0 = Date.now(), late = share => Date.now() - t0 > ms * share;
     S.team = team || me(s).team;
     const unit = me(s), must = S.at(s, u => S.onBase(u));
+    // Asked again after the Primary Action: only the free things are left.
+    if (s.activation.actionUsed) {
+      const left = after({ state: s }); if (!left.some(o => o.do === "end")) left.unshift({ do: "end", why: "stay", text: at(facts(s)) });
+      return { unit: unit.id, ms: Date.now() - t0, searched: left.length, routes: left.map((o, i) => ({ id: `R${i + 1}`, cmds: [o.do], text: `R${i + 1} [${o.why}] ${o.do} | ${o.text}`, no: [] })) };
+    }
     if (unit.statuses.slow && !s.activation.advanced) { const un = attempt(() => S.command(s, "mv:unslow")); if (un) return finish(s, unit, search(un.leaves[0].state, ["mv:unslow"], false), max, late, t0); }
     return finish(s, unit, search(s, [], must), max, late, t0);
 
@@ -198,7 +203,7 @@
     const keep = [], reasons = new Set();
     for (const r of list) { const w = r.why.join(); if (!reasons.has(`${w}|${r.cmds.at(-1).split("+")[0]}`)) { reasons.add(`${w}|${r.cmds.at(-1).split("+")[0]}`); keep.push(r); } }
     const chosen = [...keep, ...list.filter(r => !keep.includes(r))].slice(0, max).sort((a, b) => b.worth - a.worth);
-    return { unit: unit.id, ms: Date.now() - t0, searched: all.length, routes: chosen.map((r, i) => describe(s, r, `R${i + 1}`, !late(1))) };
+    return { unit: unit.id, ms: Date.now() - t0, searched: all.length, routes: chosen.map((r, i) => describe(s, r, `R${i + 1}`, !late(1))), hexes: hexes(places) };
   }
   const withPlus = (cmds, o, k) => cmds.map((c, i) => i === o.at ? `${c}+${o.name === k || o.keys.length === 1 && !/^(card|response)/.test(o.name) ? o.name : o.keys.includes(k) && S.card(k) ? k : `${o.name}:${k}`}` : c);
   // A chosen attack may still have choices to name (Pull hexes): play every way.
@@ -234,8 +239,14 @@
   function band(left) { const cut = left.length / 3, out = []; for (let i = 0; i < 3; i++) { const g = left.slice(Math.round(i * cut), Math.round((i + 1) * cut)); if (g.length) out.push(`HP${g[0][0]}${g.length > 1 ? `-${g.at(-1)[0]}` : ""} ${pct(g.reduce((n, x) => n + x[1], 0))}`); } return out; }
   // Where the unit stands at the end, in one line.
   const at = f => [f.note, f.flags.length ? `contests ${f.flags.join(", ")}` : "", f.engages.length ? `engages ${f.engages.join(", ")}` : "",
-    f.worst ? `risk: die ${pct(f.kill)} before your next activation, hardest hit ${f.worst.id} (tick ${f.worst.tick}) ${f.worst.w} avg ${f.worst.dmg.toFixed(1)}` : "no enemy can hit you there",
+    f.worst ? `die ${pct(f.kill)}, worst ${f.worst.id}@${f.worst.tick} ${f.worst.w} ${f.worst.dmg.toFixed(1)}` : "safe",
     f.push ? f.crate ? "Push/Pull there drops your crate" : "" : ""].filter(Boolean).join(", ");
+  // Every Advance hex with what standing there means; hexes that read the same share a line.
+  function hexes(places) {
+    const by = new Map();
+    for (const n of places) { const k = at(n.risk).replace(/^\d+,\d+[ ,]*/, ""), c = n.cmds.at(-1).slice(3); by.set(k, [...(by.get(k) || []), c]); }
+    return [...by].map(([k, list]) => `${list.join(" ")}: ${k}`);
+  }
   // Allies that act before the hurt enemy does, and how low its HP must be for each to finish it.
   function finishers(s, r) {
     const l = r.leaves.find(x => foes(x.state).some(u => { const b = unitOf(s, u.id); return b && u.hp < b.hp; })); if (!l) return [];
@@ -274,8 +285,11 @@
     const dies = r.leaves.reduce((n, l) => n + (alive(me(l.state)) ? 0 : l.p), 0); if (dies > .005) line.push(`YOU DIE ${pct(dies)}`);
     const cut = r.leaves.filter(l => l.stop && l.stop.why !== "over"); if (cut.length) line.push(`${pct(cut.reduce((n, l) => n + l.p, 0))} of the time "${r.cmds[cut[0].stop.i]}" has no legal target left`);
     finishers(s, r).forEach(x => line.push(x));
+    const swap = challenge(s, r); if (swap) line.push(swap);
     if (r.enemyMay.length) line.push(`enemy may answer with ${r.enemyMay.join(", ")}`);
-    const out = { id, cmds: r.cmds, text: line.join(" | "), target: t, tick: u?.nextAt };
+    const spare = [...new Set(r.offers.flatMap(o => o.keys.map(k => withPlus(["x"], { ...o, at: 0 }, k).slice(1))))].filter(x => !r.cmds.some(c => c.includes(x)));
+    if (spare.length) line.push(`the attack could also take ${spare.slice(0, 5).join(" ")}`);
+    const out = { id, cmds: r.cmds, text: line.join(" | "), target: t, tick: u?.nextAt, no: declined(r.offers) };
     if (r.asks.length) out.picks = r.asks.map(a => picks(s, r, a, more)).filter(x => x.options.length);
     if (more) {
       const dead = l => t && !alive(unitOf(l.state, t)), killed = live.find(dead), hurt = live.find(l => !dead(l));
@@ -283,6 +297,13 @@
       if (a?.length && t) out.ifKilled = a; if (b?.length) out[t ? "ifAlive" : "after"] = b;
     }
     return out;
+  }
+  // Who can take the attack instead of the target (Challenge), with the odds against that unit.
+  function challenge(s, r) {
+    const last = r.cmds.at(-1).split("+")[0], [verb, weapon, goal] = last.split(/[:/]/);
+    if (verb !== "atk") return "";
+    const from = attempt(() => r.cmds.slice(0, -1).reduce((at, c) => likely(S.command(at, c, { cover: .5 })).state, s));
+    return !from ? "" : S.at(from, u => { const a = alive(u) && S.attacks(u).find(a => a.weapon.id === weapon && !a.tactic && (a.weapon.aoe ? `r${a.rotation}` === goal : a.target.id === goal)); return a ? S.challenge(u, a).replace(/^ · /, "") : ""; });
   }
   // Choices the dice hand out in the middle of an attack (Crit: free Dash, a new target...), with what each one leads to.
   function picks(s, r, a, more) {
@@ -307,5 +328,61 @@
     const hurt = foes(s).map(u => [u.id, r.leaves.reduce((n, l) => { const v = unitOf(l.state, u.id); return n + l.p * (u.hp - (alive(v) ? v.hp : 0)); }, 0)]).sort((a, b) => b[1] - a[1])[0];
     return hurt && hurt[1] > 0 ? hurt[0] : null;
   }
-  Object.assign(S, { routes, play });
+  // Offers a plan did not take: the runner then skips them without asking. Cards are named one by one, so a new one still asks.
+  const declined = offers => offers.flatMap(o => o.name === "card" ? o.keys : o.name);
+
+  // ---- what the page calls (each message carries the whole match) ----
+  function plan(body, team) { S.load(body, team); return routes({ team }); }
+  // Play an answer {do, then:[{if, do, then}]} before it is used. A command that cannot be played in "do" is an error for the
+  // model; one inside "then" only turns that branch into a halt, asked again if the dice ever get there.
+  function check(body, team, tree) {
+    S.load(body, team); S.team = team;
+    const s = S.base(), no = new Set(), dropped = [], bad = why => Object.assign(new Error(why), { kind: "plan" });
+    const run = (at, cmd, picks) => {
+      let res;
+      try { res = S.command(at, cmd, { cover: .9, max: 60, picks }); }
+      catch (e) { if (!e.kind) throw e; throw bad(e.kind === "need" ? `"${cmd}" must also name ${e.message}: add /${e.need.keys.slice(0, 30).join(" or /")}` : e.message.startsWith(cmd) ? e.message : `"${cmd}": ${e.message}`); }
+      for (const k of picks) if (!res.asks.some(a => a.keys.includes(k))) throw bad(`"pick:${k}" is not offered during "${cmd}"${res.asks.length ? `; offered: ${res.asks.map(a => `${a.label}: ${a.keys.slice(0, 20).join(" ")}`).join("; ")}` : ""}`);
+      declined(res.offers).forEach(n => no.add(n));
+      return res;
+    };
+    const last = steps => { const i = steps.findIndex(c => c === "end" || /^halt\b/.test(c)); return i < 0 ? steps : steps.slice(0, i + 1); };
+    // from: {state, on}; parent: how the last command was played, so that a branch may begin with the picks made during it
+    function walk(from, steps, then, depth, parent) {
+      if (steps.length > 8) throw bad("at most 8 steps in one \"do\"");
+      steps = last(steps);
+      let at = from, prev = parent, i = 0;
+      const lead = []; while (steps[i]?.startsWith("pick:")) lead.push(steps[i++].slice(5));
+      if (lead.length) {
+        if (!parent) throw bad(`"pick:${lead[0]}" must come right after the attack it belongs to`);
+        const res = run(parent.at.state, parent.cmd, [...parent.picks, ...lead]), leaf = res.leaves.find(l => alive(me(l.state)) && l.asks?.some(a => a.keys.includes(lead[0])) && parent.fits(l)) || likely(res);
+        at = { state: leaf.state, on: from.on }; prev = null;
+      }
+      while (i < steps.length) {
+        const cmd = steps[i++], picks = [];
+        if (cmd === "end" || /^halt\b/.test(cmd)) break;
+        while (steps[i]?.startsWith("pick:")) picks.push(steps[i++].slice(5));
+        if (!alive(me(at.state))) break; // it may die on the way: nothing left to check
+        const res = run(at.state, cmd, picks), was = at, outcome = l => S.outcome(l.state, s.activeUnitId, { cmd, before: S.pieces(was.state), crit: l.crit, upgrades: me(s).upgrades, on: was.on }), leaf = likely(res);
+        prev = { at: was, cmd, picks, res, outcome }; at = { state: leaf.state, on: outcome(leaf).on };
+      }
+      const over = steps.at(-1) === "end" || !then.length && !/^halt\b/.test(steps.at(-1) || "");
+      if (over && alive(me(at.state)) && S.at(at.state, u => S.onBase(u))) throw bad("the unit is still on its Base: it must Advance onto the board");
+      const branches = [], taken = [];
+      for (const b of then.slice(0, 6)) {
+        let fits;
+        try { fits = prev ? prev.res.leaves.filter(l => { const o = prev.outcome(l); return !taken.some(t => S.condition(t, o)) && S.condition(b.if, o); }) : []; if (!prev) S.condition(b.if, S.outcome(at.state, s.activeUnitId, { before: S.pieces(at.state), on: at.on })); }
+        catch (e) { dropped.push(e.message); continue; } // unknown condition: when nothing else fits the runner halts
+        taken.push(b.if);
+        const leaf = fits.find(l => alive(me(l.state))) || fits[0], steps = b.do.length ? b.do : ["end"];
+        if (!leaf) { branches.push({ ...b, do: last(steps), then: depth < 3 ? b.then : [] }); continue; } // too rare to have been played out: the runner checks each command as it comes
+        try { branches.push(walk({ state: leaf.state, on: prev.outcome(leaf).on }, steps, depth < 3 ? b.then : [], depth + 1, { ...prev, fits: l => fits.some(f => f.crit === l.crit) })); branches.at(-1).if = b.if; }
+        catch (e) { if (!e.kind) throw e; dropped.push(`if ${b.if}: ${e.message}`); branches.push({ if: b.if, do: [`halt ${e.message}`], then: [] }); }
+      }
+      return { do: steps, then: branches };
+    }
+    try { const out = walk({ state: s, on: null }, tree.do, tree.then, 0, null); return { tree: out, no: [...no], dropped }; }
+    catch (e) { if (!e.kind) throw e; return { error: e.message }; }
+  }
+  Object.assign(S, { routes, play, plan, check });
 })();

@@ -257,11 +257,13 @@
   function bindClose() { dialog.querySelector('[data-mh="close"]').onclick = () => dialog.close(); }
 
   // Claude's decision lines are "kind: {json}" (cut at 1200 chars, so the JSON may be broken): show them as plain sentences.
-  const KINDS = { move: "เดิน", action: "แอคชัน", response: "Response", squad: "จัดทีม", pool: "สร้าง pool 4/12", pick: "เลือก 3/9" };
-  const LABELS = { move: "ไปที่", tactic: "ใช้การ์ด", use: "ใช้การ์ด", command: "Command", primary: "แอคชันหลัก", squad: "ทีม", pool: "Pool", note: "แผนตอนนี้", plan: "แผนต่อไป" };
+  const KINDS = { turn: "ทั้ง activation", choice: "ตัวเลือกระหว่างเล่น", move: "เดิน", action: "แอคชัน", response: "Response", squad: "จัดทีม", pool: "สร้าง pool 4/12", pick: "เลือก 3/9" };
+  const LABELS = { route: "เส้นทาง", do: "คำสั่ง", then: "ขั้นถัดไป", pick: "เลือก", review: "ทบทวนแผน", move: "ไปที่", tactic: "ใช้การ์ด", use: "ใช้การ์ด", command: "Command", primary: "แอคชันหลัก", squad: "ทีม", pool: "Pool", note: "แผนตอนนี้", plan: "แผนต่อไป" };
   const cardName = id => unitCard(id)?.name || tacticCard(id)?.name || id;
   function decisionValue(k, v) {
     if (v === null || v === undefined || v === "") return k === "move" ? "อยู่กับที่" : "ไม่ใช้";
+    if (k === "do" && Array.isArray(v)) return v.join(", ");
+    if (k === "then" && Array.isArray(v)) return v.map(b => `ถ้า ${b?.if}: ${[].concat(b?.do || []).join(", ")}${b?.then?.length ? ` (${decisionValue(k, b.then)})` : ""}`).join(" / ");
     if (k === "move" && Array.isArray(v)) return `ช่อง (${v.join(", ")})`;
     if ((k === "tactic" || k === "use") && typeof v === "string") return cardName(v);
     if (v && typeof v === "object" && (v.units || v.deck)) return `${v.name ? v.name + ": " : ""}${(v.units || []).map(cardName).join(", ")}${v.deck?.length ? " | " + v.deck.map(cardName).join(", ") : ""}`;

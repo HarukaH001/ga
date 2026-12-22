@@ -47,4 +47,22 @@ test('Standing still, short moves and attack-then-Advance are listed on purpose,
   const free=[...(stay.ifAlive||[]),...(stay.ifKilled||[]),...(stay.after||[])];assert(free.some(o=>o.do==='end')&&free.some(o=>o.do.startsWith('mv:')),'the unused Advance is offered after the attack');
   assert(list.every(r=>/^R\d+ \[.+\] /.test(r.text)));assert(list.length>=12&&list.length<=30,String(list.length));
 });
+const charBody=()=>board(ctx,{fed:['red-comet-zaku','aerial','unicorn-gundam'],zeon:['gundam-epyon','gundam-vidar','pa-guntank'],active:'red-comet-zaku',hand:['crimson-execution'],unit:{energy:2},place:{'red-comet-zaku':[5,8],aerial:[5,10],'z:gundam-epyon':[5,4],'z:gundam-vidar':[7,6,{hp:6}]}});
+const check=(steps,then=[])=>S.check(charBody(),'fed',{do:steps,then}),ATK=`atk:red-comet-bazooka/${VID}`;
+test("The AI's own command ids are played before they are used; an impossible one comes back with the legal choices",()=>{
+  assert.match(check(['mv:0,0',ATK]).error,/"mv:0,0".*legal: /);assert.match(check(['mv']).error,/must also name/);assert.match(check([ATK,ATK]).error,/Primary Action/);
+  assert.match(check([ATK,'pick:0,0']).error,/not offered/);assert.match(check(['atk:sword/x']).error,/no weapon "sword"/);
+  assert.equal(check([ATK]).error,undefined);
+});
+test('A follow-up that cannot be played turns into a halt with the reason; good ones and unknown conditions are told apart',()=>{
+  const r=check([ATK],[{if:'killed',do:['mv:7,8'],then:[]},{if:'hp<=2',do:['mv:0,0'],then:[]},{if:'when lucky',do:['end'],then:[]},{if:'else',do:['mv:6,8','halt'],then:[]}]);
+  assert.equal(r.error,undefined);assert.deepEqual([...r.tree.then.map(b=>b.if)],['killed','hp<=2','else']);
+  assert.deepEqual([...r.tree.then[0].do],['mv:7,8']);assert.match(r.tree.then[1].do[0],/^halt .*mv:0,0/);assert.match(r.dropped.join(),/not a condition/);
+});
+test('Conditions read the target, another unit, a Critical and picked up tokens',()=>{
+  const before={me:5,a:8,b:4},s={units:[{id:'me',zone:'board',hp:5,upgrades:{speed:1}},{id:'a',zone:'board',hp:2},{id:'b',zone:'reserve',hp:9}],garrisons:[]},o=S.outcome(s,'me',{cmd:'atk:gun/a',before,crit:true,upgrades:{speed:0}}),is=c=>S.condition(c,o);
+  assert.equal(o.on,'a');for(const c of ['alive','hp<=2','hp = 2','killed:b','hp:b<=0','crit && hp<3','got:speed','else'])assert(is(c),c);
+  for(const c of ['killed','hp>=3','alive:b','got:shield','hp<=2 && killed','hp:nobody<=5'])assert(!is(c),c);
+  assert.equal(S.outcome(s,'me',{cmd:'atk:aoe/r2',before}).on,'a','an AoE speaks about the piece it hurt most');
+});
 console.log(`${n} AI route checks passed`);

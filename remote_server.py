@@ -285,6 +285,8 @@ def _harness(name):
 RULES += _harness("ai-rules.md") + _harness("ai-gameplan.md")
 
 PROMPTS = {
+    "turn": RULES + _harness("server/internal/ai/steps/turn.md"),
+    "choice": RULES + _harness("server/internal/ai/steps/choice.md"),
     "move": RULES + """
 Step now: your active unit's WHOLE ACTIVATION, decided in this one answer: the Advance hex, then an optional Tactic and Command, then the Primary Action. You command the whole activation: the engine carries out your answer and does NOT ask again mid-activation. The only exception: if a roll or effect makes your planned Primary Action impossible (e.g. your own Tactic defeated the target you planned to shoot), one short "action" question finishes the activation. A miss or a wound is NOT a reason to re-ask: every attack below states its dice paths - what success gains and what failure costs - and you chose the plan knowing both.
 First REVIEW your plan: compare "Your plan from earlier activations" with sinceYourLastActivation (the last events, both sides). One line: what went as planned, what went off, what that changes.
