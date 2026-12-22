@@ -576,16 +576,23 @@
   // its models, efforts and est. per-game cost. Guest: only the owner's allow list (the server enforces
   // that too). The per-game AI memory (plan/note) carries over: it is not provider-specific.
   function modelDialog(onSaved) {
-    status().then(now => {
-      if (!now) { ccNotice("<h2>AI is not reachable</h2><p>The game server did not answer.</p><form method='dialog'><button class='primary-btn'>OK</button></form>"); return; }
+    // The dialog opens before the server answers, and one at a time: taps during a slow status() must not stack popups.
+    if (document.querySelector(".ga-model-switch")) return;
+    const d = document.createElement("dialog");
+    d.className = "cc-dialog ga-model-switch";
+    d.innerHTML = `<form method="dialog"><h2>เปลี่ยน AI กลางเกม</h2><p>กำลังโหลด...</p><menu><button>ยกเลิก</button></menu></form>`;
+    d.addEventListener("close", () => d.remove());
+    document.body.appendChild(d);
+    d.showModal();
+    status().catch(() => null).then(now => {
+      if (!d.open) return; // cancelled while loading
+      if (!now) { d.close(); ccNotice("<h2>AI is not reachable</h2><p>The game server did not answer.</p><form method='dialog'><button class='primary-btn'>OK</button></form>"); return; }
       const owner = !!now.owner, esc = ccEsc;
       const providers = owner ? Object.keys(now.enabledProviders || {}).filter(p => now.enabledProviders[p]) : [...new Set((now.guestAllow || []).map(a => a[0]))];
       const modelsOf = p => owner ? (now.models?.[p] || []) : (now.guestAllow || []).filter(a => a[0] === p).map(a => a[1]);
-      if (!providers.length) { ccNotice("<h2>No other model available</h2><p>No other provider has a key saved (owner) and the allow list is empty (guest).</p><form method='dialog'><button class='primary-btn'>OK</button></form>"); return; }
+      if (!providers.length) { d.close(); ccNotice("<h2>No other model available</h2><p>No other provider has a key saved (owner) and the allow list is empty (guest).</p><form method='dialog'><button class='primary-btn'>OK</button></form>"); return; }
       const entry = (p, m) => (now.modelCatalog?.[p] || []).find(x => x.id === m);
       const curLabel = `${PROVIDERS[now.provider]?.label || now.provider} · ${now.model}${now.effort ? " · " + now.effort : ""}`;
-      const d = document.createElement("dialog");
-      d.className = "cc-dialog";
       d.innerHTML = `<form method="dialog"><h2>เปลี่ยน AI กลางเกม</h2>
         <p>ใช้ตั้งแต่ decision ถัดไป · ตอนนี้: <b>${esc(curLabel)}</b></p>
         <label>Provider <select name="provider">${providers.map(p => `<option value="${esc(p)}" ${p === now.provider ? "selected" : ""}>${esc(PROVIDERS[p]?.label || p)}</option>`).join("")}</select></label>
@@ -619,9 +626,6 @@
         const res = await post("/api/claude/settings", body);
         if (res?.ok) { d.close(); onSaved?.(); } else msg.textContent = res?.error || "บันทึกไม่ได้";
       };
-      d.addEventListener("close", () => d.parentNode && d.parentNode.removeChild(d));
-      document.body.appendChild(d);
-      d.showModal();
     });
   }
 
