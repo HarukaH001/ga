@@ -76,7 +76,6 @@ func TestDecisionBookkeepingPrompts(t *testing.T) {
 	for _, want := range []string{
 		"GROUNDING AND YOUR OWN BOOKKEEPING",
 		"roster is CLOSED",
-		"Wing Zero [EW]",
 		"engine prices your squad's combo at its CURRENT value",
 		"bank is the damage your unspent units still hold this Phase",
 		"idle is the price of doing nothing",
@@ -89,6 +88,9 @@ func TestDecisionBookkeepingPrompts(t *testing.T) {
 		if !strings.Contains(move, want) {
 			t.Fatalf("move prompt missing %q", want)
 		}
+	}
+	if strings.Contains(move, "Wing Zero") { // a past game's roster must not leak into this one: it is a real unit now
+		t.Fatal("move prompt names a unit from a past game")
 	}
 	if !strings.Contains(StepPrompts["action"], "dossier.idle/bank/engine price this last action") ||
 		!strings.Contains(StepPrompts["action"], `"ledger"`) {

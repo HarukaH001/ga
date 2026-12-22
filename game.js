@@ -5651,7 +5651,7 @@
         claudeAsk("response",{step:"response",attacker:who(decisionContext.attacker||pendingAttack?.attacker||activeUnit()),defenders:(decisionContext.defenders||[pendingAttack?.defender]).filter(Boolean).map(who),weapon:w?`${w.name} (Strength ${w.strength}${w.aoe?", AoE":""})`:undefined,numbers,
           cards:aiCards.map(c=>`${c.id}: ${c.name} [${c.timing}${c.trigger?" "+c.trigger:""}] - ${c.textEn||c.text}`),
           ifYouPass:claudeResponseStakes(pendingAttack?.defender,context.effectiveDamage)},answer=>{
-          const card=aiCards.find(c=>c.id===answer?.use);
+          const card=claudeCardChoice(aiCards,answer?.use);
           if(card)showAiTacticCard(card,()=>onPlay(card));else onSkip();
         });
         return;
@@ -6137,6 +6137,12 @@
 
   // --- VS CLAUDE: legal options for Claude and carrying out its answer ---
   function claudeActive(team) { return claudeMatch&&isAiTeam(team)&&team===aiTeam&&!!globalThis.GA_CLAUDE; }
+  // The offered card an answer names. Models copy the whole offered line ("id: Name [RESPONSE] - text") or the printed
+  // name; an exact-id match read those as a pass and the card was lost (5 of 25 plays, audit 2026-12-22).
+  function claudeCardChoice(cards,use) {
+    const t=String(use??"").trim().toLowerCase(),head=t.split(":")[0].trim();
+    return cards.find(c=>[t,head].includes(String(c.id).toLowerCase())||t===String(c.name).toLowerCase())||null;
+  }
   function claudeAsk(kind,payload,done) {
     const epoch=gameEpoch;claudeWaiting=true;document.body.classList.add("claude-thinking");
     globalThis.GA_CLAUDE.ask(kind,payload).catch(()=>null).then(answer=>{
@@ -6552,7 +6558,7 @@
     const me=aiTeam;
     return {units:state.units.filter(u=>u.zone!=="out").map(u=>({id:u.id,name:u.name,side:u.team===me?"you":"enemy",
       zone:u.zone==="board"?"board":u.zone,at:u.zone==="board"?[u.q,u.r]:null,hp:u.hp,max:u.maxHp,vp:u.vp??0})),
-      note:"Closed list: these are the only units in this game. Never plan around a name that is not here (the 2026-12-22 game planned 23 answers around a Wing Zero [EW] that never existed). Enemy reserve units can redeploy: plan against them, never invent one."};
+      note:"Closed list: these are the only units in this game. Never plan around a name that is not here. Enemy reserve units can redeploy: plan against them, never invent one."};
   }
   // The squad's own combo priced as it stands now: what its Energy, Upgrades, cards and
   // printed abilities are worth this turn. A combo at 0 is three expensive bodies.
