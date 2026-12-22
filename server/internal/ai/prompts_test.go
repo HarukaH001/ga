@@ -67,6 +67,47 @@ func TestStepPromptsAllKinds(t *testing.T) {
 	}
 }
 
+// After the 2026-12-22 loss (22-66 as Londo Bell): the model planned around units that were
+// not in the game and repeated intents it never executed. The prompts must carry the closed
+// roster, the squad engine, the damage bank, the idle price, the plan ledger and the grounding
+// warning, and the activation answers must hand the ledger back.
+func TestDecisionBookkeepingPrompts(t *testing.T) {
+	move := StepPrompts["move"]
+	for _, want := range []string{
+		"GROUNDING AND YOUR OWN BOOKKEEPING",
+		"roster is CLOSED",
+		"Wing Zero [EW]",
+		"engine prices your squad's combo at its CURRENT value",
+		"bank is the damage your unspent units still hold this Phase",
+		"idle is the price of doing nothing",
+		"roles is your own counters",
+		"upgradeValue is what one more token is worth",
+		"ledger is the plan you wrote in earlier answers",
+		"planAudit",
+		`"ledger": [{"unit": "<your unit id>"`,
+	} {
+		if !strings.Contains(move, want) {
+			t.Fatalf("move prompt missing %q", want)
+		}
+	}
+	if !strings.Contains(StepPrompts["action"], "dossier.idle/bank/engine price this last action") ||
+		!strings.Contains(StepPrompts["action"], `"ledger"`) {
+		t.Fatal("action prompt does not price the final action or ask for the ledger")
+	}
+	rules := Rules()
+	for _, want := range []string{
+		"Engine accounting (added 2026-12-22)",
+		"Damage bank (added 2026-12-22)",
+		"Idle price (added 2026-12-22)",
+		"Its own ledger (2026-12-22",
+		"they are examples, not your roster",
+	} {
+		if !strings.Contains(rules, want) {
+			t.Fatalf("Rules() missing %q", want)
+		}
+	}
+}
+
 func TestRulesDeterministic(t *testing.T) {
 	first := Rules()
 	for i := 0; i < 50; i++ {

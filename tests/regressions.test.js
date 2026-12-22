@@ -31,7 +31,7 @@ function harness(factions={fed:'white-devil',zeon:'zeon'}){
   resolvePendingUnitDamage:(pending,cb)=>{const defeated=E.defeatUnit(state,pending.target,pending.scoringTeam,pending.penaltyOrder);cb?.({...pending,defeated});},
   damageUnitResolved:(source,target,amount,label,sourceType='direct',cb,order)=>{const to={q:target.q,r:target.r};const applied=E.applyDamage(target,amount,{sourceType});const scoringTeam=source?.team&&source.team!==target.team?source.team:(target.team==='fed'?'zeon':'fed');const defeated=E.defeatUnit(state,target,scoringTeam,order);cb?.({...applied,defeated,to});return {...applied,defeated,to};},
   applyDebuff:(u,k)=>{if(u.weapons)u.statuses[k]=true;},
-  claudeActive:()=>false,claudePlan:null,timedOut:()=>false,
+  claudeActive:()=>false,claudePlan:null,timedOut:()=>false,claudeIntentDone:()=>{},
  };
  vm.createContext(c);
  // RND/cmdRecord are defined INSIDE the context so their Math binds to the context's Math,

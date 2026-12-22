@@ -33,7 +33,7 @@ console.log('✓ attack options and hex danger show Challenge swaps (own ability
   // pa-guntank is on fed in this squad; make it the AI's ally of Gundam for this case
   tank.team=g.team;foe.team=g.team==='fed'?'zeon':'fed';
   let asked=null,answer={use:'C0'};
-  Object.assign(c,{featureAt:()=>null,timedOut:()=>false,claudeActive:t=>t===g.team,claudeAsk:(k,p,cb)=>{asked={k,p};cb(answer);},uniCombatBlocked:()=>false,responseCardReady:()=>false,
+  Object.assign(c,{featureAt:()=>null,timedOut:()=>false,claudeActive:t=>t===g.team,claudeMeterFor:()=>({chalOffered:0,chalTaken:0,chalPassed:0}),claudeAsk:(k,p,cb)=>{asked={k,p};cb(answer);},uniCombatBlocked:()=>false,responseCardReady:()=>false,
     addLog(){},renderAll(){},clearAdvanceUndo(){},afterUnitMove:(u,w,cb)=>cb(),showAiTacticCard:(k,cb)=>cb(),useResponse(){},exChoose(){throw new Error('bot rule used');}});
   vm.runInContext(src.slice(src.indexOf('  function exOfferChallenge('),src.indexOf('\n  function ',src.indexOf('  function exOfferChallenge(')+1)),c);
   const w=foe.weapons[0];let targets=[tank],done=false;
