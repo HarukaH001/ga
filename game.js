@@ -10,7 +10,14 @@
   // the same result. The record carries both (match-history buildRecord -> commands/rand).
   const CMD = { on: false, replay: false, log: [], tape: [], ti: 0 };
   // RND: THE one randomness source for this game. Never call Math.random directly.
+  // Online match (online.js): both browsers run this same game from one seed and replay each other's clicks.
+  let online=null;  // {seat:"fed"|"zeon", rng:uint32}
+  function seededRandom(){ // mulberry32: its whole state is one number, so a resync can carry it
+    let t=online.rng=(online.rng+0x6D2B79F5)>>>0;
+    t=Math.imul(t^(t>>>15),t|1);t^=t+Math.imul(t^(t>>>7),t|61);return ((t^(t>>>14))>>>0)/4294967296;
+  }
   function RND() {
+    if(online)return seededRandom();
     if (!CMD.on) return Math.random();
     if (CMD.replay) {
       if (CMD.ti >= CMD.tape.length) return Math.random(); // tape exhausted: degrade, never crash
@@ -281,7 +288,7 @@
     const types=["shield","speed","strength"],initial={...unit.upgrades},totals=Object.fromEntries(types.map(t=>[t,(unit.upgrades[t]||0)+(target.upgrades[t]||0)])),draft={...initial};
     const apply=()=>{spend();for(const t of types){const delta=draft[t]-initial[t];if(delta>0)E.transferUpgrade(target,unit,t,delta);else if(delta<0)E.transferUpgrade(unit,target,t,-delta);}addLog(`Material Transfer: ${unit.name} ↔ ${target.name}`);closeModal();renderAll();};
     if(isAiTeam(unit.team)){draft.strength=0;draft.speed=Math.min(1,totals.speed);draft.shield=Math.min(2,totals.shield);apply();return;}
-    const modal=ensureModal();const render=()=>{modal.innerHTML=`<div class="modal-card"><span class="eyebrow">MATERIAL TRANSFER</span><h2>${unit.name} ↔ ${target.name}</h2><p>จัดสรร Upgrade โดยยอดรวมแต่ละประเภทไม่เปลี่ยน</p>${types.map(t=>`<div class="modal-actions"><button class="action-btn" data-transfer="${t}:1" ${draft[t]>=totals[t]?"disabled":""}>‹</button><span>${draft[t]} · ${t.toUpperCase()} · ${totals[t]-draft[t]}</span><button class="action-btn" data-transfer="${t}:-1" ${draft[t]<=0?"disabled":""}>›</button></div>`).join("")}<div class="modal-actions"><button class="primary-btn" data-transfer-confirm>Confirm</button><button class="action-btn" data-transfer-cancel>Cancel</button></div></div>`;modal.classList.add("show");lockResolutionModal(modal);modal.querySelectorAll("[data-transfer]").forEach(b=>b.onclick=()=>{const [t,d]=b.dataset.transfer.split(":");draft[t]=Math.max(0,Math.min(totals[t],draft[t]+Number(d)));render();});modal.querySelector("[data-transfer-confirm]").onclick=apply;modal.querySelector("[data-transfer-cancel]").onclick=()=>{closeModal();renderAll();};};render();
+    const modal=ensureModal();modal.dataset.owner=unit.team;const render=()=>{modal.innerHTML=`<div class="modal-card"><span class="eyebrow">MATERIAL TRANSFER</span><h2>${unit.name} ↔ ${target.name}</h2><p>จัดสรร Upgrade โดยยอดรวมแต่ละประเภทไม่เปลี่ยน</p>${types.map(t=>`<div class="modal-actions"><button class="action-btn" data-transfer="${t}:1" ${draft[t]>=totals[t]?"disabled":""}>‹</button><span>${draft[t]} · ${t.toUpperCase()} · ${totals[t]-draft[t]}</span><button class="action-btn" data-transfer="${t}:-1" ${draft[t]<=0?"disabled":""}>›</button></div>`).join("")}<div class="modal-actions"><button class="primary-btn" data-transfer-confirm>Confirm</button><button class="action-btn" data-transfer-cancel>Cancel</button></div></div>`;modal.classList.add("show");lockResolutionModal(modal);modal.querySelectorAll("[data-transfer]").forEach(b=>b.onclick=()=>{const [t,d]=b.dataset.transfer.split(":");draft[t]=Math.max(0,Math.min(totals[t],draft[t]+Number(d)));render();});modal.querySelector("[data-transfer-confirm]").onclick=apply;modal.querySelector("[data-transfer-cancel]").onclick=()=>{closeModal();renderAll();};};render();
   }
   function uniCommandIssue(card,unit){
     if(card.id==="full-system-burn"&&!unit.londoBell)return "Londo Bell only";
@@ -316,7 +323,7 @@
     const classifications=targets.map(t=>E.attackResultFromDice(state,attacker,t,weapon,result.dice).results);
     const choices=result.dice.map((d,i)=>i).filter(i=>classifications.every(r=>r[i]==="miss"));if(!choices.length){done();return;}
     const card=getTactic("target-reacquisition",attacker.team),apply=indices=>{if(!indices.length){done();return;}useResponse(card);const dice=[...result.dice];indices.forEach(i=>dice[i]=Math.floor(RND()*10)+1);const fresh=E.attackResultFromDice(state,attacker,defender,weapon,dice,{criticalEffectsDisabled:result.criticalEffectsDisabled});Object.assign(result,{dice:fresh.dice,results:fresh.results,hits:fresh.hits,criticals:fresh.criticals,damage:fresh.damage,criticalBonusDamage:fresh.criticalBonusDamage});if(result.sharedThreshold)result.aoeDisplay=sharedAoeDiceDisplay(attacker,weapon,result.dice,targets);if(indices.length>=3&&state.tacticDecks[attacker.team].length){state.hands[attacker.team].push(state.tacticDecks[attacker.team].shift());addLog("Target Reacquisition: Draw 1");}lastDice=result;addLog(`Target Reacquisition: Reroll ${indices.length}`);renderAll();showDiceRoll(result,"TARGET REACQUISITION",done,{sharedThreshold:!!result.sharedThreshold,aoeDisplay:result.aoeDisplay,manualClose:!isAiTeam(attacker.team),aiRoll:isAiTeam(attacker.team)});};
-    openResponse([card],()=>{closeModal();if(isAiTeam(attacker.team)){apply(choices);return;}const selected=new Set(choices),modal=ensureModal();modal.innerHTML=`<div class="modal-card newtype-modal"><h2>Target Reacquisition</h2><p>เลือก Miss ที่ต้องการทอยใหม่</p><div class="reroll-picker">${choices.map(i=>`<button class="selected" data-reacq="${i}"><span class="die miss">${result.dice[i]}</span><small>Die ${i+1}</small></button>`).join("")}</div><div class="modal-actions"><button class="primary-btn" data-reacq-confirm>Confirm Reroll</button><button class="action-btn" data-reacq-cancel>Cancel</button></div></div>`;modal.classList.add("show");lockResolutionModal(modal);modal.querySelectorAll("[data-reacq]").forEach(b=>b.onclick=()=>{const i=Number(b.dataset.reacq);if(selected.has(i))selected.delete(i);else selected.add(i);b.classList.toggle("selected",selected.has(i));});modal.querySelector("[data-reacq-confirm]").onclick=()=>{closeModal();apply([...selected]);};modal.querySelector("[data-reacq-cancel]").onclick=()=>{closeModal();done();};},done,{attacker,defenders:targets,misses:choices.length,damage:result.damage});
+    openResponse([card],()=>{closeModal();if(isAiTeam(attacker.team)){apply(choices);return;}const selected=new Set(choices),modal=ensureModal();modal.dataset.owner=attacker.team;modal.innerHTML=`<div class="modal-card newtype-modal"><h2>Target Reacquisition</h2><p>เลือก Miss ที่ต้องการทอยใหม่</p><div class="reroll-picker">${choices.map(i=>`<button class="selected" data-reacq="${i}"><span class="die miss">${result.dice[i]}</span><small>Die ${i+1}</small></button>`).join("")}</div><div class="modal-actions"><button class="primary-btn" data-reacq-confirm>Confirm Reroll</button><button class="action-btn" data-reacq-cancel>Cancel</button></div></div>`;modal.classList.add("show");lockResolutionModal(modal);modal.querySelectorAll("[data-reacq]").forEach(b=>b.onclick=()=>{const i=Number(b.dataset.reacq);if(selected.has(i))selected.delete(i);else selected.add(i);b.classList.toggle("selected",selected.has(i));});modal.querySelector("[data-reacq-confirm]").onclick=()=>{closeModal();apply([...selected]);};modal.querySelector("[data-reacq-cancel]").onclick=()=>{closeModal();done();};},done,{attacker,defenders:targets,misses:choices.length,damage:result.damage});
   }
   function exUnitId(unit){return unit?.originalId||unit?.id;}
   function exChoose(owner,options,label,onChoose,onSkip=null,format=x=>x.name||`${x.q},${x.r}`,score=x=>0,skipLabel="‹ Back / Skip"){
@@ -333,7 +340,7 @@
       CMD.replay=false;CMD.stopped="choice mismatch at "+label;
     }
     if(isAiTeam(owner)){const sorted=options.slice().sort((a,b)=>score(b)-score(a));onChoose(sorted[0]);return true;}
-    const modal=ensureModal();
+    const modal=ensureModal();modal.dataset.owner=owner;
     modal.innerHTML=`<div class="modal-card"><span class="eyebrow">${label}</span><h2>เลือก / SELECT</h2><div class="modal-actions">${options.map((x,i)=>`<button class="primary-btn" data-ex-choice="${i}">${format(x)}</button>`).join("")}${onSkip?`<button class="action-btn" data-ex-skip>${skipLabel}</button>`:""}</div></div>`;
     modal.classList.add("show");lockResolutionModal(modal);
     modal.querySelectorAll("[data-ex-choice]").forEach(btn=>btn.addEventListener("click",()=>{closeModal();const i=Number(btn.dataset.exChoice);cmdRecord({t:"choose",label,keys:options.map(x=>String(x.id??format(x))),i});onChoose(options[i]);}));
@@ -519,7 +526,7 @@
     exConfirmPermet(aerial,dice,apply,skip,allDice);
   }
   function exConfirmPermet(aerial,dice,apply,skip,allDice=dice){
-    const modal=ensureModal();let selected=null;let closed=false;
+    const modal=ensureModal();modal.dataset.owner=aerial.team;let selected=null;let closed=false;
     modal.innerHTML=`<div class="modal-card newtype-modal permet-modal"><span class="eyebrow">RESPONSE · AFTER ATTACK ROLL</span><div class="permet-source"><img class="permet-source-icon" src="${aerial.icon||"assets/icons/icon-aerial.png"}" alt="Aerial"><div><h2>PERMET BURST</h2><p>⚡ ENERGY COST 1 · ${aerial.name}</p></div></div><div class="permet-energy"><span>Energy: <strong>${aerial.energy}</strong></span><span>After use: <strong>${aerial.energy-1}</strong></span></div><p data-permet-status aria-live="polite">Select a die to change to Critical.</p><div class="reroll-picker">${allDice.map(x=>`<button type="button" ${x.result==="critical"?'disabled title="Already Critical"':`data-permet-die="${x.i}"`} aria-pressed="false" aria-label="Die ${x.i+1}: ${x.d} (${x.result})"><span class="die ${x.result}">${x.d}</span><small>Die ${x.i+1} · ${x.result.toUpperCase()}</small></button>`).join("")}</div><div class="modal-actions"><button class="action-btn" data-permet-skip>Skip Ability</button><button class="primary-btn" data-permet-confirm disabled>Confirm</button></div></div>`;
     modal.classList.add("show");lockResolutionModal(modal,"[data-permet-die]");
     const confirm=modal.querySelector("[data-permet-confirm]"),buttons=modal.querySelectorAll("[data-permet-die]"),status=modal.querySelector("[data-permet-status]");
@@ -561,7 +568,7 @@
       showDiceRoll(result,"INSPIRING PRESENCE",done,{sharedThreshold:!!result.sharedThreshold,aoeDisplay:result.aoeDisplay,manualClose:!isAiTeam(attacker.team),aiRoll:isAiTeam(attacker.team)});
     };
     if(isAiTeam(attacker.team)){apply(misses);return;}
-    const selected=new Set(misses.slice(0,3)),modal=ensureModal();
+    const selected=new Set(misses.slice(0,3)),modal=ensureModal();modal.dataset.owner=attacker.team;
     const render=()=>{modal.innerHTML=`<div class="modal-card newtype-modal"><h2>Inspiring Presence</h2><p>เลือก Miss ที่ต้องการทอยใหม่ (สูงสุด 3 ลูก)</p><div class="reroll-picker">${misses.map(i=>`<button class="${selected.has(i)?"selected":""}" data-inspire="${i}"><span class="die miss">${result.dice[i]}</span><small>Die ${i+1}</small></button>`).join("")}</div><div class="modal-actions"><button class="primary-btn" data-inspire-confirm>Reroll ${selected.size}</button><button class="action-btn" data-inspire-skip>Skip</button></div></div>`;
       modal.classList.add("show");lockResolutionModal(modal);
       modal.querySelectorAll("[data-inspire]").forEach(b=>b.onclick=()=>{const i=Number(b.dataset.inspire);if(selected.has(i))selected.delete(i);else if(selected.size<3)selected.add(i);render();});
@@ -1243,7 +1250,7 @@
       const selected=A.chooseUpgrade(target,false);
       apply(choices.includes(selected)?selected:choices[0]);return true;
     }
-    const modal=ensureModal();
+    const modal=ensureModal();modal.dataset.owner=ownerTeam;
     modal.innerHTML=`<div class="modal-card"><span class="eyebrow">${label.toUpperCase()} // DESTROY UPGRADE</span><h2>เลือก Upgrade ที่จะทำลาย</h2><p>${target.name} — ฝ่ายที่ใช้การ์ดเป็นผู้เลือก Upgrade 1 ใบ</p><div class="modal-actions">${choices.map(type=>`<button class="primary-btn" data-tactic-upgrade="${type}">${type.toUpperCase()} · ${target.upgrades[type]}</button>`).join("")}</div></div>`;
     modal.classList.add("show");lockResolutionModal(modal);
     modal.querySelectorAll("[data-tactic-upgrade]").forEach(button=>button.addEventListener("click",()=>apply(button.dataset.tacticUpgrade)));
@@ -1293,7 +1300,7 @@
           resolveWith(defender);return;
         }
         closeModal();
-        const modal=ensureModal();
+        const modal=ensureModal();modal.dataset.owner=defendingTeam;
         modal.innerHTML=`<div class="modal-card"><span class="eyebrow">NEUTRALIZE // DEFENDER</span><h2>เลือก Unit ฝ่ายป้องกัน</h2><p>Unit ที่เลือกจะได้รับ Damage -2 จากการโจมตีครั้งนี้ และทำลาย Upgrade 1 ใบบนผู้โจมตี</p><div class="modal-actions">${defenders.map(unit=>`<button class="primary-btn" data-neutralize-defender="${unit.id}">${unit.name}</button>`).join("")}</div></div>`;
         modal.classList.add("show");lockResolutionModal(modal);
         modal.querySelectorAll("[data-neutralize-defender]").forEach(button=>button.addEventListener("click",()=>{
@@ -1369,7 +1376,7 @@
       capture(choice);return;
     }
     if(objectives.length===1){capture(objectives[0]);return;}
-    const modal=ensureModal();
+    const modal=ensureModal();modal.dataset.owner=attacker.team;
     modal.innerHTML=`<div class="modal-card"><span class="eyebrow">CLAIMING VENGEANCE // AFTER ATTACK ROLL</span><h2>เลือก Objective 1 จุด</h2><p>Objective ที่ Target ยืนอยู่หรือติดกันจะกลายเป็นของฝ่ายคุณทันที โดยไม่ต้อง Neutralize ก่อน</p><div class="modal-actions">${objectives.map(objective=>`<button class="primary-btn" data-claim-objective="${objective.id}">${objective.id} · ${objective.owner?teamMeta(objective.owner).short:"NEUTRAL"}</button>`).join("")}</div></div>`;
     modal.classList.add("show");lockResolutionModal(modal);
     modal.querySelectorAll("[data-claim-objective]").forEach(button=>button.addEventListener("click",()=>capture(objectives.find(objective=>objective.id===button.dataset.claimObjective))));
@@ -1416,7 +1423,7 @@
       if(candidates.length===1||isAiTeam(defendingTeam)||["formation-defense","defensive-matrix"].includes(card.id)){
         apply(isAiTeam(defendingTeam)?candidates.slice().sort((a,b)=>benefit(card.id,b)-benefit(card.id,a))[0]:candidates[0]);return;
       }
-      closeModal();const modal=ensureModal();
+      closeModal();const modal=ensureModal();modal.dataset.owner=defendingTeam;
       modal.innerHTML=`<div class="modal-card"><span class="eyebrow">${(card.name||card.id).toUpperCase()} // AFTER ATTACK ROLL</span><h2>เลือก Defender ที่จะป้องกัน</h2><p>${card.name} ลด Damage ให้ Defender เพียง 1 ตัวในการโจมตีครั้งนี้</p><div class="modal-actions">${candidates.map(entry=>`<button class="primary-btn" data-quick-block="${entry.target.id}">${entry.target.name||"Garrison"} · Damage ${entry.result.damage} · -${reductionFor(card.id,entry)}</button>`).join("")}</div></div>`;
       modal.classList.add("show");lockResolutionModal(modal);
       modal.querySelectorAll("[data-quick-block]").forEach(button=>button.addEventListener("click",()=>apply(candidates.find(entry=>entry.target.id===button.dataset.quickBlock))));
@@ -1785,6 +1792,16 @@
       aiTeam=nextMode==="ai"?"zeon":null;
       leaveTitle(()=>{resetGame();if(nextMode==="ai")gameShell?.focus();});
     };
+    // Online: the room fixes factions, scenario and dice; restore = {body,rng} rejoins from the host's last snapshot.
+    Object.assign(globalThis.GA_ONLINE_GAME||={},{start({seat,seed,startedAt,factions,scenario,restore}){
+      if(!document.body.classList.contains("title-active"))return;
+      online={seat,rng:seed>>>0,startedAt};matchMode="hotseat";matchAiMode="normal";humanTeam=null;aiTeam=null;matchFactions={...factions};
+      claudeMatch=false;ccClock=false;ccEnforce=false;trainingNext=false;
+      selectedScenarioId=D.maps?.[scenario]?scenario:"sleeping-leviathan";D.map=D.maps?.[selectedScenarioId]||D.map;
+      factionSelect?.classList.remove("show");scenarioSelect?.classList.remove("show");
+      if(restore){online.rng=restore.rng;restoreGame(restore.body,{fromTitle:true});}
+      else leaveTitle(resetGame);
+    }});
     // Also used by CONTINUE (a saved game), which sets the match itself.
     leaveTitle=start=>{
       if(screen.classList.contains("leaving"))return;
@@ -2263,6 +2280,7 @@
 
   function returnToTitle() {
     gameEpoch+=1;
+    if(online){online=null;globalThis.GA_ONLINE?.left();}
     trainingNext=false;undoStack=[];pins=[];replayBuf.length=0;replayMode=false;
     CMD.on=true;CMD.replay=false;CMD.log=[];CMD.tape=[];CMD.ti=0; // every real game records its commands and dice (re-run support)
     claudeMatch=false;ccClock=false;ccEnforce=false;claudePlan=null;claudeForecast=null;claudeForecastStreak=0;claudeWaiting=false;document.body.classList.remove("claude-thinking");
@@ -2373,6 +2391,7 @@
     state.aiMode = matchMode==="ai"?matchAiMode:"normal";
     state.training=trainingNext;state.startedAt=Date.now();
     if(!CMD.replay){ replayBuf=[]; CMD.on=true; CMD.replay=false; CMD.log=[]; CMD.tape=[]; CMD.ti=0; }
+    if(online){CMD.on=false;state.startedAt=online.startedAt;}
     undoStack=[];pins=[];
     lastDice = null;
     mode = null;
@@ -2425,7 +2444,7 @@
       const result=state.initialInitiative,roll=result.rolls.at(-1);
       const text=result.rolls.map(r=>`${r.fed} vs ${r.zeon}`).join(" → ");
       addLog(`INITIATIVE ROLL: ${text} · ${teamName(result.winner)} starts`);renderAll();
-      const modal=ensureModal();modal.innerHTML=`<div class="modal-card"><span class="eyebrow">INITIATIVE ROLL · D10</span><h2>${result.winner==="fed"?"PLAYER 1":"PLAYER 2"} STARTS</h2><p>PLAYER 1 (${teamName("fed")}) ${roll.fed} · PLAYER 2 (${teamName("zeon")}) ${roll.zeon}</p><p>${result.rolls.length>1?`Tie rolls: ${text}`:""}</p><div class="modal-actions"><button class="primary-btn" id="initiative-continue">CONTINUE</button></div></div>`;modal.classList.add("show");lockResolutionModal(modal);modal.querySelector("#initiative-continue").onclick=()=>{closeModal();startActivation(true);};return;
+      const modal=ensureModal();modal.dataset.owner="fed";modal.innerHTML=`<div class="modal-card"><span class="eyebrow">INITIATIVE ROLL · D10</span><h2>${result.winner==="fed"?"PLAYER 1":"PLAYER 2"} STARTS</h2><p>PLAYER 1 (${teamName("fed")}) ${roll.fed} · PLAYER 2 (${teamName("zeon")}) ${roll.zeon}</p><p>${result.rolls.length>1?`Tie rolls: ${text}`:""}</p><div class="modal-actions"><button class="primary-btn" id="initiative-continue">CONTINUE</button></div></div>`;modal.classList.add("show");lockResolutionModal(modal);modal.querySelector("#initiative-continue").onclick=()=>{closeModal();startActivation(true);};return;
     }
     let deployed = false;
     // Shattered Vortex: two Bases per side; the player picks which one this unit deploys from.
@@ -2483,6 +2502,7 @@
   }
 
   function showPassOverlay(unit, first) {
+    if(online){$("#pass-overlay").classList.remove("show");setPassControlLock(false);focusCameraOnUnit(unit);return;}
     const overlay = $("#pass-overlay");
     overlay.innerHTML = `<div class="pass-card" style="--team:${sideColor(unit.team)}">
       <span class="eyebrow">${first ? "MISSION START" : "HOT-SEAT // PASS CONTROL"}</span>
@@ -3289,7 +3309,7 @@
 
   function renderHand() {
     const unit=activeUnit(); if (!unit) return;
-    const handTeam=matchMode==="ai"?humanTeam:unit.team;
+    const handTeam=online?online.seat:matchMode==="ai"?humanTeam:unit.team;
     if(!handTeam)return;
     const deckSize=E.tacticDeckSize(factionForSide(handTeam));
     $("#hand-title").textContent=`${teamName(handTeam)} · ${matchMode==="ai"?"YOUR ":""}HAND ${state.hands[handTeam].length} / ${deckSize}`;
@@ -3539,7 +3559,7 @@
       showDiceRoll(rerollView,"NEWTYPE INSTINCTS",onComplete,{manualClose:!isAiTeam(attacker.team),aiRoll:isAiTeam(attacker.team)});
       return;
     }
-    const modal=ensureModal();
+    const modal=ensureModal();modal.dataset.owner=attacker.team;
     modal.innerHTML=`<div class="modal-card newtype-modal"><span class="eyebrow">ONGOING // AFTER ATTACK ROLL</span><h2>Newtype Instincts</h2><p>เลือกทอยใหม่ได้ 1 ลูกเฉพาะลูกที่พลาด (Miss) หรือเก็บผลเดิมไว้</p><div class="reroll-picker">${choices.map(index=>`<button data-reroll-index="${index}" aria-label="ทอยลูกที่ ${index+1} ผล ${result.dice[index]} ใหม่"><span class="die ${result.results[index]}">${result.dice[index]}</span><small>ลูกที่ ${index+1} · REROLL</small></button>`).join("")}</div><div class="modal-actions"><button class="action-btn" id="skip-newtype">ไม่ทอยใหม่ <span>KEEP ROLL</span></button></div></div>`;
     modal.classList.add("show");lockResolutionModal(modal);
     modal.querySelectorAll("[data-reroll-index]").forEach(button=>button.addEventListener("click",()=>{
@@ -4514,7 +4534,7 @@
       const selected=A.chooseUpgrade(defender,false);
       destroyUpgradeToken(defender,choices.includes(selected)?selected:choices[0],weapon.name);renderAll();onComplete();return;
     }
-    const modal=ensureModal();
+    const modal=ensureModal();modal.dataset.owner=attacker.team;
     modal.innerHTML=`<div class="modal-card"><span class="eyebrow">${weapon.name.toUpperCase()} // AFTER ATTACK ROLL</span><h2>เลือก Upgrade Token ที่จะทำลาย</h2><p>${defender.name} มี Upgrade หลายชนิด — Heat Hawk ทำลายได้ 1 ชิ้น</p><div class="modal-actions">${choices.map(type=>`<button class="primary-btn" data-weapon-upgrade="${type}">${type.toUpperCase()} · ${defender.upgrades[type]}</button>`).join("")}</div></div>`;
     modal.classList.add("show");lockResolutionModal(modal);
     modal.querySelectorAll("[data-weapon-upgrade]").forEach(button=>button.addEventListener("click",()=>{
@@ -4660,7 +4680,7 @@
       const selected=A.chooseUpgrade(defender,false);
       apply(choices.includes(selected)?selected:choices[0]);return;
     }
-    const modal=ensureModal();
+    const modal=ensureModal();modal.dataset.owner=attacker.team;
     modal.innerHTML=`<div class="modal-card"><span class="eyebrow">CHECKMATE // AFTER ATTACK ROLL</span><h2>เลือก Upgrade ที่จะทำลาย</h2><p>${defender.name} — Checkmate ทำลาย Upgrade 1 ชิ้นบนเป้าหมาย</p><div class="modal-actions">${choices.map(type=>`<button class="primary-btn" data-checkmate-upgrade="${type}">${type.toUpperCase()} · ${defender.upgrades[type]}</button>`).join("")}</div></div>`;
     modal.classList.add("show");lockResolutionModal(modal);
     modal.querySelectorAll("[data-checkmate-upgrade]").forEach(button=>button.addEventListener("click",()=>apply(button.dataset.checkmateUpgrade)));
@@ -4901,7 +4921,7 @@
       if(mode?.type==="select-garrison")scheduleAiResolveMode();
       return;
     }
-    const modal=ensureModal();
+    const modal=ensureModal();modal.dataset.owner=unit.team;
     modal.innerHTML=`<div class="modal-card tactic-confirm-modal"><div class="tactic-confirm-layout"><img class="modal-card-image" src="${globalThis.GA_I18N?.cardPath(unit.card)||unit.card}" alt="Unit Card ${unit.name}"><div><span class="eyebrow">CRITICAL // AFTER DASH</span><h2>240mm Low-Recoil Cannon</h2><p>ช่วยเหลือ Garrison ฝ่ายเดียวกันใน Range 1 โดยใช้ Timeline 0 หรือข้ามเอฟเฟกต์นี้</p><div class="modal-actions"><button class="primary-btn" id="confirm-critical-rescue">Rescue</button><button class="action-btn" id="skip-critical-rescue">ข้าม</button></div></div></div></div>`;
     modal.classList.add("show");lockResolutionModal(modal);
     modal.querySelector("#confirm-critical-rescue").addEventListener("click",()=>{closeModal();rescueGarrison(unit,1,false,null,onComplete);});
@@ -5103,7 +5123,7 @@
         const choice=returnOptions.slice().sort((a,b)=>(b.weapon.strength-b.weapon.timeline*.35)-(a.weapon.strength-a.weapon.timeline*.35))[0];
         addLog(`AI · Return Fire เลือก ${choice.unit.name} · ${choice.weapon.name}`);renderAll();fireReturnWeapon(choice.unit,choice.weapon);return;
       }
-      const modal=ensureModal();
+      const modal=ensureModal();modal.dataset.owner=tacticOwner(card);
       modal.innerHTML=`<div class="modal-card"><span class="eyebrow">RETURN FIRE // CHOOSE UNIT & WEAPON</span><h2>เลือกผู้ยิงกลับ</h2><p>เลือกยูนิตที่ได้รับ Combat Damage trigger และอาวุธที่โจมตี ${attacker.name} ได้</p><div class="modal-actions">${returnOptions.map((choice,index)=>`<button class="primary-btn" data-return-option="${index}">${choice.unit.name} · ${choice.weapon.name} · TL ${Math.max(0,choice.weapon.timeline-1)}</button>`).join("")}</div></div>`;
       modal.classList.add("show");lockResolutionModal(modal);
       modal.querySelectorAll("[data-return-option]").forEach(button=>button.addEventListener("click",()=>{
@@ -5279,7 +5299,7 @@
       const type=A.chooseUpgrade(target,true);
       onChoose();grantUpgrade(target,type,1);addLog(`AI · White Base Unity: ${target.name} ได้รับ ${type.toUpperCase()} Upgrade 1`);renderAll();return;
     }
-    const modal=ensureModal();
+    const modal=ensureModal();modal.dataset.owner=activeUnit()?.team;
     modal.innerHTML=`<div class="modal-card"><span class="eyebrow">WHITE BASE UNITY</span><h2>เลือก Upgrade ให้ ${target.name}</h2><div class="modal-actions">${["shield","speed","strength"].map(type=>`<button class="primary-btn" data-white-base-upgrade="${type}">${type.toUpperCase()}</button>`).join("")}<button class="action-btn" id="cancel-white-base">ยกเลิก</button></div></div>`;
     modal.classList.add("show");lockResolutionModal(modal);
     modal.querySelectorAll("[data-white-base-upgrade]").forEach(button=>button.addEventListener("click",()=>{onChoose();grantUpgrade(target,button.dataset.whiteBaseUpgrade,1);addLog(`White Base Unity: ${target.name} ได้รับ ${button.dataset.whiteBaseUpgrade.toUpperCase()} Upgrade 1`);closeModal();renderAll();}));
@@ -5300,7 +5320,7 @@
       const repaired=Math.min(2,ally.maxHp-ally.hp);ally.hp+=repaired;
       addLog(`AI · Rescue the Mechanics: ${ally.name} ซ่อมแซม Damage ${repaired}`);renderAll();onComplete();return;
     }
-    const modal=ensureModal();
+    const modal=ensureModal();modal.dataset.owner=unit.team;
     modal.innerHTML=`<div class="modal-card tactic-confirm-modal"><div class="tactic-confirm-layout"><img class="modal-card-image" src="${globalThis.GA_I18N?.cardPath(unit.card)||unit.card}" alt="Unit Card ${unit.name}"><div><span class="eyebrow">UNIT RESPONSE // AFTER RESCUE</span><h2>Rescue the Mechanics</h2><p>${globalThis.GA_I18N?.language === "en" ? (unit.response.textEn || unit.response.text) : unit.response.text}${englishCardText(unit.response)}</p><div class="modal-actions"><button class="primary-btn" id="confirm-rescue-mechanics">ใช้ Response</button><button class="action-btn" id="skip-rescue-mechanics">ไม่ใช้ Response <span>SKIP</span></button></div></div></div></div>`;
     modal.classList.add("show");lockResolutionModal(modal);
     modal.querySelector("#confirm-rescue-mechanics").addEventListener("click",()=>{
@@ -5338,7 +5358,7 @@
     if(!damaged.length){consumeTrigger();addLog("Hacking System: ไม่มี Unit ฝ่ายเราที่มี Damage — ข้าม Response");continuePending();return;}
     const repair=target=>{consumeTrigger();const amount=Math.min(1,target.maxHp-target.hp);target.hp+=amount;addLog(`Hacking System: ${target.name} ซ่อม Damage ${amount}`);renderAll();continuePending();};
     if(isAiTeam(unit.team)){repair(damaged.sort((a,b)=>(b.maxHp-b.hp)-(a.maxHp-a.hp))[0]);return;}
-    const modal=ensureModal();
+    const modal=ensureModal();modal.dataset.owner=unit.team;
     modal.innerHTML=`<div class="modal-card tactic-confirm-modal"><div class="tactic-confirm-layout"><img class="modal-card-image" src="${globalThis.GA_I18N?.cardPath(unit.card)||unit.card}" alt="${unit.name}"><div><span class="eyebrow">RESPONSE // GARRISON EVENT</span><h2>Hacking System</h2><p>Trigger ${pending}: ซ่อม Damage 1 ให้ Unit ฝ่ายเรา 1 ตัว หรือข้าม Response นี้</p><div class="modal-actions"><button class="primary-btn" id="use-hacking">USE</button><button class="action-btn" id="skip-hacking">SKIP</button></div></div></div></div>`;
     modal.classList.add("show");lockResolutionModal(modal);
     modal.querySelector("#use-hacking").addEventListener("click",()=>{
@@ -5351,7 +5371,7 @@
   function offerEscapeFromSide7(unit,onComplete=()=>{}){
     if((unit?.originalId||unit?.id)!=="hero-gundam"||uniCombatBlocked(unit.team)){onComplete();return;}
     if(isAiTeam(unit.team)){unit.energy+=1;addLog("AI · Escape from Side 7: Energy +1");renderAll();onComplete();return;}
-    const modal=ensureModal();
+    const modal=ensureModal();modal.dataset.owner=unit.team;
     modal.innerHTML=`<div class="modal-card tactic-confirm-modal"><div class="tactic-confirm-layout"><img class="modal-card-image" src="${globalThis.GA_I18N?.cardPath(unit.card)||unit.card}" alt="${unit.name}"><div><span class="eyebrow">UNIT RESPONSE // AFTER RESCUE</span><h2>Escape from Side 7</h2><p>รับ Energy 1 หรือข้าม Response นี้</p><div class="modal-actions"><button class="primary-btn" id="use-escape">ใช้ Response</button><button class="action-btn" id="skip-escape">ข้าม</button></div></div></div></div>`;
     modal.classList.add("show");lockResolutionModal(modal);
     modal.querySelector("#use-escape").addEventListener("click",()=>{unit.energy+=1;addLog("Escape from Side 7: Energy +1");closeModal();renderAll();onComplete();});
@@ -5486,7 +5506,7 @@
     const chooseNext=()=>{
       const choices=[...remaining].map(id=>state.units.find(candidate=>candidate.id===id)).filter(candidate=>candidate?.zone==="board");
       if(!choices.length){finish();return;}
-      const modal=ensureModal();
+      const modal=ensureModal();modal.dataset.owner=tacticOwner(card);
       modal.innerHTML=`<div class="modal-card"><span class="eyebrow">GUNDAM GO! // TEAM MOVE</span><h2>เลือก Unit ที่จะ Move up to 1</h2><p>แต่ละ Unit ใช้สิทธิ์ได้ครั้งเดียว เป็น Movement ปกติทั้งหมด</p><div class="modal-actions">${choices.map(ally=>`<button class="primary-btn" data-gundam-go-unit="${ally.id}">${ally.name}</button>`).join("")}<button class="action-btn" id="finish-gundam-go">จบเอฟเฟกต์</button></div></div>`;
       modal.classList.add("show");lockResolutionModal(modal);
       modal.querySelectorAll("[data-gundam-go-unit]").forEach(button=>button.addEventListener("click",()=>{
@@ -5601,7 +5621,7 @@
     const apply=type=>{markCommand(card);if(type){target.upgrades[type]-=1;if(type==="shield")target.inactiveShields=Math.min(target.inactiveShields||0,target.upgrades.shield);}const status=card.id==="lock-down"?"slow":"fracture";applyDebuff(target,status);addLog(`${target.name}${type?` เสีย ${type} Upgrade 1 และ`:""} ติด ${status==="slow"?"Slow":"Fracture"}`);closeModal();renderAll();};
     if(!choices.length){apply(null);return;}
     if(isAiTeam(tacticOwner(card))){const selected=A.chooseUpgrade(target,false);apply(choices.includes(selected)?selected:choices[0]);return;}
-    const modal=ensureModal();
+    const modal=ensureModal();modal.dataset.owner=tacticOwner(card);
     modal.innerHTML=`<div class="modal-card"><button class="modal-close" aria-label="ปิด">×</button><span class="eyebrow">${card.name.toUpperCase()}</span><h2>เลือก Upgrade ที่จะทำลาย</h2><p>${target.name} — การทำลาย Upgrade เป็นตัวเลือก แต่ Status จะเกิดขึ้นเสมอ</p><div class="modal-actions">${choices.map(type=>`<button class="primary-btn" data-upgrade-choice="${type}">${type.toUpperCase()} · ${target.upgrades[type]}</button>`).join("")}<button class="action-btn" id="skip-upgrade-destroy">ไม่ทำลาย Upgrade</button></div></div>`;
     modal.classList.add("show");lockResolutionModal(modal);modal.querySelector(".modal-close").addEventListener("click",()=>apply(null));modal.querySelectorAll("[data-upgrade-choice]").forEach(button=>button.addEventListener("click",()=>apply(button.dataset.upgradeChoice)));modal.querySelector("#skip-upgrade-destroy").addEventListener("click",()=>apply(null));
   }
@@ -5666,6 +5686,7 @@
     const modal=ensureModal();
     let selected=cards[0];
     const render=()=>{
+      modal.dataset.owner=tacticOwner(selected);modal.dataset.private="1";
       modal.innerHTML=`<div class="modal-card tactic-confirm-modal"><span class="eyebrow">RESPONSE WINDOW // ${teamName(tacticOwner(selected))}</span><h2>ตรวจการ์ดก่อนยืนยัน</h2>${cards.length>1?`<div class="response-picker">${cards.map(card=>`<button class="${card.id===selected.id?"selected":""}" data-response-preview="${card.id}">${card.name}</button>`).join("")}</div>`:""}<div class="tactic-confirm-layout"><img class="modal-card-image" src="${globalThis.GA_I18N?.cardPath(selected.card)||selected.card}" alt="${selected.name}"><div><h3>${selected.name}</h3><p>${globalThis.GA_I18N?.language === "en" ? (selected.textEn || selected.text) : selected.text}${englishCardText(selected)}</p>${responseStatusHtml(decisionContext,pendingAttack,tacticOwner(selected))}<div class="modal-actions"><button class="primary-btn" id="confirm-response">Confirm ใช้ Response</button><button class="action-btn" id="skip-response">ไม่ใช้ Response <span>SKIP</span></button></div></div></div></div>`;
       modal.classList.add("show");lockResponseModal(modal);
       modal.querySelectorAll("[data-response-preview]").forEach(btn=>btn.addEventListener("click",()=>{selected=cards.find(card=>card.id===btn.dataset.responsePreview)||selected;render();}));
@@ -5691,7 +5712,7 @@
   }
 
   function ensureModal() {
-    let modal=$("#game-modal"); if(!modal){modal=document.createElement("div");modal.id="game-modal";modal.className="overlay";document.body.appendChild(modal);}return modal;
+    let modal=$("#game-modal"); if(!modal){modal=document.createElement("div");modal.id="game-modal";modal.className="overlay";document.body.appendChild(modal);}delete modal.dataset.owner;delete modal.dataset.private;delete modal.dataset.local;return modal;
   }
   function lockResolutionModal(modal,preferredSelector="button,[href],[tabindex]:not([tabindex='-1'])") {
     if(!modal)return;
@@ -5755,7 +5776,7 @@
     const rws=rwsNode&&E.rwsAt(state,Number(rwsNode.dataset.q),Number(rwsNode.dataset.r));
     if(rws){showPeekView(`<img class="modal-card-image unit-sheet" src="${globalThis.GA_I18N?.cardPath(rws.card)||rws.card}" alt="${rws.name}"><h2>${rws.name} · HP 1</h2>`);return;}
     const cardId=target.closest("#tactic-hand [data-card]")?.dataset.card;
-    const handTeam=matchMode==="ai"?humanTeam:activeUnit()?.team;
+    const handTeam=online?online.seat:matchMode==="ai"?humanTeam:activeUnit()?.team;
     const card=cardId&&handTeam&&getTactic(cardId,handTeam);
     if(card)showPeekView(`<img class="modal-card-image" src="${globalThis.GA_I18N?.cardPath(card.card)||card.card}" alt="${card.name}"><h2>${card.name}</h2><p>${globalThis.GA_I18N?.language==="en"?(card.textEn||card.text):card.text}</p>`);
   }
@@ -7074,7 +7095,7 @@
   }
 
   function showCard(card,note="",onConfirm=null) {
-    const modal=ensureModal();
+    const modal=ensureModal();modal.dataset.private="1";modal.dataset.owner=activeUnit()?.team;
     modal.innerHTML=`<div class="modal-card tactic-confirm-modal"><button class="modal-close" aria-label="ปิด">×</button><div class="tactic-confirm-layout"><img class="modal-card-image" src="${globalThis.GA_I18N?.cardPath(card.card)||card.card}" alt="${card.name}"><div><span class="eyebrow">${card.timing}${card.trigger?` // ${card.trigger}`:""}</span><h2>${card.name}</h2><p>${globalThis.GA_I18N?.language === "en" ? (card.textEn || card.text) : card.text}${englishCardText(card)}</p>${note?`<p class="chip ${onConfirm?"good":"bad"}">${globalThis.GA_I18N?.issueText(note)||note}</p>`:""}<div class="modal-actions">${onConfirm?`<button class="primary-btn" id="confirm-tactic">Confirm ใช้การ์ด</button>`:""}<button class="action-btn" id="close-tactic">กลับ</button></div></div></div></div>`;
     modal.classList.add("show");
     lockResolutionModal(modal,"#confirm-tactic,#close-tactic,.modal-close");
@@ -7087,6 +7108,7 @@
   function deckList(team) { return E.tacticCardIds(factionForSide(team)); }
   function showDeckLists(onClose=closeModal) {
     const modal=ensureModal(),en=globalThis.GA_I18N?.language==="en",esc=x=>String(x??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+    modal.dataset.owner="fed";
     const txt=x=>x?(en?(x.textEn||x.text):x.text)||"":"";
     const src=x=>globalThis.GA_I18N?.cardPath(x.card)||x.card;
     const items={};
@@ -7116,7 +7138,7 @@
   }
 
   function showRules() {
-    const modal=ensureModal();
+    const modal=ensureModal();modal.dataset.local="1";
     modal.innerHTML=`<div class="modal-card"><button class="modal-close" aria-label="ปิด">×</button><span class="eyebrow">CORE FLOW // V1</span><h2>กติกาย่อ</h2><ul class="rules-list"><li>ทุก Unit เริ่มใน Reserve; เมื่อ Timeline มาถึงจึง Deploy บน Base และต้อง Advance ออกจาก Base</li><li>Advance เดินได้สูงสุด 3 ช่องและไม่เสีย Timeline; Dash เดินได้สูงสุด 2 ช่องและเสีย Timeline 2 — Char’s Zaku II ทั้งสองแบบและ Red Gundam (Three Times Faster) Dash ได้เพิ่ม 1 ช่อง</li><li>Speed เพิ่มระยะ Advance; การขึ้นที่สูงใช้ระยะเพิ่ม 1 ต่อระดับ ส่วน Hover ไม่สนผลภูมิประเทศ</li><li>คลิกหัว Unit ที่กำลังทำงานเพื่อเปิด Command จากนั้นใช้ Advance ได้ 1 ครั้งและ Primary Action 1 ครั้ง</li><li>Timeline มีช่อง 1–10 ต่อ Phase และค่า Timeline ของ Action จะเลื่อนไอคอนไปยังช่องที่จะ Activate ครั้งถัดไป</li><li>White Devil และ The Rival สุ่ม Deck แยกกัน: Base 3 ใบ + Common Pool 6 จาก 12 ใบ แล้วสับทั้ง 9 ใบก่อนจั่ว; ทุกฝ่ายเริ่มด้วย Tactic 3 ใบ; E.F.S.F., ZEON, White Devil, The Rival, The Witch from Mercury และ Unicorn Gundam ใช้ Deck 9 ใบและจั่วเพิ่ม 3 ใบในแต่ละ Phase ส่วน Secret และ GQX ใช้ชุดคงที่ 3 ใบตลอดเกม</li><li>ผู้เล่นแต่ละฝ่ายใช้ Tactic ได้สูงสุด 1 ใบต่อ Activation; การ์ด ATTACK ใช้ Primary Action ด้วย</li><li>War Edge, God Drill, Twin Buster Rifle และ Breast Fire เป็น AoE แบบ SP: ทอยครั้งเดียว ไม่โจมตีฝ่ายเดียวกันหรือ Base ตรวจ LOS ของภูมิประเทศและ Base ศัตรู แต่ Unit/Garrison ไม่บัง</li><li>d10: 4–8 = Hit, 9–10 = Critical; ยิงจากที่สูงได้ Accuracy +1 และยิงขึ้นที่สูงได้ -1</li><li>Azure Fang: Unit ที่เริ่มการเคลื่อนที่ใน Water ลดระยะ 1 Hex; Attacker และ Target ใน Water ลด Accuracy ฝั่งละ 1 (อยู่ในน้ำทั้งคู่ = -2)</li><li>Shield ที่ Active ป้องกัน Damage ชิ้นละ 1 แล้วคว่ำจนถึงต้น Activation ถัดไป, Strength เพิ่มลูกเต๋า, Speed เพิ่มระยะ Advance</li><li>Sleeping Leviathan: Contest เมื่อจบ Activation บนหรือติดกับ Objective; 1–2 = 5 VP, 3–4 = 8 VP. Azure Fang: เก็บธงเมื่ออยู่บนช่องเดียวกันโดยไม่ Contest; ถือได้หนึ่งธงต่อ Unit, 5 VP ต่อธง; Dash, Push, Pull และ Defeat ทำธงตก; สามารถ Drop Objective ได้</li><li>Garrison มี HP 1; คิดคะแนน Objective เมื่อจบแต่ละ Phase โดยไม่รีเซ็ตการครอบครอง; ทำลาย Unit ได้ VP ตามการ์ด และทำลาย/Rescue Garrison ได้ 2 VP</li></ul></div>`;
     modal.classList.add("show");
     lockResolutionModal(modal,".modal-close");
@@ -7124,7 +7146,7 @@
   }
 
   function showResult() {
-    const modal=ensureModal();const title=`${teamName(state.winner)} WINS`;
+    const modal=ensureModal();modal.dataset.local="1";const title=`${teamName(state.winner)} WINS`;
     modal.innerHTML=`<div class="modal-card"><span class="eyebrow">MISSION COMPLETE</span><h2>${title}</h2><div class="result-grid"><div>${teamMeta("fed").icon?`<img class="custom-score-icon" src="${teamMeta("fed").icon}" alt="" onerror="this.onerror=null;this.src='assets/icons/custom-team.svg'">`:""}${teamMeta("fed").short}<b>${state.vp.fed}</b>VP</div><div>${teamMeta("zeon").icon?`<img class="custom-score-icon" src="${teamMeta("zeon").icon}" alt="" onerror="this.onerror=null;this.src='assets/icons/custom-team.svg'">`:""}${teamMeta("zeon").short}<b>${state.vp.zeon}</b>VP</div></div><button class="primary-btn" id="play-again">กลับหน้า Title</button></div>`;modal.classList.add("show");lockResolutionModal(modal,"#play-again");modal.querySelector("#play-again").addEventListener("click",returnToTitle);
   }
 
@@ -7140,7 +7162,7 @@
   }
 
   function showSoundMenu() {
-    const modal=ensureModal();
+    const modal=ensureModal();modal.dataset.local="1";
     const current=soundMuted?"off":BGM.getSelection();
     modal.innerHTML=`<div class="modal-card sound-menu-modal"><button class="modal-close" aria-label="ปิด">×</button><span class="eyebrow">AUDIO</span><h2>เพลงในเกม</h2><p>เลือกเพลงที่จะเล่นระหว่างการต่อสู้ หรือปิดเสียงทั้งหมด</p><div class="sound-choice-list"><button class="action-btn sound-choice ${current==="song1"?"selected":""}" data-sound-choice="song1"><strong>เพลง 1</strong><small>Battle BGM</small></button><button class="action-btn sound-choice ${current==="song2"?"selected":""}" data-sound-choice="song2"><strong>เพลง 2</strong><small>Alternate BGM</small></button><button class="action-btn sound-choice ${current==="getter"?"selected":""}" data-sound-choice="getter"><strong>Getter Robo!</strong><small>Getter Robo! BGM</small></button><button class="action-btn sound-choice ${current==="beyond"?"selected":""}" data-sound-choice="beyond"><strong>BEYOND THE TIME</strong><small>BEYOND THE TIME BGM</small></button><button class="action-btn sound-choice ${current==="secret"?"selected":""}" data-sound-choice="secret"><strong>เพลง Secret</strong><small>Mazinger Z (SRW Z)</small></button><button class="action-btn sound-choice danger ${current==="off"?"selected":""}" data-sound-choice="off"><strong>ปิดเสียง</strong><small>ปิดทั้ง BGM และ Sound Effects</small></button></div></div>`;
     modal.classList.add("show");
@@ -7285,6 +7307,7 @@
     if(!state||state.status!=="playing"||replayMode)return;  // replay viewing must never write the real save
     const body=packGame();
     replayPush(body);
+    if(online){globalThis.GA_ONLINE?.checkpoint(positionKey(),body,online.rng);return;}  // never touches the solo CONTINUE save
     try{localStorage.setItem(SAVE_KEY,JSON.stringify({at:Date.now(),body,idle}));}catch(_){/* full or private mode */}
     persistReplay();
     persistTraining();
@@ -7625,6 +7648,17 @@
       return;
     }
     menuOpen=false;menuView="main";renderAll();
+  });
+  // Hooks for online.js: whose decision is on screen, is the game mid-animation, and the two inputs whose
+  // elements differ between the two browsers (hand) or repeat (hex).
+  Object.assign(globalThis.GA_ONLINE_GAME||={},{
+    owner(){const m=$("#game-modal.show");return m?.dataset.owner||(mode&&modeUnit()?.team)||activeUnit()?.team||"fed";},
+    busy(){return !!(transitionBusy||attackTargetingBusy||diceAnimationTimer||diceRollInterval||activationResumeTimer);},
+    ready(){return !!state&&!document.body.classList.contains("title-active")&&!$("#title-screen.leaving");},
+    resync(body,rng){if(!online)return;online.rng=rng;restoreGame(body);},
+    hex(q,r){handleHexClick(q,r);},
+    card(id){handleTactic(id);},
+    cardImage(id){const c=online&&getTactic(id,online.seat);return c&&(globalThis.GA_I18N?.cardPath(c.card)||c.card);},
   });
   // Read-only hooks for remote-seat.js (a remote player on a LAN server).
   globalThis.GA_REPLAY_OPEN=(text,logLines)=>replayOpen(text,logLines);  // match-history's battle-report button calls this

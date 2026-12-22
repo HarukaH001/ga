@@ -9,7 +9,7 @@ function harness(factions={fed:'white-devil',zeon:'zeon'}){
  const state=E.setupGame(()=>.5,factions);state.board.forEach?.(()=>{});
  for(const h of Object.values(state.board))if(h&&typeof h==='object')h.elevation=0;
  state.garrisons=[];state.energy=[];state.upgrades=[];
- const c={D,E,state,mode:null,movementDraft:null,advanceUndo:null,pendingAttack:null,lastDice:null,menuOpen:false,menuView:'main',
+ const c={D,E,state,online:null,mode:null,movementDraft:null,advanceUndo:null,pendingAttack:null,lastDice:null,menuOpen:false,menuView:'main',
   Math:Object.create(Math),console,renderAll(){},morph(el,html){if(el)el.innerHTML=html;},addLog(){},focusCameraOnUnit(){},attackResolutionBusy:()=>false,clearAdvanceUndo(){return false;},captureAdvanceUndo(){return null;},playDamageFeedback(){},playPickupFeedback(){},playResolvedAttackFeedback(){},
   RND(){return Math.random();},cmdRecord(){},
   playCombatFeedback(){},closeModal(){},scheduleAiResolveMode(){},SFX:{dash(){}},isAiTeam:()=>false,
@@ -964,7 +964,7 @@ found('AI selects enemy RWS-only Char Kick and executes through the board path',
 function permetModalHarness(factions={fed:'witch',zeon:'zeon'}){
  const c=harness(factions);c.load('exConfirmPermet');
  const mockButton=(dataset={})=>({dataset,disabled:false,attrs:{},classList:{toggle(){}},setAttribute(k,v){this.attrs[k]=v;},addEventListener(k,fn){this[k]=fn;},press(){if(!this.disabled)this.click?.();}});
- const m={classList:{add(){}},querySelectorAll(sel){return this.dice;},querySelector(sel){return {'[data-permet-confirm]':this.confirm,'[data-permet-skip]':this.skip,'[data-permet-status]':this.status}[sel];},set innerHTML(html){this.html=html;this.dice=[...html.matchAll(/data-permet-die="(\d+)"/g)].map(x=>mockButton({permetDie:x[1]}));this.confirm=mockButton();this.confirm.disabled=true;this.skip=mockButton();this.status={};}};
+ const m={dataset:{},classList:{add(){}},querySelectorAll(sel){return this.dice;},querySelector(sel){return {'[data-permet-confirm]':this.confirm,'[data-permet-skip]':this.skip,'[data-permet-status]':this.status}[sel];},set innerHTML(html){this.html=html;this.dice=[...html.matchAll(/data-permet-die="(\d+)"/g)].map(x=>mockButton({permetDie:x[1]}));this.confirm=mockButton();this.confirm.disabled=true;this.skip=mockButton();this.status={};}};
  c.ensureModal=()=>m;c.lockResolutionModal=()=>{};c.closeModal=()=>{};return {c,m};
 }
 found('Permet: preview changes selection only; confirm spends exactly one Energy and resumes exactly once',()=>{

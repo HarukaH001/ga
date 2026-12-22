@@ -3348,3 +3348,18 @@ body.peek-board #dice-roll-overlay.show { visibility:hidden !important; pointer-
   .modal-actions > button { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
   .pass-card { width: min(380px, calc(100vw - 16px)); padding: 20px 16px; }
 }
+
+/* Online match (online.js) */
+.online-dialog[open]{display:grid;gap:10px;min-width:min(320px,92vw)}
+.online-dialog label{display:grid;gap:4px}
+.online-dialog select,.online-dialog input{font:inherit;padding:10px;border-radius:8px;border:1px solid #2f5f86;background:#071423;color:#e6f2ff}
+.online-code{font-size:3rem;letter-spacing:.3em;text-align:center;margin:0}
+.online-msg{margin:0;overflow-wrap:anywhere}
+.online-card img{max-width:80vw;max-height:80vh}
+#online-bar{position:fixed;left:50%;bottom:64px;transform:translateX(-50%);z-index:60;pointer-events:none;white-space:nowrap;font-size:.75rem;padding:4px 10px;border-radius:999px;background:rgba(5,11,20,.85);color:#cfe8ff;border:1px solid #2f5f86}
+body[data-online-seat] #restart-btn,body[data-online-seat] #los-btn{display:none}
+/* the other player's cards are theirs: hide a private popup until it closes */
+body[data-online-seat="fed"] #game-modal[data-private][data-owner="zeon"] .modal-card,
+body[data-online-seat="zeon"] #game-modal[data-private][data-owner="fed"] .modal-card{visibility:hidden}
+body[data-online-seat="fed"] #game-modal[data-private][data-owner="zeon"]::after,
+body[data-online-seat="zeon"] #game-modal[data-private][data-owner="fed"]::after{content:"เพื่อนกำลังตัดสินใจ…";position:absolute;inset:auto 0 45%;text-align:center}

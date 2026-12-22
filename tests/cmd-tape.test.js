@@ -68,7 +68,7 @@ function makeChooser(tape) {
     ensureModal: () => {
       c.modalShown = true;
       return {
-        classList: { add() {} },
+        classList: { add() {} }, dataset: {},
         innerHTML: "",
         querySelectorAll: sel => sel.includes("data-ex-choice") ? [
           { dataset: { exChoice: "0" }, addEventListener(ev, fn) { c.click0 = fn; } },
