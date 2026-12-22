@@ -82,7 +82,7 @@ func (c *Catalog) Models(keys map[string]string) map[string][]string {
 	cache := c.load()
 	out := map[string][]string{}
 	changed := false
-	for _, p := range []string{"claude-code", "anthropic", "openai", "gemini", "deepinfra", "openrouter-play", "ollama", "openrouter"} {
+	for _, p := range []string{"claude-code", "anthropic", "openai", "gemini", "deepinfra", "tokenme", "openrouter-play", "ollama", "openrouter"} {
 		env := ""
 		for _, ps := range providerOrder {
 			if ps.Name == p {
@@ -131,6 +131,9 @@ func (c *Catalog) Models(keys map[string]string) map[string][]string {
 		// never emit null: the page does ms.filter(...) on every value (Python gave [] too)
 		if p == "deepinfra" || p == "openrouter-play" {
 			out[p] = entryIDs(hit.Catalog)
+		} else if p == "tokenme" { // aggregator: brands' versions are not comparable, so keep every chat id
+			out[p] = append([]string{}, hit.Models...)
+			sort.Strings(out[p])
 		} else if p != "openrouter" {
 			out[p] = latestOnly(hit.Models)
 		} else {
@@ -189,6 +192,12 @@ func (c *Catalog) catalogFor(provider string, ids []string, own []CatalogEntry, 
 		}
 		e.ID = id
 		out = append(out, e)
+	}
+	if provider == "tokenme" { // flat monthly quota: OpenRouter's per-token prices do not apply
+		for i := range out {
+			out[i].Price = nil
+			out[i].GameCost = nil
+		}
 	}
 	return withCost(c, "", out)
 }
@@ -331,6 +340,22 @@ func (c *Catalog) fetchModels(provider, key string) (*fetchResult, error) {
 		}
 		out = newestPerFamily(out)
 		return &fetchResult{entries: out}, nil
+	case "tokenme":
+		// OpenAI-compatible gateway: GET /models lists the ids this key may use (same shape as OpenAI's).
+		m, err := get(tokenMeBase+"/models", map[string]string{"Authorization": "Bearer " + key})
+		if err != nil {
+			return nil, err
+		}
+		skip := regexp.MustCompile(`(?i)embed|audio|tts|image|imagen|whisper|transcribe|moderation|realtime`)
+		seen := map[string]bool{}
+		var ids []string
+		for _, id := range modelNames(m["data"], "id") {
+			if id != "" && !skip.MatchString(id) && !seen[id] {
+				seen[id] = true
+				ids = append(ids, id)
+			}
+		}
+		return &fetchResult{ids: ids}, nil
 	case "anthropic":
 		m, err := get("https://api.anthropic.com/v1/models?limit=1000", map[string]string{"x-api-key": key, "anthropic-version": "2023-06-01"})
 		if err != nil {

@@ -13,7 +13,7 @@ Static files plus:
   POST /api/claude/token    {sealed | token, provider}: checks it, then saves it (600 env file); {provider, remove: true} deletes it.
   POST /api/logout          forgets this device's session and clears its cookie.
                             Plain `token` only off the tunnel (LAN http); via Cloudflare it must be `sealed`.
-Providers: claude-code (`claude -p` with CLAUDE_CODE_OAUTH_TOKEN), anthropic, openai, gemini, deepinfra, openrouter-play (API keys, plain HTTPS), ollama (owner's Mac, OLLAMA_URL, no key; main fallback, may ask Claude Haiku xhigh) + openrouter (read-only catalog key).
+Providers: claude-code (`claude -p` with CLAUDE_CODE_OAUTH_TOKEN), anthropic, openai, gemini, deepinfra, tokenme (OpenAI-compatible gateway), openrouter-play (API keys, plain HTTPS), ollama (owner's Mac, OLLAMA_URL, no key; main fallback, may ask Claude Haiku xhigh) + openrouter (read-only catalog key).
   POST /api/claude/memory   {plan, note}: puts back the AI's carried plan and note (resumed game, training undo)
   POST /api/claude/newgame  resets Claude's per-game notes (a rematch skips the squad call)
   GET  /api/history[/<id>]  match history (SQLite, see match_history.py)
@@ -28,7 +28,7 @@ invite link /i/<code> (owner: "Invite friend" on the title screen; first owner l
   owner only: GET /api/access, POST /api/access/invite, POST /api/access/revoke {id}
 Usage: python3 remote_server.py [port]   (binds 0.0.0.0, meant for a LAN)
 Env: CLAUDE_MODEL (e.g. sonnet), CLAUDE_EFFORT (low/medium/high), CLAUDE_BIN.
-Secrets: ~/.config/ga-player.env (GA_TOKEN_FILE), mode 600, lines CLAUDE_CODE_OAUTH_TOKEN= / ANTHROPIC_API_KEY= / OPENAI_API_KEY= / GEMINI_API_KEY= / DEEPINFRA_API_KEY= / OPENROUTER_PLAY_API_KEY= / OPENROUTER_API_KEY=.
+Secrets: ~/.config/ga-player.env (GA_TOKEN_FILE), mode 600, lines CLAUDE_CODE_OAUTH_TOKEN= / ANTHROPIC_API_KEY= / OPENAI_API_KEY= / GEMINI_API_KEY= / DEEPINFRA_API_KEY= / TOKENME_API_KEY= / OPENROUTER_PLAY_API_KEY= / OPENROUTER_API_KEY=.
 """
 import base64, json, os, re, signal, subprocess, sys, threading, time, traceback, urllib.parse, urllib.request, urllib.error
 import match_history
@@ -39,6 +39,7 @@ CLAUDE = os.environ.get("CLAUDE_BIN") or os.path.expanduser("~/.local/bin/claude
 SETTINGS_FILE = os.path.expanduser("~/.config/ga-player.json")
 MODELS, EFFORTS = ("sonnet", "opus", "haiku"), ("none", "minimal", "low", "medium", "high", "xhigh")
 OPENROUTER_KEY_ENV = "OPENROUTER_API_KEY"
+TOKENME_BASE = "https://api.tokenme.limited/api/v1"  # OpenAI-compatible; docs say "keep your OpenAI SDK code, change only base_url"
 # Providers whose models always treat "low" as lowest effort and bypass the OpenRouter key prerequisite.
 OPENROUTER_BYPASS_PROVIDERS = {"claude-code"}
 PROVIDER_TO_OPENROUTER_PREFIX = {
@@ -53,6 +54,7 @@ PROVIDERS = {
     "openai": ("OPENAI_API_KEY", "gpt-6.2-sol"),
     "gemini": ("GEMINI_API_KEY", "gemini-3.8-flash"),
     "deepinfra": ("DEEPINFRA_API_KEY", "deepseek-ai/DeepSeek-V4-Pro"),
+    "tokenme": ("TOKENME_API_KEY", "deepseek-ai/deepseek-v4.1-flash-1017"),  # OpenAI-compatible Thai gateway; a monthly quota, not per-token billing
     "openrouter-play": ("OPENROUTER_PLAY_API_KEY", "deepseek/deepseek-v4-pro"),  # its own key: the catalog key below stays read-only
     "ollama": ("OLLAMA_URL", "qwen3.5:9b"),  # the owner's Mac on the LAN, no key: its "secret" is the server URL (user 2026-12-19)
     "openrouter": (OPENROUTER_KEY_ENV, "openrouter/auto"),
@@ -441,6 +443,10 @@ def fetch_models(provider, key):
     """The provider's current model ids, from its own models endpoint (needs the key; also proves the key works)."""
     if provider == "deepinfra":
         return [e["id"] for e in fetch_deepinfra_catalog(key)]
+    if provider == "tokenme":
+        # OpenAI-compatible gateway: GET /models lists the ids this key may use (same shape as OpenAI's).
+        data = _http_get_json(TOKENME_BASE + "/models", {"Authorization": "Bearer " + key}).get("data", [])
+        return sorted({str(m["id"]) for m in data if m.get("id")})
     if provider == "openrouter-play":
         return [e["id"] for e in openrouter_play_catalog(fetch_openrouter_catalog(key))]
     if provider == "claude-code":
@@ -598,6 +604,8 @@ def model_lists(refresh=False):
         if p in ("deepinfra", "openrouter-play"):  # their own catalogs already have efforts and prices
             catalog[p] = hit.get("catalog") or []
             out[p] = [e["id"] for e in catalog[p]]
+        elif p == "tokenme":  # an aggregator: brands' versions are not comparable, so keep every chat id
+            out[p] = sorted({i for i in hit.get("models") or [] if not SPECIAL.search(i)})
         elif p != "openrouter":
             out[p] = latest_only(hit.get("models") or [])
     or_entries = (cache.get("openrouter") or {}).get("catalog") or [] if keys.get(OPENROUTER_KEY_ENV) else []
@@ -610,9 +618,9 @@ def model_lists(refresh=False):
             json.dump(cache, f)
     tokens, aa = game_tokens(), aa_scores()
     for p in catalog:  # score, speed and est. price per game for the PLAY note
-        catalog[p] = [{**e, "aa": aa.get(aa_slug(p, e["id"], aa)), "gameCost": None if p == "claude-code" else game_cost(e, tokens)} for e in catalog[p]]
-    for p in out:  # user rule 2026-12-18: $5 must buy at least 10 games, so pricier models aren't offered; Claude Code is a flat subscription
-        if p != "claude-code":  # the catalog keeps them, for prices and efforts of a model already picked
+        catalog[p] = [{**e, "aa": aa.get(aa_slug(p, e["id"], aa)), "gameCost": None if p in ("claude-code", "tokenme") else game_cost(e, tokens)} for e in catalog[p]]
+    for p in out:  # user rule 2026-12-18: $5 must buy at least 10 games, so pricier models aren't offered; flat subscriptions are exempt
+        if p not in ("claude-code", "tokenme"):  # the catalog keeps them, for prices and efforts of a model already picked
             out[p] = [e["id"] for e in catalog[p] if (e["gameCost"] or 0) <= MAX_GAME_USD]
     model_lists._last_catalog = catalog
     return out
@@ -835,6 +843,25 @@ def run_api(provider, model, effort, prompt, key, system, timeout, skip=None):
         t["cost"] = u.get("estimated_cost") if isinstance(u.get("estimated_cost"), (int, float)) else (
             (t["input_tokens"] * price[0] + cached * price[2] + t["output_tokens"] * price[1]) / 1e6 if price else None)
         return str((((res.get("choices") or [{}])[0].get("message") or {}).get("content")) or ""), t
+    if provider == "tokenme":  # OpenAI-compatible chat completions (same shape as DeepInfra)
+        body = {"model": model, "messages": [{"role": "system", "content": system}, {"role": "user", "content": prompt}], "max_tokens": 16000}
+        if effort:
+            body["reasoning_effort"] = effort
+        res = post_json(TOKENME_BASE + "/chat/completions", body, {"Authorization": "Bearer " + key}, timeout)
+        choice = (res.get("choices") or [{}])[0]
+        msg = choice.get("message") or {}
+        u = res.get("usage") or {}
+        cached = (u.get("prompt_tokens_details") or {}).get("cached_tokens") or 0
+        usage = {"input_tokens": max(0, (u.get("prompt_tokens") or 0) - cached), "cache_read_input_tokens": cached,
+                 "output_tokens": u.get("completion_tokens") or 0, "cost": 0}  # monthly quota: no per-call charge
+        reasoning = str(msg.get("reasoning_content") or msg.get("reasoning") or "")
+        LAST_RAW["thinking"] = reasoning[:40000]
+        text = str(msg.get("content") or "")
+        if not text:  # thinking models can spend max_tokens on reasoning: answer there rather than "no JSON"
+            if first_json(reasoning) is None:
+                raise ValueError(f"empty answer (finish_reason={choice.get('finish_reason')}, reasoning {len(reasoning)} chars)")
+            text = reasoning
+        return text, usage
     if provider == "ollama":  # the Mac's Ollama: key = its URL, free; JSON mode keeps a 9B model's answer parseable
         if (len(system) + len(prompt)) // 4 > OLLAMA_CTX * .9:
             raise ValueError(f"prompt too long for the {OLLAMA_CTX}-token context")
@@ -1783,7 +1810,7 @@ class Handler(SimpleHTTPRequestHandler):
                     cached = json.load(f).get("openrouter") or {}
             except (OSError, ValueError):
                 pass
-            cat = native_catalog(provider, models if provider in ("deepinfra", "openrouter-play") else latest_only(models) or models, [] if provider_bypasses_openrouter(provider) else cached.get("catalog") or [])
+            cat = native_catalog(provider, models if provider in ("deepinfra", "openrouter-play", "tokenme") else latest_only(models) or models, [] if provider_bypasses_openrouter(provider) else cached.get("catalog") or [])
             ids = [e["id"] for e in sorted(cat, key=lambda e: (e["weightedCost"] if e["weightedCost"] is not None else float("inf"), cheapest_rank(e["id"])))]
             effort = "low" if provider_bypasses_openrouter(provider) else None  # no effort: the test only proves the key
             out = err = ""

@@ -526,6 +526,8 @@
       help: "Create a key at aistudio.google.com (Get API key).", placeholder: "AIza..." },
     deepinfra: { label: "DeepInfra", key: "DeepInfra API key", models: [["deepseek-ai/DeepSeek-V4-Pro", "DeepSeek V4 Pro"], ["anthropic/claude-sonnet-5-5", "Claude Sonnet 5.5"]],
       help: "Create a key at deepinfra.com/dash/api_keys. Billed per token from your DeepInfra balance.", placeholder: "..." },
+    tokenme: { label: "TokenMe", key: "TokenMe API key", models: [["deepseek-ai/deepseek-v4.1-flash-1017", "DeepSeek V4.1 Flash"], ["unsloth/qwen3.8-27b-nvfp4", "Qwen 3.8 27B"]],
+      help: "Create a key at tokenme.limited. OpenAI-compatible (base https://api.tokenme.limited/api/v1); the model list comes from that key's /models. Billed from your monthly quota.", placeholder: "..." },
     "openrouter-play": { label: "OpenRouter (play)", key: "OpenRouter API key for play", models: [["deepseek/deepseek-v4-pro", "DeepSeek V4 Pro"], ["anthropic/claude-sonnet-5.5", "Claude Sonnet 5.5"]],
       help: "Plays games, billed from your OpenRouter credit. Use a different key from the read-only catalog key below. Create one at openrouter.ai/keys.", placeholder: "sk-or-v1-..." },
     ollama: { label: "Ollama (Mac)", keyless: true, models: [["qwen3.5:9b", "Qwen 3.5 9B"]],

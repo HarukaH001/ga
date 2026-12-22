@@ -60,6 +60,7 @@ var providerOrder = []ProviderSpec{
 	{"openai", "OPENAI_API_KEY", "gpt-6.2-sol"},
 	{"gemini", "GEMINI_API_KEY", "gemini-3.8-flash"},
 	{"deepinfra", "DEEPINFRA_API_KEY", "deepseek-ai/DeepSeek-V4-Pro"},
+	{"tokenme", "TOKENME_API_KEY", "deepseek-ai/deepseek-v4.1-flash-1017"},
 	{"openrouter-play", "OPENROUTER_PLAY_API_KEY", "deepseek/deepseek-v4-pro"},
 	{"ollama", "OLLAMA_URL", "qwen3.5:9b"},
 	{"openrouter", "OPENROUTER_API_KEY", "openrouter/auto"},
