@@ -27,3 +27,31 @@ test("stepping the replay shows each snapshot without playing it", async ({ page
   expect(posts).toEqual([]);
   expect(errors).toEqual([]);
 });
+
+// Through the real buttons (user 2026-12-22: "HISTORY → REPLAY does nothing"): the report's
+// button must open a HUD that is visible and clickable, for snapshot and log-only records.
+for (const kind of ["snapshot", "log-only"]) {
+  test(`HISTORY → REPLAY opens the ${kind} replay`, async ({ page }) => {
+    await ownerSession(page);
+    const errors = watchErrors(page);
+    const side = { player: "human", name: "E.F.S.F.", units: [], deck: [] };
+    const rec = { id: "g1", saved: "2026-12-22", mode: "ai", sides: { fed: side, zeon: { ...side, player: "bot" } }, vp: {}, log: ["one", "two"] };
+    if (kind === "snapshot") {
+      await startMatch(page);
+      await reachMenu(page);
+      rec.replay = await page.evaluate(() => GA_BRIDGE.gzipText(JSON.stringify(GA_BRIDGE.replayLog()), "gzip"));
+    }
+    await page.route("**/api/history", r => r.request().method() === "GET" ? r.fulfill({ json: [{ ...rec, mine: true }] }) : r.continue());
+    await page.route("**/api/history/g1", r => r.fulfill({ json: rec }));
+    await page.goto("/");
+    await page.getByRole("button", { name: /HISTORY/ }).first().click();
+    await page.locator('.mh-dialog [data-game="g1"]').click();
+    await page.locator(".mh-dialog [data-replay]").click();
+    const fwd = page.locator('#replay-hud [data-rp="fwd"]');
+    await fwd.click(); // fails if anything covers the HUD
+    await expect(page.locator("#replay-hud .replay-count")).toHaveText(/^2 \/ \d+$/);
+    await page.locator('#replay-hud [data-rp="exit"]').click();
+    await expect(page.locator("#replay-hud")).toHaveCount(0);
+    expect(errors).toEqual([]);
+  });
+}
