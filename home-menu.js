@@ -95,7 +95,7 @@
         + row("โมเดล · Model", `<p class="model-note">${esc(modelNote(selProv, selModel, "high"))}</p>` + tiles("model", list.filter(a => a.provider === prov).map(a => [agentKey(a), esc(a.model.split("/").pop()), a.model.includes("/") ? esc(a.model.split("/")[0]) : ""]), pref.agent))
         : `<p class="home-hint">ยังไม่มีโมเดลให้เลือก: เจ้าของต้องใส่ key ใน SETTING ก่อน</p>`}
         ${availEfforts.length ? (st.owner || st.guestAutoEffort !== false
-          ? `<p class="home-hint">AUTO · ตาง่ายคิดสั้น ตาที่ชี้ผลเกมคิดลึก${st.owner ? " (ล็อกค่าเองได้ที่แถบโมเดลตอนเล่น)" : ""}</p>`
+          ? `<p class="home-hint">AUTO · ตาที่ชัดอยู่แล้วคิดสั้น ตาอื่นคิดลึก${st.owner ? " (ล็อกค่าเองได้ที่แถบโมเดลตอนเล่น)" : ""}</p>`
           : `<p class="home-hint">${esc(st.effort || availEfforts[0])} (เจ้าของกำหนด)</p>`) : ""}`;
       html += `<h3>4. แนวทีมของ AI</h3>${tiles("style", [["aggro", "AGGRO", "บุกเร็ว"], ["mid", "MID", "ยืดหยุ่น"], ["balance", "BALANCE", "สมดุล"], ["defensive", "DEFENSIVE", "ตั้งรับ"], ["custom", "CUSTOM", "เขียนเอง"], ["", "ปล่อย AI เลือก", ""]], style.style || "")}
         ${style.style === "custom" ? `<textarea data-custom rows="3" maxlength="400" placeholder="เช่น เน้นยูนิตบิน ยึด objective ไกล">${esc(style.custom || "")}</textarea>` : ""}`;

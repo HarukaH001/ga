@@ -121,37 +121,27 @@ type Stakes struct {
 	Die    float64 `json:"die"`  // chance the unit dies if it plays the best plan
 }
 
-// autoEffort: how deep the model thinks about this decision. Tuned on 83 logged boards (2026-12-23): a near tie is
-// no sign of a hard turn (two safe hexes read alike), a unit about to die or the last ticks of the game are.
+// autoEffort: "low" for an easy activation, "high" for the rest. Measured with Haiku on logged boards (2026-12-23): on easy
+// ones low made the same kill in 12-22 s instead of 25-74 s; above high, a hard one took over 6 min for no better play.
 func (c *Chain) autoEffort(d Decision) string {
 	s := d.Stakes
 	if s == nil { // game plan, cards, squad, or a page without route facts
 		return "high"
 	}
 	tick, endAt := toInt(d.State["currentTick"]), toInt(d.State["phaseEndsAfterTick"])
-	switch {
-	case s.Routes <= 3:
-		return "low"
-	case s.Die >= .5 || endAt >= 20 && endAt-tick <= 2:
-		return "max"
-	case s.Lead >= 5:
+	lastTicks := endAt >= 20 && endAt-tick <= 2
+	if s.Routes <= 3 || s.Lead >= 5 && s.Die < .5 && !lastTicks {
 		return "low"
 	}
 	return "high"
 }
 
-// routeEffort: the owner's locked effort wins, else AUTO; guests follow the owner's switch (SETTING), never above high.
+// routeEffort: the owner's locked effort wins, else AUTO; guests follow the owner's switch (SETTING).
 func (c *Chain) routeEffort(d Decision) (eff string, auto bool) {
-	if d.IsGuest {
-		if !c.GuestAutoEffort() {
-			return settings().GuestDefaultGet().Effort, false
-		}
-		if eff = c.autoEffort(d); eff == "max" {
-			eff = "high"
-		}
-		return eff, true
+	if d.IsGuest && !c.GuestAutoEffort() {
+		return settings().GuestDefaultGet().Effort, false
 	}
-	if d.CurrentPick.Effort != "" {
+	if !d.IsGuest && d.CurrentPick.Effort != "" {
 		return d.CurrentPick.Effort, false
 	}
 	return c.autoEffort(d), true
