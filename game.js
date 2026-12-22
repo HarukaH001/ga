@@ -69,7 +69,7 @@
   let aiTeam = null;
   // VS CLAUDE: Claude plays the AI side. It decides each activation through GA_CLAUDE
   // (claude-ai.js); the built-in AI still carries out the clicks and fills any gap.
-  let claudeMatch = false, claudeForecast = null, claudeForecastStreak = 0, claudePlan = null, claudeWaiting = false, claudeAttackList = [], ccClock = false, ccEnforce = false;
+  let claudeMatch = false, claudeForecast = null, claudeForecastStreak = 0, claudePlan = null, claudeWaiting = false, claudeAttackList = [], claudeAttackUnit = null, ccClock = false, ccEnforce = false;
   // Per-game memory for the model's own team plan (2026-12-22): role meters, the intents it
   // wrote for each unit, and an audit of intents that never happened. Not rules - the model
   // still chooses; these only make its own promises and their outcome visible next turn.
@@ -6042,13 +6042,17 @@
     if(claudePlan?.action){
       // The AI commands the whole activation. A roll that only wounds does not re-ask: the
       // dice paths in the plan already priced success and failure. The ONE mid-activation
-      // re-ask is when the planned Primary Action itself is no longer possible (its target
-      // is gone or the hex is illegal); one short "action" question finishes the activation.
-      if(claudePlan.action.primary&&claudePrimary(unit,String(claudePlan.action.primary).trim()))return;
+      // re-ask is when the planned Primary Action cannot be executed at all (its target is
+      // gone, the hex is out of reach, or the text named no action this activation can do);
+      // one short "action" question finishes the activation.
+      const planned=claudePlan.action.primary;
+      if(planned&&claudePrimary(unit,String(planned).trim()))return;
       if(!claudePlan.replanned){
         claudePlan.replanned=true;
-        claudeAsk("action",{...claudeActionOptions(unit),replanBecause:"your planned Primary Action is no longer possible (its target is gone or the hex is illegal); finish the activation",
-          plannedPrimary:claudePlan.action.primary||null,plannedNote:claudePlan.action.note||null},answer=>{
+        const why=planned?(claudePlan.primaryWhy||"its target is gone or the hex is illegal"):"your answer did not name a Primary Action";
+        claudeAudit(unit.id,planned||"(no primary)","replanned",why);
+        claudeAsk("action",{...claudeActionOptions(unit),replanBecause:`your planned Primary Action could not be executed: ${why}. Finish the activation with the action that still serves that intent.`,
+          plannedPrimary:planned||null,plannedNote:claudePlan.action.note||null},answer=>{
           if(answer)claudePlan.action=answer;
           aiUseTactic(unit,()=>aiWaitForSettled(unit,()=>aiUseAbility(unit,()=>aiWaitForSettled(unit,()=>aiTakePrimary(unit)))));
         });
@@ -6673,10 +6677,10 @@
     if(claudePlanAudit.length>24)claudePlanAudit.splice(0,claudePlanAudit.length-24);
   }
   function claudeIntentKind(primary){
-    const p=String(primary??"").toLowerCase();
-    if(p.startsWith("attack")||/^a\d+$/.test(p))return "attack";
-    if(p.startsWith("dash"))return "dash";
-    if(p.startsWith("rescue"))return "rescue";
+    const p=String(primary??"").trim().toLowerCase();
+    if(/^#?a\s*\d+\b/.test(p)||/^(attack|strike|shoot|fire|swing|slash|hit)\b/.test(p))return "attack";
+    if(/^(dash|charge|rush|run|move|advance|reposition)\b/.test(p))return "dash";
+    if(/^(rescue|recover|save)\b/.test(p))return "rescue";
     return "energize";
   }
   // The intent the model wrote for a unit, kept until that unit's activation runs: the engine
@@ -6729,7 +6733,7 @@
     const attacksHere=here.map(a=>label(a));
     const attacksAfterMove=claudeReachAttacks(unit).filter(a=>a.from&&(a.from[0]!==unit.q||a.from[1]!==unit.r)&&!seen.has(`${a.weapon.id}|${a.target.id}|${a.rotation??""}|${a.tactic?.id||""}`))
       .sort((a,b)=>(b.score||0)-(a.score||0)).slice(0,6).map(a=>label(a,`${a.from[0]},${a.from[1]}`));
-    claudeAttackList=list;
+    claudeAttackList=list;claudeAttackUnit=unit.id;
     const {tacticsUsableNow,commandsUsableNow,canRescue,freeMoveHexes}=claudeActionOptions(unit,true);
     // The deterministic bot's own pick (it once beat a human): a strong default the model can override.
     const botHex=A.chooseMove(state,unit,E.reachable(state,unit,allowance).keys(),D,E,!onBase(unit));
@@ -6750,7 +6754,7 @@
     return {step:"activation",you:{id:unit.id,name:unit.name,hp:unit.hp,max:unit.maxHp,at:[unit.q,unit.r],tl:unit.nextAt,
         st:Object.keys(unit.statuses||{}).filter(k=>unit.statuses[k]),upg:totalUpgrades(unit)},
       mustLeaveBase:onBase(unit),allowance,
-      dash:`"dash q,r" up to ${D.rules.dash.distance+dashBonus(unit)} hexes from your NEW hex (+${D.rules.dash.timeline} TL) - only with a job`,
+      dash:`"dash q,r" up to ${D.rules.dash.distance+dashBonus(unit)} hexes from your NEW hex (+${D.rules.dash.timeline} TL) - only with a job. A hex your own Advance already reaches is NOT a Dash: it spends the Primary Action for nothing (the engine advances there and Energizes instead)`,
       advanceHexes:[...E.reachable(state,unit,allowance).keys()].map(k=>{const [q,r]=E.fromKey(k);return claudeBrief(unit,q,r,reach);}),
       attacksHere,attacksAfterMove,challengeRisk,botSuggest,canRescueFromCurrentHex:canRescue,tacticsUsableNow,commandsUsableNow,freeMoveHexes,setScores,
       dossier:claudeDossier(unit),objectives:claudeLookahead(unit).objectives};
@@ -6761,7 +6765,7 @@
     let attacks;
     let setScores=[];
     if(skipList)attacks=[]; // the move prompt builds its own attack lists; nothing to reuse here
-    else{const l=claudeAttacks(unit);claudeAttackList=l;const gap=claudeGapMemo(unit,claudeEnemyReach(unit));attacks=l.map((a,i)=>claudeAttackLine(unit,a,i,undefined,{gap}));
+    else{const l=claudeAttacks(unit);claudeAttackList=l;claudeAttackUnit=unit.id;const gap=claudeGapMemo(unit,claudeEnemyReach(unit));attacks=l.map((a,i)=>claudeAttackLine(unit,a,i,undefined,{gap}));
       setScores=l.map(a=>Math.round(a.score||0)).sort((x,y)=>y-x).slice(0,6);}
     return {step:"action",unit:unit.name,
       attacks,setScores,dicePath:"per attack: kill %, average damage, what a kill gains, what the target does back if it survives",
@@ -6771,36 +6775,171 @@
       commandsUsableNow:[1,2].filter(slot=>canUseCommandAbility(unit,slot===2?unit.command2:unit.command)).map(slot=>{const a=slot===2?unit.command2:unit.command;return `${slot}: ${a.name} (${a.energy||0} Energy) - ${a.textEn||a.text}`;}),
       dossier:skipList?undefined:claudeDossier(unit),objectives:claudeLookahead(unit).objectives};
   }
+  // --- reading the answer's Primary Action ------------------------------------------------
+  // The model does not always answer in the engine's grammar: it copies the prompt's own attack
+  // line ("A0: Beam Rifle TL4 S6 -> Garrison at 11,2 | kill 100% ...", "A0 (from 14,4): ..."),
+  // names the target instead of an id ("attack Aerial Zeon 3"), gives only a hex ("attack 13,6"),
+  // or writes "no action" when the Advance WAS the activation. The engine used to accept only a
+  // bare "A3", so every other answer looked impossible: it asked a second question mid-activation
+  // and the model, seeing the plan it had just written, re-answered the Dash it had already
+  // decided (2026-12-22: 14 of 35 primaries were unreadable, and "move [12,7] + no action" turned
+  // into an extra prompt and a Dash to 13,6). Reading what the answer MEANS is the engine's job;
+  // the choice - which attack, which target, which hex - stays the model's.
+  const claudeFlat=x=>String(x??"").toLowerCase().replace(/[^a-z0-9]+/g,"");
+  const claudeNoop=/^(no[ _-]?action|none|nothing|no[ _-]?attack|no[ _-]?move|hold|wait|skip|pass|idle|stand|stay|end|done|move[ _-]?only|advance[ _-]?only|hold[ _-]?position)\b/i;
+  const claudeHexList=t=>[...String(t||"").matchAll(/(\d{1,2})\s*,\s*(\d{1,2})/g)].map(m=>[+m[1],+m[2]]);
+  const claudeNameStop=new Set(["attack","strike","shoot","fire","swing","slash","hit","that","this","unit","garrison","kill","avg","damage","range","hex","from","into","with","then","than","your","side","team","zone","save","rescue","energize","dash","move","advance","reposition","nothing"]);
+  const claudeNameTokens=t=>[...new Set(String(t||"").toLowerCase().match(/[a-z][a-z0-9]{3,}/g)||[])].filter(w=>!claudeNameStop.has(w));
+  // Who the answer means: a unit id, a unit name, a unit standing on a named hex, or a Garrison.
+  function claudeTargetOf(unit,text){
+    const raw=String(text||""),live=state.units.filter(u=>u.zone==="board"&&u.id!==unit.id);
+    const byId=live.find(u=>new RegExp(`(^|[^a-z0-9])${u.id.replace(/[.*+?^${}()|[\]\\]/g,"\\$&")}($|[^a-z0-9])`,"i").test(raw));
+    if(byId)return {unit:byId};
+    const flat=claudeFlat(raw);
+    const byName=live.map(u=>({u,n:claudeFlat(u.name)})).filter(x=>x.n.length>=4&&flat.includes(x.n)).sort((a,b)=>b.n.length-a.n.length)[0];
+    if(byName)return {unit:byName.u};
+    // A short name ("Epyon", "Aerial") instead of the full card name - but only when exactly one
+    // live unit covers every word the answer's target phrase uses: "Unicorn Gundam (Destroy Mode)"
+    // is not "Wing Gundam Zero [EW]" because "unicorn" names nothing on this board.
+    const toks=claudeNameTokens(claudeAttackParts(raw).target||raw);
+    if(toks.length){
+      const hits=live.filter(u=>{const n=claudeNameTokens(u.name);return toks.every(t=>n.some(w=>w===t||w.startsWith(t)||t.startsWith(w)));});
+      if(hits.length===1)return {unit:hits[0]};
+    }
+    const hexes=claudeHexList(raw).map(([q,r])=>E.key(q,r));
+    for(const k of hexes){const u=live.find(x=>x.zone==="board"&&E.key(x.q,x.r)===k);if(u)return {unit:u};}
+    for(const k of hexes){const g=(state.garrisons||[]).find(x=>E.key(x.q,x.r)===k);if(g&&g.team!==unit.team)return {garrison:g};}
+    return /garrison/i.test(raw)?{garrison:true}:null;
+  }
+  function claudeWeaponOf(unit,text){
+    const flat=claudeFlat(String(text||"").replace(/^#?a\d+\b/i,"")),ws=(unit.weapons||[]).filter(w=>w&&w.id&&w.name);
+    const hit=ws.map(w=>{const n=claudeFlat(w.name);return n.length>=4&&flat.includes(n)?{w,len:n.length}:null;}).filter(Boolean).sort((a,b)=>b.len-a.len)[0];
+    return hit?hit.w:null;
+  }
+  // "attack Beam Rifle at 12,12" / "A0: Beam Rifle TL4 S6 -> Garrison at 11,2 | kill 90%":
+  // split what was written into the weapon part and the target part.
+  function claudeAttackParts(text){
+    const t=String(text||"").replace(/^#?a\s*\d+\b/i,"");
+    const m=/\s*(?:->|→|=>|\bat\b|\binto\b|\bon\b|\bvs\b)\s*/i.exec(t);
+    return m?{weapon:t.slice(0,m.index).trim(),target:t.slice(m.index+m[0].length).trim()}:{weapon:t.trim(),target:""};
+  }
+  // Returns {kind:"attack"|"dash"|"rescue"|"energize", ...} or {kind:null,why} when the answer
+  // names nothing this activation can do. `loose` means the engine had to read a parameter (the
+  // rotation, the target, the exact hex) from what was legal instead of from the text.
+  function claudeResolvePrimary(unit,choice){
+    const raw=String(choice??"").replace(/^[\s"'`*•·-]+|[\s"'`*·]+$/g,"").trim(),low=raw.toLowerCase();
+    if(!raw)return {kind:null,why:"the answer had no Primary Action"};
+    if(claudeNoop.test(low))return {kind:"energize",loose:true};
+    const idm=/^#?a\s*(\d+)\b/i.exec(raw),attackish=!!idm||/^(attack|strike|shoot|fire|swing|slash|hit)\b/i.test(low);
+    if(attackish){
+      const pool=claudeAttacks(unit).filter(x=>x.target);
+      // Only attacks that do not spend a Tactic card: the model did not name one here.
+      const pick=f=>pool.filter(x=>!x.tactic&&f(x)).sort((a,b)=>(b.score||0)-(a.score||0))[0]||null;
+      if(idm){
+        // An "A3" only means something inside the prompt that printed it, for the unit it was printed for.
+        const want=claudeAttackUnit===unit.id?claudeAttackList[+idm[1]]:null;
+        if(want&&want.weapon&&want.target){
+          const exact=pool.find(x=>x.weapon.id===want.weapon.id&&x.target.id===want.target.id&&(x.rotation??null)===(want.rotation??null)&&(x.tactic?.id||null)===(want.tactic?.id||null));
+          if(exact)return {kind:"attack",attack:exact};
+          const same=pool.find(x=>x.weapon.id===want.weapon.id&&x.target.id===want.target.id);
+          if(same)return {kind:"attack",attack:same,loose:true};
+          // Same job (that target), cheaper weapon if the planned one lost its line of fire.
+          const on=pick(x=>x.target.id===want.target.id);
+          if(on)return {kind:"attack",attack:on,loose:true};
+          return {kind:null,why:`the target of ${idm[0].toUpperCase().replace(/^#/,"")} is not in range from your new hex`};
+        }
+        return {kind:null,why:`${idm[0].toUpperCase().replace(/^#/,"")} is not an attack in this game`};
+      }
+      const parts=claudeAttackParts(raw),tgt=claudeTargetOf(unit,raw),weapon=claudeWeaponOf(unit,raw);
+      const at=tgt?.unit||(tgt?.garrison&&tgt.garrison!==true?tgt.garrison:null),garrison=!!tgt?.garrison||(/garrison/i.test(parts.target)&&!at);
+      // A target was written but cannot be found: that is not "attack something else".
+      if(parts.target&&!at&&!garrison)return {kind:null,why:`the attack's target "${claudeClip(parts.target,32)}" is not on the board`};
+      if(at){
+        const on=pick(x=>x.target.id===at.id&&(!weapon||x.weapon.id===weapon.id))||pick(x=>x.target.id===at.id);
+        if(on)return {kind:"attack",attack:on,loose:true};
+        return {kind:null,why:`${at.name||at.id||"that target"} is not in range from your new hex`};
+      }
+      if(weapon){
+        const hit=pick(x=>x.weapon.id===weapon.id&&(!garrison||!x.target.weapons));
+        if(hit)return {kind:"attack",attack:hit,loose:true};
+        return {kind:null,why:`no legal ${weapon.name} target from your new hex`};
+      }
+      if(garrison){const g=pick(x=>!x.target.weapons&&x.target.entityType!=="rws");if(g)return {kind:"attack",attack:g,loose:true};}
+      return {kind:null,why:"no legal attack for the weapon/target your answer named"};
+    }
+    const dm=/^(dash|charge|rush|run|move|advance|reposition)\b/i.exec(low);
+    if(dm){
+      const allowance=D.rules.dash.distance+dashBonus(unit),reach=E.reachable(state,unit,allowance),hexes=claudeHexList(raw),here=E.key(unit.q,unit.r);
+      const named=hexes.length?E.key(hexes[0][0],hexes[0][1]):null;
+      // A Dash to the hex the unit already stands on is not a Dash: it is Energize (keep the
+      // Energy) - the 04:01 failure ended an activation with a no-op Dash and no action.
+      if(named===here)return {kind:"energize",loose:true};
+      if(named&&reach.has(named))return {kind:"dash",k:named};
+      if(!reach.size)return {kind:null,why:"no hex in Dash range"};
+      if(hexes.length){
+        // The hex was the parameter, not the decision: keep the reachable hex nearest to it.
+        const [wq,wr]=hexes[0];let k=null,sc=Infinity;
+        for(const key of reach.keys()){const [q,r]=E.fromKey(key),d=E.distance({q:wq,r:wr},{q,r}),v=d*100-(A.positionScore?A.positionScore(state,unit,q,r,D,E):0);if(v<sc){sc=v;k=key;}}
+        if(k&&k!==here)return {kind:"dash",k,loose:true};
+      }
+      const pick=A.chooseMove?A.chooseMove(state,unit,reach.keys(),D,E,!onBase(unit)):null;
+      if(pick&&!(pick.q===unit.q&&pick.r===unit.r))return {kind:"dash",k:E.key(pick.q,pick.r),loose:true};
+      return {kind:null,why:"Dash with no hex worth moving to"};
+    }
+    if(/^(rescue|recover|save)\b/i.test(low)){
+      if(state.garrisons.some(g=>g.team===unit.team&&E.distance(unit,g)<=1))return {kind:"rescue"};
+      return {kind:null,why:"no allied Garrison within 1 hex to rescue"};
+    }
+    if(/^(energize|energy|bank|rest|recharge)\b/i.test(low))return {kind:"energize"};
+    return {kind:null,why:`"${claudeClip(raw,40)}" is not one of A<n>, attack <weapon> -> <target>, dash q,r, rescue, energize`};
+  }
+  // A Dash to a hex the free Advance already reaches is a wasted Primary Action: the unit could
+  // have advanced there and still attacked or Energized. 2026-12-22 04:01 (hard failure): the AI
+  // advanced, then dashed to a hex its Advance covered, and the activation ended with nothing done.
+  // This is geometry, not a decision: the model's END HEX is kept, only the route changes.
+  // It runs BEFORE the Advance, so only the hex as written is tested against the Advance range. It must
+  // not go through claudeResolvePrimary: that counts a Dash from the current hex and would pull a
+  // legal Advance+Dash destination back to a nearer hex.
+  function claudeDashToAdvanceHex(unit,primary){
+    const p=String(primary??"").replace(/^[\s"'`*•·-]+/,""),hex=claudeHexList(p)[0];
+    if(!hex||!/^(dash|charge|rush|run|move|advance|reposition)\b/i.test(p))return null;
+    const allowance=D.rules.advance.distance+(unit.upgrades.speed||0)+(unit.movementBonus||0),k=E.key(hex[0],hex[1]);
+    if(k===E.key(unit.q,unit.r)||!E.reachable(state,unit,allowance).has(k))return null; // a real extension: the Dash stands
+    return {q:hex[0],r:hex[1]};
+  }
+  // Rewrites such a plan before the Advance runs: move to the dash hex, then Energize.
+  function claudeConvertDashPlan(unit,plan){
+    // A Tactic/Command is played at the Advance hex: moving the Advance changes its trigger, so
+    // those plans are left exactly as written.
+    if(!plan||plan.tactic||plan.command)return null;
+    const conv=claudeDashToAdvanceHex(unit,plan.primary);
+    if(!conv)return null;
+    // Upgrades/Energy are collected where a movement action ends: keep a via-hex that collects one.
+    const via=Array.isArray(plan.move)&&E.key(plan.move[0],plan.move[1]);
+    if(via&&via!==E.key(conv.q,conv.r)&&[...(state.energy||[]),...(state.upgrades||[])].some(t=>E.key(t.q,t.r)===via))return null;
+    plan.primary="energize";
+    return conv;
+  }
   function claudePrimary(unit,choice) {
-    // Forecast plans name the attack ("attack Beam Rifle -> vidar"): attack ids only exist inside one prompt.
-    const named=/^attack\s+(.+?)\s*->\s*(.+)$/i.exec(choice);
-    if(named){
-      const w=named[1].toLowerCase(),t=named[2].trim().toLowerCase();
-      const now=claudeAttacks(unit).find(x=>[x.weapon.id,x.weapon.name].some(n=>String(n).toLowerCase()===w)&&[x.target?.id,x.target?.name].some(n=>String(n||"").toLowerCase()===t)&&!x.tactic);
-      if(!now)return false;
-      aiRunAttack(unit,now);return true;
+    const r=claudeResolvePrimary(unit,choice);
+    if(claudePlan)claudePlan.primaryWhy=r?.kind?null:(r?.why||"the answer did not name a legal Primary Action");
+    if(!r||!r.kind)return false;
+    if(r.kind==="attack"){
+      if(r.loose)addLog(`AI · อ่านคำสั่ง "${claudeClip(choice,60)}" เป็น ${r.attack.weapon.name} -> ${r.attack.target.name||r.attack.target.id||"Garrison"}`);
+      aiRunAttack(unit,r.attack);return true;
     }
-    const a=/^A(\d+)$/i.exec(choice);
-    if(a){
-      const want=claudeAttackList[Number(a[1])];
-      const now=want&&claudeAttacks(unit).find(x=>x.weapon.id===want.weapon.id&&x.target?.id===want.target?.id&&(x.rotation??null)===(want.rotation??null)&&(x.tactic?.id||null)===(want.tactic?.id||null));
-      if(!now)return false;
-      aiRunAttack(unit,now);return true;
-    }
-    const dash=/^dash\s*(\d+)\s*,\s*(\d+)/i.exec(choice);
-    if(dash){
-      const allowance=D.rules.dash.distance+dashBonus(unit),k=E.key(+dash[1],+dash[2]);
-      if(!E.reachable(state,unit,allowance).has(k))return false;
+    if(r.kind==="dash"){
+      const allowance=D.rules.dash.distance+dashBonus(unit),k=r.k;
       if(!startMove(allowance,D.rules.dash.timeline,"Dash",moved=>afterUnitMove(unit,"dash",null,moved),{primaryAction:true}))return false;
+      if(r.loose){const [q,r2]=E.fromKey(k);addLog(`AI · Dash ${unit.name} ไป ${q},${r2} (hex ที่สั่งไว้ไปไม่ถึง ใช้ hex ที่ใกล้ที่สุด)`);}
       claudeIntentDone(unit,"dash");
       aiPreferredTargetKey=k;scheduleAiResolveMode();aiWaitForSettled(unit,()=>aiFinishTurn(unit));return true;
     }
-    if(/^rescue/i.test(choice)&&state.garrisons.some(g=>g.team===unit.team&&E.distance(unit,g)<=1)){
+    if(r.kind==="rescue"){
       claudeIntentDone(unit,"rescue");
       rescueGarrison(unit,1,true);if(mode)scheduleAiResolveMode();aiWaitForSettled(unit,()=>aiFinishTurn(unit));return true;
     }
-    if(/^energize/i.test(choice)){claudeIntentDone(unit,"energize");handleAction("energize");scheduleAiCallback(()=>aiFinishTurn(unit),AI_PACE.between);return true;}
-    return false;
+    claudeIntentDone(unit,"energize");handleAction("energize");scheduleAiCallback(()=>aiFinishTurn(unit),AI_PACE.between);return true;
   }
 
   function aiUseAnnihilateFollowUp(unit) {
@@ -6861,6 +7000,8 @@
         claudeForecastStreak++;claudeAudit(f.unit,f.primary,"replayed",null);
         addLog(`AI · ${unit.name} เล่นตามแผนที่เดาไว้ — engine เล่นต่อจากแผนเดิม ไม่ได้ถาม AI รอบใหม่${f.note?` · ${String(f.note).slice(0,120)}${String(f.note).length>120?"…":""}`:""}`);
         claudePlan={move:Array.isArray(f.move)?f.move:null,action:{tactic:f.tactic||null,command:f.command||null,commandHex:f.commandHex||null,primary:f.primary||"energize",freeMoves:f.freeMoves},fromForecast:true};
+        const dashToAdvance=claudeConvertDashPlan(unit,claudePlan.action);
+        if(dashToAdvance){claudePlan.move=[dashToAdvance.q,dashToAdvance.r];addLog(`AI · แผนเดิม Dash ไป ${dashToAdvance.q},${dashToAdvance.r} ที่ Advance ไปถึงอยู่แล้ว — เล่นเป็น Advance แล้ว Energize`);}
         aiAdvance(unit,()=>aiWaitForSettled(unit,afterAdvance));
         return; // the plan survives (aiFinishTurn re-snapshots it), so it can replay again
       }
@@ -6871,6 +7012,14 @@
         if(answer&&"move" in answer)claudePlan.move=answer.move;
         if(answer)claudePlan.action=answer;
         if(Array.isArray(answer?.ledger))claudeLedger=answer.ledger.slice(0,8);
+        if(answer){
+          const dashToAdvance=claudeConvertDashPlan(unit,claudePlan.action);
+          if(dashToAdvance){
+            claudePlan.move=[dashToAdvance.q,dashToAdvance.r];
+            claudeAudit(unit.id,answer.primary,"converted",`${dashToAdvance.q},${dashToAdvance.r} is inside this activation's Advance range: advance there and Energize, the Dash spent the Primary Action for nothing`);
+            addLog(`AI · ${unit.name} สั่ง Dash ไป ${dashToAdvance.q},${dashToAdvance.r} ที่ Advance ไปถึงอยู่แล้ว — เล่นเป็น Advance แล้ว Energize แทน`);
+          }
+        }
         const n=answer?.next;
         if(n&&(n.unit||n.primary)){
           const pid=/^A(\d+)$/i.exec(String(n.primary||"")),named=/^attack\s+.+?\s*->\s*(.+)$/i.exec(String(n.primary||""));
