@@ -93,6 +93,7 @@ func (s *Server) statusAPI(w http.ResponseWriter, user access.Session) {
 	if owner {
 		models := s.Catalog.Models(s.Chain.KeyMap())
 		out["models"] = models
+		out["fallbackModels"] = s.Catalog.ModelsAll(s.Chain.KeyMap())
 		out["modelCatalog"] = s.Catalog.Public()
 		out["efforts"] = s.Chain.EffortsFor(cur.Provider, cur.Model)
 		out["cheapest"] = s.Catalog.Cheapest(cur.Provider)

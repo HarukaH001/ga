@@ -76,7 +76,14 @@ func (c *Catalog) save(f cacheFile) {
 }
 
 // Models: {provider: [ids]} for every provider with a saved key; cached a day (Ollama: 5 min).
-func (c *Catalog) Models(keys map[string]string) map[string][]string {
+// Priced models above the $0.50/game budget are omitted here (normal PLAY/guest picks).
+func (c *Catalog) Models(keys map[string]string) map[string][]string { return c.models(keys, true) }
+
+// ModelsAll: the same provider/model lists without the per-game cost cap, for the owner's
+// final-fallback picker (a last resort may be pricier; weak models are still rejected later).
+func (c *Catalog) ModelsAll(keys map[string]string) map[string][]string { return c.models(keys, false) }
+
+func (c *Catalog) models(keys map[string]string, costCap bool) map[string][]string {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	cache := c.load()
@@ -153,7 +160,7 @@ func (c *Catalog) Models(keys map[string]string) map[string][]string {
 		entries := withCost(c, p, c.catalogFor(p, ids, cache[p].Catalog, orCatalog))
 		out2 := []string{}
 		for _, e := range entries {
-			if e.GameCost != nil && *e.GameCost > 0.50 { // $5 must buy 10 games (user rule 2026-12-18)
+			if costCap && e.GameCost != nil && *e.GameCost > 0.50 { // $5 must buy 10 games (user rule 2026-12-18)
 				continue
 			}
 			out2 = append(out2, e.ID)
