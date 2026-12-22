@@ -423,6 +423,19 @@ func TestKVRoundTrip(t *testing.T) {
 	}
 }
 
+// TestKVReplayKey: the save/continue replay+command stash is synced like the save and train keys.
+func TestKVReplayKey(t *testing.T) {
+	s := newStore(t)
+	rev, err := s.KVPut("p1", map[string]any{"ga-save-v1": "zSAVE", "ga-replay-v1": "zREPLAY"})
+	if err != nil || rev != 1 {
+		t.Fatalf("ga-replay-v1 must be an accepted synced key: rev=%d err=%v", rev, err)
+	}
+	res := s.KVGet("p1", 0)
+	if res.Items["ga-replay-v1"] != "zREPLAY" || res.Items["ga-save-v1"] != "zSAVE" {
+		t.Fatalf("replay key round-trip: %+v", res)
+	}
+}
+
 // TestEventsAndGameLink: a telemetry batch lands (bad rows skipped, label/ms/data stored and
 // clipped), and a later game save links the session's events to the game id.
 func TestEventsAndGameLink(t *testing.T) {
