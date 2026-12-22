@@ -54,6 +54,12 @@ test("The AI's own command ids are played before they are used; an impossible on
   assert.match(check([ATK,'pick:0,0']).error,/not offered/);assert.match(check(['atk:sword/x']).error,/no weapon "sword"/);
   assert.equal(check([ATK]).error,undefined);
 });
+test('A route id is read with or without the text of its line behind it',()=>{
+  const src=require('fs').readFileSync(require('path').join(__dirname,'../game.js'),'utf8'),at=src.indexOf('  function aiReadAnswer('),read=new Function(src.slice(at,src.indexOf('\n  }\n',at)+5)+'return aiReadAnswer')();
+  const list={routes:[{id:'R1',cmds:['energize']},{id:'R10',cmds:['mv:5,5','energize']}]};
+  for(const id of ['R10','r10 [pick up a token] mv:5,5 ; energize','R10: go'])assert.deepEqual(read({route:id},list).do,['mv:5,5','energize']);
+  assert.match(read({route:'R7'},list).error,/no route "R7"/);
+});
 test('A follow-up that cannot be played turns into a halt with the reason; good ones and unknown conditions are told apart',()=>{
   const r=check([ATK],[{if:'killed',do:['mv:7,8'],then:[]},{if:'hp<=2',do:['mv:0,0'],then:[]},{if:'when lucky',do:['end'],then:[]},{if:'else',do:['mv:6,8','halt'],then:[]}]);
   assert.equal(r.error,undefined);assert.deepEqual([...r.tree.then.map(b=>b.if)],['killed','hp<=2','else']);
