@@ -8,7 +8,7 @@
   const C = () => globalThis.GA_CUSTOM;
   const T = () => globalThis.GA_AI_TEAMS;
   const $ = s => document.querySelector(s);
-  let squadError = "", squadBusy = false, seen = 0, activePreset = null; // seen: game history length at Claude's last activation
+  let squadError = "", squadBusy = false, seen = 0, activePreset = null, presetEdited = false; // seen: game history length at Claude's last activation
   const playing = () => !!B()?.claudeMatch() && !document.body.classList.contains("title-active");
 
   const weaponText = w => `${w.name} TL${w.timeline} R${w.range ?? (w.aoe ? "AoE" : "-")} S${w.strength}${w.textEn ? " - " + w.textEn : `${w.critical ? " crit:" + w.critical : ""}${w.effect ? " eff:" + w.effect : ""}`}`;
@@ -174,9 +174,12 @@
   async function askValid(kind, payload, key, issueOf, presetOf = null) {
     for (let i = 0; i < 3; i++) {
       const ans = await ask(kind, payload);
-      const preset = presetOf?.(ans);
-      const val = preset ? fixIds(preset) : fixIds(ans?.[key]), issue = val ? issueOf(val) : lastAskError || "no answer";
-      if (!issue) return val;
+      const picked = presetOf?.(ans);
+      const val = picked ? fixIds(picked.value) : fixIds(ans?.[key]), issue = val ? issueOf(val) : lastAskError || "no answer";
+      if (!issue) {
+        if (picked) { activePreset = picked.base || null; presetEdited = !!picked.modified; }
+        return val;
+      }
       failReason = issue;
       payload = { ...payload, lastError: issue };
     }
@@ -265,12 +268,12 @@
       ccNotice("<h2>AI is building its 4/12 pool…</h2>");
       document.body.classList.add("claude-thinking");
       // The pool is for every round, so it never sees a scenario (no map-tailored 4th unit or cards).
-      activePreset = null;
+      activePreset = null; presetEdited = false;
       claudePool = await askValid("pool", { step: "pool", scenario: `unknown: the pool is used for every round; the scenario will be one of: ${scenarioNames()}`, rules: "Challenger Cup pool: exactly 4 units (no duplicates unless Mass Produced) and exactly 12 different Tactics cards, each usable by a unit in the pool. Before each game you secretly pick 3 units + 9 cards from it. Real printed cards only.", catalog: catalog(), presetPools: T()?.pools || [] }, "pool", poolIssue, ans => {
         const p = T()?.poolById?.[ans?.presetPool];
+        if (ans?.pool) return { value: ans.pool, base: p ? "pool:" + p.id : null, modified: !!p };
         if (!p) return null;
-        activePreset = "pool:" + p.id;
-        return { name: p.name, units: p.units, deck: p.deck };
+        return { value: { name: p.name, units: p.units, deck: p.deck }, base: "pool:" + p.id, modified: false };
       });
       document.body.classList.remove("claude-thinking");
       if (!claudePool) { ccNotice(`<h2>AI could not build a legal pool.</h2><p>${ccEsc(failReason)}</p><p>Try again, or pick a stronger model.</p><form method='dialog'><button class='primary-btn'>OK</button></form>`); return; }
@@ -287,8 +290,8 @@
     const claudePickP = askValid("pick", { step: "pick", scenario: mapName || noMap(), yourPool: poolForPick(claudePool), opponentPool: poolForPick(pool), aoeNote: AOE_NOTE, presets: pickPresets }, "squad", s => pickIssue(claudePool, s), ans => {
       const p = pickPresets.find(x => x.id === ans?.preset);
       if (!p) return null;
-      activePreset = "squad:" + p.id;
-      return { units: p.units, deck: p.deck };
+      if (ans?.squad) return { value: ans.squad, base: "squad:" + p.id, modified: true };
+      return { value: { units: p.units, deck: p.deck }, base: "squad:" + p.id, modified: false };
     });
     ccDialog.close();
     const pick = await globalThis.GA_CUSTOM_UI.pick(pool, { key: `cc-${mine.extra.slot}`, map: mapName, intro: `<small>${mapName || "ด่าน: เลือกหลังล็อกทีม"} · AI: ${ccEsc(poolText(claudePool))}</small>` });
@@ -433,14 +436,14 @@
     const me = B().aiTeam(), foe = me === "fed" ? "zeon" : "fed";
     const squad = team => st.units.filter(u => u.team === team).map(u => u.name).join(", ");
     const units = team => st.units.filter(u => u.team === team).map(u => u.originalId || u.id);
-    return { result: { claudeVP: st.vp[me], humanVP: st.vp[foe], map: globalThis.GA_DATA?.map?.name, claudeSquad: squad(me), humanSquad: squad(foe), claudeSquadIds: units(me), humanSquadIds: units(foe), claudeTactics: globalThis.GA_DATA?.tacticDecks?.["custom-claude"], claudePreset: activePreset || undefined, training: !!st.training }, log: st.history || [] };
+    return { result: { claudeVP: st.vp[me], humanVP: st.vp[foe], map: globalThis.GA_DATA?.map?.name, claudeSquad: squad(me), humanSquad: squad(foe), claudeSquadIds: units(me), humanSquadIds: units(foe), claudeTactics: globalThis.GA_DATA?.tacticDecks?.["custom-claude"], claudePreset: activePreset || undefined, claudePresetEdited: presetEdited || undefined, training: !!st.training }, log: st.history || [] };
   }
   function queueReview(st) {
     if (!st || reviewSent.has(st)) return;
     reviewSent.add(st);
     const q = loadReviewQ();
     const payload = reviewPayload(st);
-    activePreset = null;
+    activePreset = null; presetEdited = false;
     q.push({ id: String(Date.now()) + "-" + Math.random().toString(36).slice(2, 8), at: Date.now(), payload });
     saveReviewQ(q);
     flushReviews();
@@ -472,22 +475,26 @@
     document.body.classList.add("claude-thinking");
     try {
       let units;
-      activePreset = null;
+      activePreset = null; presetEdited = false;
       for (let i = 0; i < 3; i++) {
         const ans = await ask("squad", squadPayload());
         if (!$("#faction-select.show.opponent-step")) return;
         if (!ans && lastAskError) break; // every provider already failed: asking again only makes the player wait
         const preset = ans?.preset ? T()?.byId?.[ans.preset] : null;
-        if (preset) {
-          activePreset = "squad:" + preset.id;
-          if (playSquad({ name: preset.name, units: preset.units, deck: preset.deck })) return;
+        if (preset && !ans?.squad) {
+          if (playSquad({ name: preset.name, units: preset.units, deck: preset.deck })) { activePreset = "squad:" + preset.id; presetEdited = false; return; }
+          continue;
         }
         const sq = fixIds(ans?.squad);
-        if (sq && playSquad(sq)) return;
-        if (!C().unitIssue(sq?.units) && !sq.units.some(id => C().isDemo(C().U.get(id)))) units = sq.units;
+        if (sq && preset) {
+          if (playSquad(sq)) { activePreset = "squad:" + preset.id; presetEdited = true; return; }
+        } else if (sq && playSquad(sq)) {
+          activePreset = null; presetEdited = false; return;
+        }
+        if (sq && !C().unitIssue(sq?.units) && !sq.units.some(id => C().isDemo(C().U.get(id)))) units = sq.units;
       }
       const fb = fallbackSquad(units);
-      if (fb?.units && !units) activePreset = "fallback:" + (fb.name || "");
+      if (fb?.units && !units) { activePreset = "fallback:" + (fb.name || ""); presetEdited = false; }
       if (playSquad(fb)) return;
       $("#faction-select [data-faction]:not(:disabled)")?.click(); // last resort: a preset team
     } finally { squadBusy = false; document.body.classList.remove("claude-thinking"); }

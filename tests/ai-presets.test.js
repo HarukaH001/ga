@@ -64,6 +64,12 @@ assert(/presets:\s*presets/.test(claude), 'squad payload carries presets');
 assert(/presetPools:\s*T\(\)\?\.pools/.test(claude), 'pool payload carries presetPools');
 assert(/pickPresets/.test(claude) && /x\.id === ans\?\.preset/.test(claude), 'pick resolves preset ids');
 assert(/T\(\)\?\.byId\?\.\[ans\.preset\]/.test(claude), 'squad resolves preset ids');
+// The catalog is a base, not a cage: AI may choose a preset and return a modified squad/pool/review.
+assert(/presetEdited/.test(claude) && /claudePresetEdited/.test(claude), 'modified preset base is tracked in review');
+assert(/if \(ans\?\.pool\) return \{ value: ans\.pool/.test(claude), 'pool can adapt a presetPool');
+assert(/if \(ans\?\.squad\) return \{ value: ans\.squad/.test(claude), 'pick can adapt a preset');
+assert(/preset && !ans\?\.squad/.test(claude) && /presetEdited = true/.test(claude), 'squad can adapt a preset');
+assert(/if \(sq && preset\)/.test(claude), 'modified squad keeps its base preset id');
 const game = read('game.js');
 assert(/dispatchEvent\(new CustomEvent\("ga-game-finished"/.test(game), 'game dispatches finish event');
 assert(game.indexOf('ga-game-finished') < game.indexOf('await wait(1500)'), 'finish event fires before the result modal wait');
@@ -72,6 +78,8 @@ assert(index.indexOf('ai-teams.js') > 0 && index.indexOf('ai-teams.js') < index.
 const prompts = read('server/internal/ai/prompts.go'), py = read('remote_server.py');
 for (const [name, src] of [['Go', prompts], ['Python', py]]) {
   assert(/presetPools/.test(src) && /"preset"/.test(src), `${name} prompts mention preset ids`);
+  assert(/ADAPT it/.test(src) && /"review":/.test(src), `${name} prompts let AI review and adapt a chosen preset`);
+  assert(!/copy that pool exactly|copy it exactly/.test(src), `${name} prompts no longer force an exact preset copy`);
   assert(/Reconstructed|reconstructed/.test(src), `${name} review handles reconstructed games`);
   assert(!/training[^\n]*never|teaches the playbook nothing/i.test(src), `${name} review does not exclude training`);
 }
