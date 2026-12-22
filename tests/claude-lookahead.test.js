@@ -18,6 +18,7 @@ assert.match(enemy,/acts tick 4: can then hit Gundam \[Hero/,'enemy threat on ou
 assert(!view.nextActivations.some(l=>l.includes('your Hero')),'active unit is not listed');
 assert.match(view.objectives[0],/obj-1 \(5 VP\).*held by nobody: your .*already there/,'adjacent counts on Sleeping Leviathan');
 assert.match(view.objectives[1],/held by enemy/);
+assert.match(view.ifNothingChanges,/give you 0 VP and the enemy 8 VP at Phase end: 0-8$/);
 foe.nextAt=12;assert.match(c.claudeLookahead(me).nextActivations[0],/not again this phase/);
 foe.nextAt=4;
 // Hex stakes: the enemy's best hit on us at a hex, and the flags it contests.

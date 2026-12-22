@@ -6296,7 +6296,9 @@
       const holder=o.owner?(o.owner===me?"you":"enemy"):"nobody";
       return `${o.id} (${E.objectiveVp(o)} VP) at ${o.q},${o.r}, held by ${holder}${o.carrierId?` (carried by ${state.units.find(u=>u.id===o.carrierId)?.name})`:""}: ${reach.join(" · ")||"nobody close"}`;
     });
-    return {now:`Timeline tick ${state.currentTick}; Phase ${state.phase} ends after tick ${phaseEnd} and Objectives score then`,
+    const flags=t=>state.objectives.reduce((n,o)=>n+(o.owner===t&&(!supply||o.carrierId)?E.objectiveVp(o):0),0),foe=me==="fed"?"zeon":"fed",end=t=>state.vp[t]+flags(t);
+    return {now:`Timeline tick ${state.currentTick}; Phase ${state.phase} ends after tick ${phaseEnd} and Objectives score then${state.phase>1?", then the game is over":""}`,
+      ifNothingChanges:`the flags as held now give you ${flags(me)} VP and the enemy ${flags(foe)} VP at Phase end: ${end(me)}-${end(foe)}`,
       objectiveRule:supply?"Azure Fang: pick up by ending on the hex; Dash, Push, Pull or defeat drops it; 5 VP per carried crate at Phase end":({
         "operation-lockdown":"Operation Lockdown: contest by ending an activation on or next to it; Objective 1 = 8 VP, 2-4 = 5 VP at Phase end. Impassable hexes: only Hover passes, nobody ends there",
         "operation-gravedigger":"Operation Gravedigger: contest by ending an activation on or next to it; Objective 1 = 5 VP, 2-3 = 8 VP at Phase end. Minovsky Particles: -2 Accuracy for non-adjacent attacks into or out of them. End a move on an Interaction Point for 2 Fusion Charges (Command: place up to 2 within Range 3; an enemy ending a move on/next to one takes Damage 1 + Fracture)",
@@ -6546,7 +6548,7 @@
   // Only ids are read. A route id stands for its commands; "do" lists command ids; "then" says what to do after the dice.
   function aiReadAnswer(answer,list) {
     const steps=x=>(Array.isArray(x)?x:x==null?[]:[x]).map(c=>String(c).trim()).filter(Boolean),branch=b=>({if:String(b?.if??(b?.else!==undefined?"else":"")),do:steps(b?.do??b?.else),then:(Array.isArray(b?.then)?b.then:[]).map(branch)});
-    const then=(Array.isArray(answer.then)?answer.then:[]).map(branch),id=String(answer.route??"").trim();
+    const then=(Array.isArray(answer.then)?answer.then:[]).map(branch),id=String(answer.route??"").trim().split(/[\s[:|]/)[0];
     if(id){const r=list.routes.find(r=>r.id.toLowerCase()===id.toLowerCase());return r?{do:[...r.cmds],then}:{error:`there is no route "${id.slice(0,20)}"; use one of ${list.routes[0].id}-${list.routes.at(-1).id}, or "do" with command ids`};}
     const own=steps(answer.do);
     return own.length?{do:own,then}:{error:'your answer had neither "route" nor "do"'};
@@ -6621,7 +6623,7 @@
   function aiTurnPayload(unit,list,halted,problem) {
     const look=claudeLookahead(unit),foe=unit.team==="fed"?"zeon":"fed",text=c=>`${c.name} - ${c.textEn||c.text}`;
     const open=deckList(foe).filter(id=>!isUsed(id,foe)),chance=Math.round(100*Math.min(1,(state.hands?.[foe]||[]).length/Math.max(1,open.length)));
-    return {step:"turn",unit:unit.id,problem,halted:halted||undefined,now:look.now,objectiveRule:look.objectiveRule,nextActivations:look.nextActivations,objectives:look.objectives,
+    return {step:"turn",unit:unit.id,problem,halted:halted||undefined,now:look.now,ifNothingChanges:look.ifNothingChanges,objectiveRule:look.objectiveRule,nextActivations:look.nextActivations,objectives:look.objectives,
       enemyCards:open.length?{chanceEachIsInHand:`${chance}%`,cards:open.map(id=>getTactic(id,foe)).filter(Boolean).map(c=>`${text(c).slice(0,170)} [${c.timing}]`)}:undefined,
       routes:list.routes.map(r=>[r.text,...["ifKilled","ifAlive","after"].flatMap(k=>r[k]?[`  ${({ifKilled:`if ${r.target} is killed`,ifAlive:`if ${r.target} is alive`,after:"after it"})[k]}, still free: ${r[k].map(o=>`${o.do} (${o.why}) ${o.text}`).join(" // ")}`]:[]),
         ...(r.picks||[]).map(p=>`  during the attack (${Math.round(p.p*100)}%), ${p.on}: ${p.options.map(o=>`${o.do} ${o.text}`.trim()).join(" // ")}`)].join("\n")),
