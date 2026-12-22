@@ -18,7 +18,7 @@ assert(/if\(!CMD\.replay\)\{ replayBuf=\[\]; CMD\.on=true;/.test(game),'new live
 assert(/ga-save-v1\|ga-train-v1\|ga-replay-v1/.test(sync),'sync.js syncs ga-replay-v1');
 assert(/ga-save-v1\|ga-train-v1\|ga-replay-v1/.test(go),'Go KV accepts ga-replay-v1');
 assert(/ga-save-v1\|ga-train-v1\|ga-replay-v1/.test(py),'Python KV accepts ga-replay-v1');
-assert(/sync\.js\?v=7/.test(index)&&/game\.js\?v=beta15-7-100/.test(index),'client cache-bust bumped');
+assert(/sync\.js\?v=7/.test(index)&&/game\.js\?v=beta15-7-101/.test(index),'client cache-bust bumped');
 // The stash size cap must stay under the server's 600k KV value limit.
 const m=game.match(/REPLAY_SAVE_MAX=(\d+)/);assert(m&&+m[1]<600000,'REPLAY_SAVE_MAX below server KV cap');
 console.log('✓ save/continue persists and restores the full replay + command stream');

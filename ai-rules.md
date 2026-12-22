@@ -17,6 +17,7 @@ Win: most VP after Phase 2; on a tie the last player to act during the game wins
 
 ## Trade weights (how a skilled player values things)
 - VP is the only score. Price each option in VP it gains or denies by Phase end, per TL spent: a unit kill = its VP and removes a threat for several ticks; a flag held at Phase end = 5-8 VP and is decided by who stands there on the last ticks; Garrison or RWS = 2 VP.
+- Dash dominance (added 2026-12-22): a Dash to a hex the free Advance already reaches is a wasted activation - advance there and keep the Primary Action for an Attack or Energize. The engine reads such a plan that way (Advance to that hex, then Energize) and logs it, so plan the END hex, not the route.
 - HP is a resource, not a score. Taking damage is fine if the unit still wins its job (holds a flag through Phase end, survives to strike first, sets up a kill). Losing a unit gives its VP away: only trade it for more VP or a flag that scores.
 - A lighter or cheaper hit is often better than the biggest one: a TL2 attack that lands Slow, Disarm, a Pull into position or a chip that brings a target into the next ally's kill range can beat a TL4 shot that kills nothing and delays you.
 - Tempo: low-TL actions late in a Phase let you act last and swing contests. Plan the last 2-3 ticks of each Phase around the flags.

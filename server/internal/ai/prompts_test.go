@@ -94,6 +94,19 @@ func TestDecisionBookkeepingPrompts(t *testing.T) {
 		!strings.Contains(StepPrompts["action"], `"ledger"`) {
 		t.Fatal("action prompt does not price the final action or ask for the ledger")
 	}
+	// 2026-12-22: a plan the engine could not read cost a second prompt mid-activation
+	// ("no action" after an Advance, a copied attack line, "dash" with no hex). The prompts
+	// now state the accepted forms; game.js reads them leniently either way.
+	for _, p := range []string{move, StepPrompts["action"]} {
+		for _, want := range []string{"attack line", "never \"no action\""} {
+			if !strings.Contains(p, want) {
+				t.Fatalf("prompt missing the primary-action grammar (%q)", want)
+			}
+		}
+	}
+	if !strings.Contains(move, "reachable hex nearest to it") {
+		t.Fatal("move prompt does not say what happens to a Dash hex that is out of reach")
+	}
 	rules := Rules()
 	for _, want := range []string{
 		"Engine accounting (added 2026-12-22)",
