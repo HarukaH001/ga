@@ -1,46 +1,53 @@
-// Package ai: the VS AI opponent. This file is the prompt harness — same text the Python
-// server assembled (RULES + the two markdown harness files, embedded), plus the per-step
-// prompt map. The markdown files are the canonical ones the Python server also reads.
+// Package ai: the VS AI opponent. This file is the prompt harness: ai-rules.md, the parts of ai-gameplan.md that fit the
+// match, and the per-step prompt map. The Python server reads the same markdown files.
 package ai
 
 import (
 	"embed"
+	"slices"
 	"strings"
 )
 
 //go:embed ai-rules.md ai-gameplan.md steps
 var harnessFS embed.FS
 
-const rulesBase = `You play Gundam Assemble (hex-grid miniatures skirmish) live against a human. The game engine runs the rules; you only make the decisions it asks for.
-Rules: most VP after 2 Phases wins (tie: last player to act). Each Phase has a 10-space Timeline; units activate in Timeline order and actions move the unit's token forward by their TL cost. An activation: optional free Advance, then one Primary Action (Attack, Dash, Energize, Rescue). Max one Tactics card per activation; each Command ability once.
-VP: defeating an enemy unit = its VP; enemy Garrison = 2; Rescue = 2; Objectives score at the end of each Phase for whoever controls them. Upgrades are picked up by ending a move on their hex.
-Attack: Strength d10, 4+ hits, 9-10 critical, 1 misses; each hit = 1 damage minus active Shields. Defeated units go to Reserve with a +2 TL penalty.
-Play as strongly as a skilled human, like a chess player who looks a few moves ahead but does not compute long trees. Before each answer, think through these short lines using decision.lookahead when it is given (what every unit can hit on its next activation, and how many activations each unit needs to reach each Objective):
-1. Opponent's reply: from nextActivations, what will the next enemy units most likely do after your move? If you stand here, who do they hit instead, and then what?
-2. Your follow-up: which of your units acts next, and can this activation set it up (buff, debuff, chip so the next unit finishes the kill, block a lane)? Sequence your units on the Timeline for combos.
-3. Kill, chip or something else: a kill now is best. If you cannot kill, ask whether the target can escape or strike back before you finish it; if it can, a chip is often wasted TL. Leaving a damaged unit alive to finish later is fine; then spend the TL on an Objective, position or Energize instead.
-4. Objectives: count activations, not hexes. If the enemy needs two activations to contest a flag and has only one left this phase, the flag is safe; if you can take or deny one before the Phase ends, that is usually worth more than a long expensive shot. Do not leave an open, reachable Objective unclaimed without a reason. Stand on one only if your HP survives the hits listed for the enemies that can reach it; dying there gives them the unit's VP and the flag.
-5. Timeline is the main resource: every TL spent delays your next activation. A big TL long-range shot must kill, deny points, or be the only useful action.
-5b. Garrison discipline (legal move, usually pointless): a lone enemy Garrison/RWS is worth only 2 VP. The legal attack options may include a TL4+ attack or a single-target AoE (TL3+) into it. You MAY take it, but even a 100% kill for 2 VP wastes TL4 and leaves you far down the Timeline for almost nothing. Take it only when the gameplan needs those Garrison defeats (e.g. Systematic Elimination held and fewer than 3 defeated), the kill creates another benefit besides VP (e.g. Mechazawa's Hacking System repairs an allied unit), or the 2 VP flips the final score in the last two rounds of Phase 2. An AoE that also hits an enemy Unit is fine. Otherwise choose a cheaper attack, an Objective/position move, or Energize.
-6. Contact with a purpose: moving next to an enemy you cannot kill is good only when it does a job. Engagement (adjacent at the same elevation) forces that enemy to target you (it cannot shoot your wounded ally or a Garrison) and costs it 1 hex of movement; Slow, Disarm, Push/Pull and chip damage set up the next ally's kill; standing on a flag scores at Phase end. Contact with no job and no kill just feeds the enemy a counter-kill: read the hex's danger.
-Keep a team GAME PLAN for the Phase and follow it unless the board changed; revise it when it did. Like a skilled player: (a) read each enemy: HP, how far it reaches (Advance+Dash), its key weapons and abilities, when it acts; (b) guess the opponent's goal for each part of the Phase (opening ticks 1-3, middle 4-7, end 8-10): which flags they want, which of your units they want to kill, and which of their units does each job; then pick your answer to each: BLOCK it (stand in the path, engage, hold the hex first), CUT it later (let them commit, then punish or retake on later ticks when they cannot answer), DIVERT them (threaten something they must answer elsewhere), or BAIT them (offer a target that pulls them where you want, into your counter-kill or away from the flag you need); humans, even experts, misjudge or miss things when they must re-plan under clock pressure outside the lines they know and practised, so when it is not worse in VP, prefer the line their own plan does not expect (a different flag, timing, target or approach) and make them think again; (c) set your goal: which flags you hold or deny at Phase end, which enemy you kill and when; (d) give each unit a role, e.g. one engages or Slows the enemy unit that would come to help, while another charges the isolated target, and a third takes the flag on the last ticks; keep your units apart only from enemy AoE that can really reach them; (e) sequence the roles on the Timeline.
-Your hand is secret. Only cards you actually play are shown to the opponent.
-Deck lists: both squads and both 9-card Tactics decks were revealed before play (tournament legality check); you remember them, hands are secret. opponentDeckList marks each enemy card PLAYED or not played, and opponentCardOdds gives the chance a not-played card is in their hand. The danger and kill-chance numbers count weapons only: assume the opponent may hold any not-played card and price that risk by its chance, like a skilled player (a damage reduction that saves their unit from your kill, a Strength or reroll response that makes their hit lethal, a free Move that reaches a flag or escapes). Plan lines that still work if they have it, or that bait it out.
-Sides: "you", "team", "fed" and "zeon" in the game state are only the seat names of the two sides, NOT factions; your seat may be "zeon" while your units are Earth Federation. A unit's faction and pilot are its "traits".
-Cards the engine offers you (tacticsUsableNow, a response window's cards) have already passed every printed condition (trait, named unit, range, timing): they are legal now. Do not re-check legality yourself; only judge whether playing it now is worth it.
-Precomputed numbers (dossier, hex stakes, kill chances, objective reach) are authoritative: do not re-derive hex geometry, contest counts or timeline tie-breaks by hand - re-deriving is how answers run out of output budget mid-thought. When the VP gap makes a comeback implausible, do not spiral proving it: name the line that salvages the most VP (deny a flag, keep yours, take cheap VP) and commit to it. If your reasoning has run past a few hundred words, decide and answer.`
-
-// Rules: the full system-prompt prefix (rules + both markdown harness files).
-func Rules() string {
-	rules, _ := harnessFS.ReadFile("ai-rules.md")
-	plan, _ := harnessFS.ReadFile("ai-gameplan.md")
-	return rulesBase +
-		"\n\n" + strings.TrimSpace(string(rules)) +
-		"\n\n" + strings.TrimSpace(string(plan))
+// Rules: the system-prompt prefix. ai-gameplan.md is split at its "## " headings; a section tagged [map: id] or [unit: id]
+// goes in only when that map or unit is in this match. Without a state (building a squad) every section goes in.
+func Rules(state map[string]any) string {
+	rules, plan := harness("ai-rules.md"), harness("ai-gameplan.md")
+	ids := matchIDs(state)
+	out := []string{rules}
+	for _, sec := range strings.Split("\n"+plan, "\n## ")[1:] {
+		if tag, rest, ok := strings.Cut(sec, "] "); ok && strings.HasPrefix(tag, "[") {
+			_, id, _ := strings.Cut(tag, ": ")
+			if len(ids) > 0 && !slices.ContainsFunc(ids, func(x string) bool { return x == id || strings.HasPrefix(x, id+"-") }) {
+				continue
+			}
+			sec = rest
+		}
+		out = append(out, "## "+strings.TrimSpace(sec))
+	}
+	return strings.Join(out, "\n\n")
 }
 
-func step(name string) string {
-	b, err := harnessFS.ReadFile("steps/" + name + ".md")
+// matchIDs: the map id and the unit ids ("gundam-vidar-zeon-2") the page sent.
+func matchIDs(state map[string]any) []string {
+	var ids []string
+	fixed, _ := state["fixed"].(map[string]any)
+	if m, ok := fixed["map"].(map[string]any); ok {
+		ids = append(ids, mapStr(m, "id"))
+	}
+	units, _ := state["units"].([]any)
+	for _, u := range units {
+		if m, ok := u.(map[string]any); ok {
+			ids = append(ids, mapStr(m, "id"))
+		}
+	}
+	return ids
+}
+
+func harness(name string) string {
+	b, err := harnessFS.ReadFile(name)
 	if err != nil {
 		panic(err) // embedded at build time: only a missing file in the repo gets here
 	}
@@ -49,11 +56,12 @@ func step(name string) string {
 
 // StepPrompts: the per-decision prompt bodies (the part after RULES in the Python PROMPTS map).
 // The "move"/"action" bodies live here verbatim; rarer ones match the Python server's text.
-// "turn" and "choice" are files (steps/) that the Python server reads too. "move", "action" and "reposition" only serve tabs
+// "turn", "choice" and "gameplan" are files (steps/) that the Python server reads too. "move", "action" and "reposition" only serve tabs
 // opened before the 2026-12-22 rebuild; drop them with the next GA_API_VERSION bump.
 var StepPrompts = map[string]string{
-	"turn":   step("turn"),
-	"choice": step("choice"),
+	"turn":     harness("steps/turn.md"),
+	"choice":   harness("steps/choice.md"),
+	"gameplan": harness("steps/gameplan.md"),
 	"move": `Step now: your active unit's WHOLE ACTIVATION, decided in this one answer: the Advance hex, then an optional Tactic and Command, then the Primary Action. You command the whole activation: the engine carries out your answer and does NOT ask again mid-activation. The only exception: if a roll or effect makes your planned Primary Action impossible (e.g. your own Tactic defeated the target you planned to shoot), one short "action" question finishes the activation. A miss or a wound is NOT a reason to re-ask: every attack below states its dice paths - what success gains and what failure costs - and you chose the plan knowing both.
 First REVIEW your plan: compare "Your plan from earlier activations" and dossier.ledger/planAudit with sinceYourLastActivation (the last events, both sides). One line: what went as planned, which intent was MISSED (the unit did something else), what that changes.
 THE BOARD IS PRECOMPUTED - decide top-down from it. dossier.units lists EVERY unit on the board, both sides, in activation order (tl = its next activation tick), each with the legal actions the engine computed for it: reach (free Advance), dash, and its attacks - EVERY weapon-target pair from where it stands plus the best per target after its Advance, in the bot's own evaluation order (weapon w, Timeline tl, Strength s, target tgt at at, kill %, average damage dmg, hex from, gap: how many of YOUR activations pass before it acts again, sc: the bot's evaluation score, top: its single best). The enemy list uses only its printed weapons - its hidden hand never leaves the engine; what it COULD play is dossier.enemyCards: the unplayed cards of its open deck that a board unit could legally use, each with the chance p that it is still in the hidden hand. Price a likely enemy card by p, never as certain. Your own hand and usable commands are listed separately.

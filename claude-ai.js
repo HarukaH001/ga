@@ -86,6 +86,7 @@
       upgradeTokens: (st.upgrades || []).map(x => [x.q, x.r, x.type].filter(v => v !== undefined)),
       objectives: (st.objectives || []).map(o => ({ id: o.id, q: o.q, r: o.r, owner: o.owner ?? o.team ?? null, carrierId: o.carrierId || undefined })),
       yourHand: (st.hands?.[me] || []).map(id => { const c = B().getTactic(id, me); return `${id}: ${c?.name} [${c?.timing || ""}${c?.trigger ? " " + c.trigger : ""}] - ${c?.textEn || c?.text || ""}`; }),
+      gameplan: st.aiMind?.gameplan, activationsSoFar: st.aiMind?.done?.slice(-10).map(d => `${d.at} ${d.unit}: ${d.cmds.join(" ; ")}`),
       // Both sides' moves, rolls and results since Claude's last activation, for its plan review.
       sinceYourLastActivation: (st.history || []).slice(seen > (st.history || []).length ? 0 : seen).slice(-14),
       // Same for the whole game: the server puts it in the cached system prompt.

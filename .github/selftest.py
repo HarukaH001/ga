@@ -19,7 +19,7 @@ r.recent_games()
 r.match_history.pref_set("guest1", "guestPick", {"provider": "anthropic", "model": "m"})  # shared by both pods
 assert r.match_history.pref_get("guest1", "guestPick")["model"] == "m" and r.match_history.pref_get("x", "guestPick") is None
 assert "WHOLE ACTIVATION" in r.PROMPTS["turn"] and "pick:" in r.PROMPTS["choice"], "server/internal/ai/steps/*.md missing from the prompts"
-assert "Trade weights" in r.PROMPTS["move"] and "Match history analysis" in r.PROMPTS["pick"], "ai-rules.md / ai-gameplan.md missing from the prompts"
+assert "How a strong player values things" in r.PROMPTS["turn"] and "Lessons from past games" in r.PROMPTS["pick"], "ai-rules.md / ai-gameplan.md missing from the prompts"
 # After a game the AI rewrites its strategy notes: a failed provider falls over to the next, the notes stay bounded,
 # the old notes are kept one step back, and later prompts carry them as a guide.
 calls = []
