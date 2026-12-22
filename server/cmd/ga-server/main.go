@@ -59,6 +59,7 @@ func main() {
 		"openai":          ai.OpenAI{},
 		"gemini":          ai.Gemini{},
 		"deepinfra":       ai.DeepInfra{},
+		"tokenme":         ai.TokenMe{},
 		"openrouter-play": ai.OpenRouter{Play: true},
 		"openrouter":      ai.OpenRouter{},
 		"claude-code":     ai.ClaudeCode{Bin: cfg.ClaudeBin, Home: homeDir()},

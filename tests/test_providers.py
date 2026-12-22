@@ -60,7 +60,7 @@ env = open(os.environ["GA_TOKEN_FILE"]).read()
 assert all(f"{rs.PROVIDERS[p][0]}={k}" in env for p, k in keys.items()), env
 assert calls[0][2]["x-api-key"] == keys["anthropic"] and calls[1][2]["authorization"] == "Bearer " + keys["openai"] and calls[2][2]["x-goog-api-key"] == keys["gemini"]
 st, s = api("GET", "/api/claude/status")
-assert s["keys"] == {"claude-code": False, "anthropic": True, "openai": True, "gemini": True, "deepinfra": False, "openrouter-play": False, "ollama": True, "openrouter": False}, s["keys"]  # Ollama needs no key: its URL stands in
+assert s["keys"] == {"claude-code": False, "anthropic": True, "openai": True, "gemini": True, "deepinfra": False, "tokenme": False, "openrouter-play": False, "ollama": True, "openrouter": False}, s["keys"]  # Ollama needs no key: its URL stands in
 assert not any(k in json.dumps(s) for k in keys.values())
 assert s["provider"] == "anthropic" and s["hasToken"]  # no Claude Code token: the first brand with a key
 
@@ -244,6 +244,29 @@ rs.player["game"] = {}
 assert rs.run_claude("hi", dkey, use={"provider": "deepinfra", "model": "zai-org/GLM-5.3", "effort": None}) == ("ok", "")
 assert abs(rs.player["game"]["cost"] - (1000 * .9 + 100 * 4.0) / 1e6) < 1e-9, rs.player["game"]  # no estimated_cost: from the catalog price
 print("deepinfra ok")
+# TokenMe: OpenAI-compatible gateway (base https://api.tokenme.limited/api/v1). Its /models lists the
+# key's models; chat calls are plain chat completions. A monthly quota: no per-call charge.
+TM = [{"id": "deepseek-v4.1-flash"}, {"id": "qwen3.8-27b"}, {"id": "text-embedding-3-large"}]
+tm_fm = rs.fetch_models
+rs.fetch_models = lambda p, k: sorted(m["id"] for m in TM) if p == "tokenme" else tm_fm(p, k)
+rs._http_get_json = lambda url, h: {"data": TM} if "tokenme" in url else ({"data": OR} if "openrouter" in url else {"data": DI})
+tm_calls = []
+def tm_post(url, body, headers, timeout):
+    tm_calls.append((url, body, headers))
+    return {"choices": [{"message": {"content": "ok", "reasoning_content": "hm"}}],
+            "usage": {"prompt_tokens": 1000, "completion_tokens": 100, "prompt_tokens_details": {"cached_tokens": 200}}}
+rs.post_json = tm_post
+tmkey = "tm" + "t" * 30
+st, res = api("POST", "/api/claude/token", {"provider": "tokenme", "token": tmkey})
+assert st == 200 and res["ok"] and res["tested"] == "deepseek-v4.1-flash", res  # the key lists its models, then one test call
+assert tm_calls[0][0] == "https://api.tokenme.limited/api/v1/chat/completions" and tm_calls[0][2]["Authorization"] == "Bearer " + tmkey
+s = api("GET", "/api/claude/status")[1]
+assert s["keys"]["tokenme"] and s["models"]["tokenme"] == ["deepseek-v4.1-flash", "qwen3.8-27b"], s["models"]  # the embedding model is dropped
+assert api("POST", "/api/claude/settings", {"provider": "tokenme", "model": "deepseek-v4.1-flash", "effort": "medium"})[0] == 200
+rs.player["game"] = {}
+assert rs.run_claude("hi", tmkey) == ("ok", "") and tm_calls[-1][1]["reasoning_effort"] == "medium" and tm_calls[-1][1]["model"] == "deepseek-v4.1-flash"
+assert rs.player["game"]["cost"] == 0 and rs.player["game"]["input"] == 800 and rs.player["game"]["cacheRead"] == 200, rs.player["game"]
+print("tokenme ok")
 # OpenRouter (play): its own key, apart from the read-only catalog key; big-brand thinking models only, newest per family, no "none" effort.
 ORP = [{"id": "deepseek/deepseek-v4-pro", "pricing": {"prompt": "1.3e-7", "completion": "1.4e-7"}, "reasoning": {"supported_efforts": ["none", "high", "xhigh"]}},
        {"id": "z-ai/glm-5.2", "pricing": {"prompt": "1e-6", "completion": "3e-6"}, "reasoning": {"supported_efforts": ["low", "high"]}},

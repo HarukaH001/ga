@@ -558,14 +558,14 @@ func TestClaudeStatusOwner(t *testing.T) {
 		t.Fatalf("game: %v (Python shape: {})", st["game"]) // drift, report
 	}
 	keys, _ := st["keys"].(map[string]any)
-	if len(keys) != 8 || keys["claude-code"] != true || keys["anthropic"] != false || keys["ollama"] != false || keys["openrouter"] != false {
+	if len(keys) != 9 || keys["claude-code"] != true || keys["anthropic"] != false || keys["ollama"] != false || keys["openrouter"] != false {
 		t.Fatalf("keys map: %v", keys)
 	}
 	if st["hasOpenRouterKey"] != false {
 		t.Fatal("hasOpenRouterKey")
 	}
 	enabled, _ := st["enabledProviders"].(map[string]any)
-	if len(enabled) != 7 || enabled["claude-code"] != true || enabled["openrouter"] != nil {
+	if len(enabled) != 8 || enabled["claude-code"] != true || enabled["openrouter"] != nil {
 		t.Fatalf("enabledProviders: %v", enabled)
 	}
 	models, _ := st["models"].(map[string]any)

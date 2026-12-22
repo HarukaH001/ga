@@ -41,6 +41,9 @@ type SkipFunc func() bool
 
 var httpClient = &http.Client{}
 
+// tokenMeBase: TokenMe's OpenAI-compatible gateway ("change only base_url").
+const tokenMeBase = "https://api.tokenme.limited/api/v1"
+
 // Provider calls one model. Implementations must honour ctx cancellation and skip.
 type Provider interface {
 	Call(ctx context.Context, a Attempt, system, prompt, key string) (CallResult, error)
@@ -186,6 +189,53 @@ func (d DeepInfra) Call(ctx context.Context, a Attempt, system, prompt, key stri
 		}
 	}
 	return CallResult{Text: text, Usage: usage, Cost: cost}, nil
+}
+
+// ---------- tokenme (OpenAI-compatible gateway; flat monthly quota) ----------
+
+type TokenMe struct{}
+
+func (TokenMe) Call(ctx context.Context, a Attempt, system, prompt, key string) (CallResult, error) {
+	body := map[string]any{
+		"model":      a.Model,
+		"messages":   []map[string]string{{"role": "system", "content": system}, {"role": "user", "content": prompt}},
+		"max_tokens": 16000,
+	}
+	if a.Effort != "" {
+		body["reasoning_effort"] = a.Effort
+	}
+	res, err := postJSON(ctx, tokenMeBase+"/chat/completions", body, map[string]string{"Authorization": "Bearer " + key}, httpTimeoutFor(ctx))
+	if err != nil && a.Effort != "" { // a gateway model that rejects reasoning_effort: ask again at its own default
+		var he *HTTPError
+		if errors.As(err, &he) && he.Code == 400 {
+			delete(body, "reasoning_effort")
+			res, err = postJSON(ctx, tokenMeBase+"/chat/completions", body, map[string]string{"Authorization": "Bearer " + key}, httpTimeoutFor(ctx))
+		}
+	}
+	if err != nil {
+		return CallResult{}, err
+	}
+	choice := map[string]any{}
+	if choices, ok := res["choices"].([]any); ok && len(choices) > 0 {
+		choice, _ = choices[0].(map[string]any)
+	}
+	msg, _ := choice["message"].(map[string]any)
+	u, _ := res["usage"].(map[string]any)
+	usage := usageOf(u, nil)
+	reasoning := toString(msg["reasoning_content"])
+	if reasoning == "" {
+		reasoning = toString(msg["reasoning"])
+	}
+	text := toString(msg["content"])
+	if text == "" { // thinking models can spend max_tokens on reasoning: answer there rather than "no JSON"
+		if firstJSON(reasoning) == nil {
+			return CallResult{}, fmt.Errorf("empty answer (finish_reason=%s, reasoning %d chars)", toString(choice["finish_reason"]), len(reasoning))
+		}
+		text = reasoning
+	}
+	// The package is a monthly quota, so a call costs nothing extra — show $0, not a guessed per-token price.
+	zero := 0.0
+	return CallResult{Text: text, Usage: usage, Cost: &zero, Thinking: clip(reasoning, 100000)}, nil
 }
 
 // ---------- ollama (the Mac; streamed so the player's skip aborts mid-think) ----------
