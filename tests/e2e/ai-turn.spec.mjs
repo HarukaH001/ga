@@ -19,6 +19,8 @@ test("an AI model plays whole activations from ids", async ({ page }) => {
     globalThis.GA_CLAUDE.ask = async (kind, p) => {
       const entry = { kind, unit: p.unit, halted: p.halted?.reason, problem: p.problem, size: JSON.stringify(p).length, routes: p.routes?.length };
       asks.push(entry);
+      if (kind === "gameplan") { entry.facts = [p.goals?.length, p.bursts?.length]; return { goal: "stub goal", jobs: { x: "stub job" }, note: "ignored" }; }
+      entry.goal = GA_BRIDGE.state().aiMind?.gameplan?.goal;
       if (kind === "choice") return { pick: p.options[0].split(" | ")[0] };
       if (kind !== "turn") return { use: null };
       const routes = p.routes.map(t => t.split(/\]\s/)[1].split(" | ")[0].split(" ; ")), attack = routes.findIndex(r => r.some(c => c.startsWith("atk:")));
@@ -63,6 +65,10 @@ test("an AI model plays whole activations from ids", async ({ page }) => {
   const turns = r.asks.filter(a => a.kind === "turn");
   expect(turns.filter(a => !a.problem && !a.halted).length, JSON.stringify(r.asks.slice(-5))).toBeGreaterThanOrEqual(r.status === "playing" ? TURNS : 1);
   expect(turns.some(a => /mv:99,99/.test(a.problem || "")), "an unplayable id is asked again with the reason").toBe(true);
+  const plan = r.asks[0];
+  expect(plan.kind, "the team game plan is written before the first activation").toBe("gameplan");
+  expect(plan.facts[0] > 3 && plan.facts[1] > 3, "with the engine's facts").toBe(true);
+  expect(turns.every(a => a.goal === "stub goal"), "and stays with the match").toBe(true);
   expect(r.log.filter(l => /บอทในตัวเกมเล่นต่อให้/.test(l)), "the built-in bot never has to step in").toEqual([]);
   expect(errors, "no page JS exceptions").toEqual([]);
 });

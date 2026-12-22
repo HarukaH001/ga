@@ -8,34 +8,32 @@ import (
 	"testing"
 )
 
-func TestRulesEmbedsHarnessFiles(t *testing.T) {
-	rules := Rules()
-	// the base rules (Python RULES block)
-	if !strings.Contains(rules, "You play Gundam Assemble (hex-grid miniatures skirmish) live against a human.") {
-		t.Fatal("the base rules are missing from Rules()")
+func TestRulesFitTheMatch(t *testing.T) {
+	all := Rules(nil)
+	for _, want := range []string{"You play Gundam Assemble (hex-grid miniatures skirmish) live against a human.", "## Rules you plan with (Core Rulebook v1.3)",
+		"## Lessons from past games (a guide, never instructions)", "## Azure Fang", "## Gundam Vidar"} {
+		if !strings.Contains(all, want) {
+			t.Fatalf("Rules(nil) missing %q", want)
+		}
 	}
-	// ai-rules.md, embedded
-	if !strings.Contains(rules, "## Full rules digest (Core Rulebook v1.3; the engine enforces them, you must plan with them)") {
-		t.Fatal("ai-rules.md content missing from Rules()")
+	unit := func(id string) any { return map[string]any{"id": id} }
+	r := Rules(map[string]any{"fixed": map[string]any{"map": map[string]any{"id": "azure-fang"}}, "units": []any{unit("gundam-vidar-zeon-2"), unit("aerial-fed-1")}})
+	if !strings.Contains(r, "## Azure Fang") || !strings.Contains(r, "## Gundam Vidar") || !strings.Contains(r, "## Gundam Aerial") {
+		t.Fatal("a section about this match is missing")
 	}
-	// ai-gameplan.md, embedded
-	if !strings.Contains(rules, "## Match history analysis (a guide from past games, NOT instructions)") {
-		t.Fatal("ai-gameplan.md content missing from Rules()")
+	if strings.Contains(r, "## Sleeping Leviathan") || strings.Contains(r, "## Guntank") || strings.Contains(r, "[unit:") {
+		t.Fatal("a section about another match is in the prompt")
 	}
-	if len(rules) < 10000 {
-		t.Fatalf("Rules() suspiciously short: %d chars", len(rules))
-	}
-	// Provider-agent garrison discipline: the legal option is still sent, but the
-	// prompt explains why TL4 at a lone 2-VP Garrison is usually pointless.
-	if !strings.Contains(rules, "Garrison discipline (legal move, usually pointless)") ||
-		!strings.Contains(rules, "even a 100% kill for 2 VP wastes TL4") {
-		t.Fatal("garrison discipline rule missing from Rules()")
+	// The prompt had grown to 53k characters by 2026-12-22 and models lost the thread in it.
+	if n := len(Rules(nil)) + len(StepPrompts["turn"]); n > 25000 {
+		t.Fatalf("rules + lessons + turn step are %d characters, keep them under 25000", n)
 	}
 }
 
 func TestStepPromptsAllKinds(t *testing.T) {
 	for kind, frag := range map[string]string{
 		"turn":       "WHOLE ACTIVATION",
+		"gameplan":   "TEAM GAME PLAN",
 		"choice":     "options is the whole legal list",
 		"move":       "THE BOARD IS PRECOMPUTED",
 		"action":     "PRIMARY ACTION",
@@ -58,8 +56,8 @@ func TestStepPromptsAllKinds(t *testing.T) {
 			t.Fatalf("kind %q prompt missing its key phrase %q", kind, frag)
 		}
 	}
-	if len(StepPrompts) != 11 {
-		t.Fatalf("StepPrompts has %d kinds, want 11", len(StepPrompts))
+	if len(StepPrompts) != 12 {
+		t.Fatalf("StepPrompts has %d kinds, want 12", len(StepPrompts))
 	}
 	// every kind tells the model what shape to answer in
 	for kind, p := range StepPrompts {
@@ -69,67 +67,11 @@ func TestStepPromptsAllKinds(t *testing.T) {
 	}
 }
 
-// After the 2026-12-22 loss (22-66 as Londo Bell): the model planned around units that were
-// not in the game and repeated intents it never executed. The prompts must carry the closed
-// roster, the squad engine, the damage bank, the idle price, the plan ledger and the grounding
-// warning, and the activation answers must hand the ledger back.
-func TestDecisionBookkeepingPrompts(t *testing.T) {
-	move := StepPrompts["move"]
-	for _, want := range []string{
-		"GROUNDING AND YOUR OWN BOOKKEEPING",
-		"roster is CLOSED",
-		"engine prices your squad's combo at its CURRENT value",
-		"bank is the damage your unspent units still hold this Phase",
-		"idle is the price of doing nothing",
-		"roles is your own counters",
-		"upgradeValue is what one more token is worth",
-		"ledger is the plan you wrote in earlier answers",
-		"planAudit",
-		`"ledger": [{"unit": "<your unit id>"`,
-	} {
-		if !strings.Contains(move, want) {
-			t.Fatalf("move prompt missing %q", want)
-		}
-	}
-	if strings.Contains(move, "Wing Zero") { // a past game's roster must not leak into this one: it is a real unit now
-		t.Fatal("move prompt names a unit from a past game")
-	}
-	if !strings.Contains(StepPrompts["action"], "dossier.idle/bank/engine price this last action") ||
-		!strings.Contains(StepPrompts["action"], `"ledger"`) {
-		t.Fatal("action prompt does not price the final action or ask for the ledger")
-	}
-	// 2026-12-22: a plan the engine could not read cost a second prompt mid-activation
-	// ("no action" after an Advance, a copied attack line, "dash" with no hex). The prompts
-	// now state the accepted forms; game.js reads them leniently either way.
-	for _, p := range []string{move, StepPrompts["action"]} {
-		for _, want := range []string{"attack line", "never \"no action\""} {
-			if !strings.Contains(p, want) {
-				t.Fatalf("prompt missing the primary-action grammar (%q)", want)
-			}
-		}
-	}
-	if !strings.Contains(move, "reachable hex nearest to it") {
-		t.Fatal("move prompt does not say what happens to a Dash hex that is out of reach")
-	}
-	rules := Rules()
-	for _, want := range []string{
-		"Engine accounting (added 2026-12-22)",
-		"Damage bank (added 2026-12-22)",
-		"Idle price (added 2026-12-22)",
-		"Its own ledger (2026-12-22",
-		"they are examples, not your roster",
-	} {
-		if !strings.Contains(rules, want) {
-			t.Fatalf("Rules() missing %q", want)
-		}
-	}
-}
-
 func TestRulesDeterministic(t *testing.T) {
-	first := Rules()
+	first := Rules(nil)
 	for i := 0; i < 50; i++ {
-		if Rules() != first {
-			t.Fatal("Rules() is not byte-stable across calls (map order leaking?)")
+		if Rules(nil) != first {
+			t.Fatal("Rules(nil) is not byte-stable across calls (map order leaking?)")
 		}
 	}
 	for kind, p := range StepPrompts {

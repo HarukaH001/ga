@@ -384,5 +384,72 @@
     try { const out = walk({ state: s, on: null }, tree.do, tree.then, 0, null); return { tree: out, no: [...no], dropped }; }
     catch (e) { if (!e.kind) throw e; return { error: e.message }; }
   }
-  Object.assign(S, { routes, play, plan, check });
+  // ---- facts for the team game plan ----
+  // In which of its next activations a unit can end on (or next to) each goal, walking the board as it is now: Advance, then Dash.
+  function reach(s, goals, near) {
+    return s.units.filter(u => u.weapons).map(u => {
+      const base = E.teamBases(u.team)[0], from = u.zone === "board" ? u : base, at = (q, r) => ({ ...u, zone: "board", q, r });
+      const adv = D.rules.advance.distance + (u.upgrades.speed || 0) + (u.movementBonus || 0), out = {};
+      let here = new Set([`${from.q},${from.r}`]);
+      const walk = (set, n) => { const to = new Set(set); for (const k of set) { const [q, r] = k.split(",").map(Number); for (const h of E.reachable(s, at(q, r), n).keys()) to.add(h); } return to; };
+      for (let n = 1; n <= 3; n++) for (const [how, dist] of [["Advance", adv], ["Advance + Dash", D.rules.dash.distance]]) {
+        here = walk(here, dist);
+        for (const g of goals) if (!out[g.id] && [...here].some(k => { const [q, r] = k.split(",").map(Number); return E.distance({ q, r }, g) <= (g.touch ? near : 0); })) out[g.id] = n === 1 ? `1st (${how})` : n === 2 ? "2nd" : "3rd";
+      }
+      return { u, out };
+    });
+  }
+  // What the squad can do at its best: every weapon on open ground with the allies next to it, 2 Energy each and the whole deck
+  // at hand. The best Command, card and optional extras are searched against the toughest enemy, then played on all three.
+  function bursts(s, deck, strength) {
+    const lines = [], mine = s.units.filter(u => u.team === S.team && u.weapons), theirs = s.units.filter(u => u.team !== S.team && u.weapons), hard = [...theirs].sort((a, b) => b.maxHp - a.maxHp)[0];
+    const spot = D.map.cols > 8 ? [7, 6] : [4, 6], side = [[1, 1], [-1, 1]];
+    const setup = (a, w, t) => {
+      const x = structuredClone({ ...s, board: null }); x.board = Object.fromEntries(Object.entries(s.board).map(([k, h]) => [k, { ...h, elevation: 0, terrain: "ground" }]));
+      Object.assign(x, { garrisons: [], objectives: [], energy: [], upgrades: [], dxMines: [], activeUnitId: a.id, status: "playing", activation: { ...s.activation, advanced: true, actionUsed: false, commandUsed: {}, tacticUsed: { fed: false, zeon: false }, timelineSpent: 0 } });
+      (x.rws || []).forEach(r => { r.zone = "supply"; }); x.hands[S.team] = [...deck];
+      let i = 0;
+      for (const u of x.units) {
+        if (u.id === a.id) Object.assign(u, { zone: "board", q: spot[0], r: spot[1] });
+        else if (u.id === t.id) Object.assign(u, { zone: "board", q: spot[0], r: spot[1] - (w.aoe ? 1 : Math.min(w.range, 4)) });
+        else if (u.team === S.team && u.weapons) { const [q, r] = side[i++] || [0, 2]; Object.assign(u, { zone: "board", q: spot[0] + q, r: spot[1] + r }); }
+        else u.zone = "reserve";
+        if (u.zone === "board") Object.assign(u, { hp: u.maxHp, statuses: {}, nextAt: 1 });
+        if (u.team === S.team && u.weapons) Object.assign(u, { energy: 2, upgrades: { ...u.upgrades, strength } });
+      }
+      return x;
+    };
+    const done = (r, id) => r.leaves.reduce((o, l) => { const v = unitOf(l.state, id), u = unitOf(l.state, id); return alive(v) ? { ...o, dmg: o.dmg + l.p * (u.maxHp - v.hp) } : { dmg: o.dmg + l.p * u.maxHp, kill: o.kill + l.p }; }, { dmg: 0, kill: 0 });
+    const score = o => o.dmg + o.kill * 5;
+    for (const a of mine) for (const w of a.weapons) {
+      const at = setup(a, w, hard), goal = x => { const o = attempt(() => S.at(x, () => attacks(x))) || []; return o.find(c => c.cmd.startsWith(`atk:${w.id}/`) && c.on.split("+").includes(hard.id))?.cmd; };
+      let shot = goal(at); if (!shot) continue;
+      const run = cmds => attempt(() => play(at, cmds, { cover: .9, max: 80 })), plain = run([shot]) || run([shot += "/0"]); if (!plain) continue; // "/0" = no Pull
+      let best = { cmds: [shot], r: plain, v: score(done(plain, hard.id)) };
+      const take = cmds => { const r = run(cmds), v = r ? score(done(r, hard.id)) : 0; if (v > best.v + .3) { best = { cmds, r, v }; return true; } };
+      // Things to play before the shot: one at a time while each still adds something.
+      for (let n = 0; n < 2; n++) { const now = best, s1 = now.cmds.length > 1 ? attempt(() => likely(play(at, now.cmds.slice(0, -1))).state) : at; for (const x of s1 ? extras(s1).slice(0, 24) : []) if (!x.cmd.includes("/") || x.cmd.includes(hard.id) || x.cmd.includes(a.id)) take([...now.cmds.slice(0, -1), x.cmd, now.cmds.at(-1)]); if (best === now) break; }
+      for (let n = 0; n < 3; n++) { const now = best; for (const o of now.r.offers) for (const k of o.keys.slice(0, 6)) take(withPlus(now.cmds, { ...o, at: now.cmds.length - 1 }, k)); if (best === now) break; }
+      if (strength && best.cmds.length === 1 && !best.cmds[0].includes("+")) continue;
+      const on = cmds => { // all three enemies, those with the same result together
+        const same = new Map();
+        for (const t of theirs) { const r = attempt(() => play(setup(a, w, t), cmds.map(c => c.split(hard.id).join(t.id)), { cover: .99, max: 300 })); if (!r) continue; const o = done(r, t.id), k = `avg ${o.dmg.toFixed(1)} dies ${pct(o.kill)}`; same.set(k, [...(same.get(k) || []), t.id]); }
+        return [...same].map(([k, ids]) => `${ids.join(", ")} ${k}`).join("; ");
+      };
+      const added = best.cmds.map(c => c.replace(shot, "").replace(/^\+/, "").replace(/\/\d+,\d+/g, "").split(`/${hard.id}`).join("")).filter(Boolean).join(" and ");
+      lines.push(`${a.id} ${w.name} TL${w.timeline}${strength ? "" : `: ${on([shot])}`}${added ? `${strength ? "" : " |"} with ${added}: ${on(best.cmds)}` : ""}`);
+    }
+    return lines;
+  }
+  function gameplan(body, team, deck) {
+    S.load(body, team); S.team = team;
+    const s = S.base(), supply = E.supplyScenario(s);
+    const goals = [...s.objectives.filter(o => !o.carrierId).map(o => ({ ...o, touch: true, say: `${o.id} (Objective, ${E.objectiveVp(o)} VP)` })),
+      ...(s.energy || []).map((t, i) => ({ id: `energy${i}`, q: t.q, r: t.r, say: "Energy token" })), ...(s.upgrades || []).map((t, i) => ({ id: `upgrade${i}`, q: t.q, r: t.r, say: "Mystery Upgrade" }))];
+    const who = reach(s, goals, supply ? 0 : 1);
+    const list = (g, ours) => who.filter(w => w.out[g.id] && (w.u.team === team) === ours).map(w => `${w.u.id} ${w.out[g.id]}`).join(", ") || "nobody in 3";
+    return { goals: goals.map(g => `${g.say} at ${g.q},${g.r}: yours ${list(g, true)} | enemy ${list(g, false)}`),
+      bursts: bursts(s, deck, 0), burstsWith2Strength: bursts(s, deck, 2) };
+  }
+  Object.assign(S, { routes, play, plan, check, gameplan });
 })();

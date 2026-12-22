@@ -401,7 +401,7 @@ func (c *Chain) Ask(ctx context.Context, d Decision) (map[string]any, error) {
 	if !ok {
 		return nil, fmt.Errorf("unknown kind")
 	}
-	system := Rules() + c.playbookPrefix() + c.gameSetup(fixed) + "\n\n" + stepBody
+	system := Rules(d.State) + c.playbookPrefix() + c.gameSetup(fixed) + "\n\n" + stepBody
 
 	plan, note := c.player.Plan, c.player.Note
 	if plan == "" {

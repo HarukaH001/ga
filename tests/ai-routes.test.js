@@ -65,4 +65,10 @@ test('Conditions read the target, another unit, a Critical and picked up tokens'
   for(const c of ['killed','hp>=3','alive:b','got:shield','hp<=2 && killed','hp:nobody<=5'])assert(!is(c),c);
   assert.equal(S.outcome(s,'me',{cmd:'atk:aoe/r2',before}).on,'a','an AoE speaks about the piece it hurt most');
 });
+test('Game plan facts: who reaches what, and the pair that makes a kill (Wing Zero with Full Power + Unicorn with 2 Strength)',()=>{
+  const fed=['wing-zero-ew','aerial','unicorn-gundam'],b=board(ctx,{fed,zeon:['red-comet-zaku','gundam-vidar','pa-guntank'],active:'wing-zero-ew',place:{},map:'sleeping-leviathan'}),r=S.gameplan(b,'fed',['breaking-blow','quick-block']);
+  assert(r.goals.some(g=>/^obj-1 .*8,8: yours .*aerial-fed-2 1st \(Advance \+ Dash\).*enemy .*gundam-vidar-zeon-2 2nd/.test(g)),r.goals[0]);
+  const plain=r.bursts.find(l=>/Twin Buster/.test(l)),pair=r.burstsWith2Strength.find(l=>/Twin Buster/.test(l));
+  assert.match(pair,/full-power.*psycho-frame-synchrony/);const kill=l=>Math.max(...[...l.matchAll(/dies [<>]?(\d+)%/g)].map(m=>+m[1]));assert(kill(pair)>70&&kill(pair)>kill(plain)+20,`${plain}\n${pair}`);
+});
 console.log(`${n} AI route checks passed`);

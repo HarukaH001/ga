@@ -6442,7 +6442,7 @@
     if(aiBusy||!unit||unit.id!==state.activeUnitId||!isAiTeam(unit.team))return;
     aiBusy=true;aiAttackResolving=false;
     menuOpen=false;mode=null;renderAll();
-    if(claudeActive(unit.team)){aiRun={done:[],asks:0};aiAskTurn(unit);return;}
+    if(claudeActive(unit.team)){aiRun={done:[],asks:0};aiGameplan(unit,()=>aiAskTurn(unit));return;}
     aiBotTurn(unit);
   }
   // The built-in bot plays the activation, or what is left of it when no AI model answered.
@@ -6451,6 +6451,25 @@
     const afterAdvance=()=>aiWaitForSettled(unit,()=>{if(unit.rwsType)aiUseAbility(unit,()=>aiWaitForSettled(unit,()=>aiUseTactic(unit,primary)));else aiUseTactic(unit,()=>aiWaitForSettled(unit,()=>aiUseAbility(unit,primary)));});
     if(state.activation.advanced){afterAdvance();return;}
     aiUsePreMoveAbility(unit,()=>aiWaitForSettled(unit,()=>aiAdvance(unit,afterAdvance)));
+  }
+
+  // ---- The team game plan ----
+  // Written by the model at its first activation of each Phase, kept with the match (state.aiMind) and shown at every decision.
+  // Only a "gameplan" field changes it, so notes and short-term plans cannot overwrite it. The engine does not enforce it.
+  function aiGameplan(unit,next) {
+    const mind=state.aiMind||={done:[]},epoch=gameEpoch,team=unit.team;
+    if(mind.phase===state.phase)return next();
+    const go=facts=>claudeAsk("gameplan",{step:"gameplan",phase:state.phase,scenario:claudeLookahead(unit).objectiveRule,...facts,yourDeck:deckList(team).filter(id=>!isUsed(id,team)).map(id=>getTactic(id,team)).filter(Boolean).map(c=>`${c.id}: ${c.name} [${c.timing}] ${c.textEn||c.text}`),enemyDeck:deckList(team==="fed"?"zeon":"fed").map(id=>getTactic(id,team==="fed"?"zeon":"fed")).filter(Boolean).map(c=>`${c.name} [${c.timing}] ${c.textEn||c.text}`),previousPlan:mind.gameplan},answer=>{
+      mind.phase=state.phase;aiPlanChange(mind,answer);next();
+    });
+    claudeWaiting=true;document.body.classList.add("claude-thinking");
+    aiSim("gameplan",packGame(),team,deckList(team).filter(id=>!isUsed(id,team))).catch(e=>{console.error("AI: game plan facts",e);return {};}).then(facts=>{claudeWaiting=false;document.body.classList.remove("claude-thinking");if(epoch===gameEpoch&&state?.status==="playing")go(facts);});
+  }
+  function aiPlanChange(mind,change) {
+    if(!change||typeof change!=="object")return;
+    const next={...mind.gameplan};
+    for(const k of ["goal","jobs","burst","mustDo","enemyPlan","backup"])if(change[k])next[k]=k==="jobs"&&typeof change.jobs==="object"?{...next.jobs,...change.jobs}:change[k];
+    if(Object.keys(next).length&&JSON.stringify(next).length<6000)mind.gameplan=next;
   }
 
   // ---- An AI model's activation ----
@@ -6494,6 +6513,7 @@
           if(!problem)return ask(why);
           addLog("AI · ส่งคำสั่งที่เล่นไม่ได้ 2 ครั้ง ใช้เส้นทางแรกที่ engine เตรียมไว้");play({do:[...list.routes[0].cmds]},list.routes[0].no);
         };
+        aiPlanChange(state.aiMind,answer.gameplan);
         const tree=aiReadAnswer(answer,list);
         if(tree.error)return again(tree.error);
         sim("check",tree).then(r=>{if(!live())return;if(r.dropped?.length)console.warn("AI plan, steps dropped:",r.dropped);if(r.error)again(r.error);else play(r.tree,r.no);}).catch(failed);
@@ -6554,6 +6574,7 @@
     const why=aiStart(unit,cmd,{picks,no:tree.no,then:tree.do.length?[]:tree.then}),x=AIX;
     if(why){AIX=null;return aiHalt(unit,`"${cmd}" is not possible now: ${why}`);}
     x.outcome=()=>aiOutcome(state,unit.id,{cmd,before,crit:x.rolled&&(lastDice?.criticals||0)>0,upgrades:aiRun.upgrades,on:tree.result?.on});
+    if(!aiRun.done.length)state.aiMind.done.push({at:`P${state.phase} tick ${state.currentTick}`,unit:unit.id,cmds:aiRun.done});
     aiRun.done.push(cmd);renderAll();
     aiWaitForSettled(unit,()=>{
       AIX=null;
@@ -7239,7 +7260,7 @@
     state=simBase=snap.state;
     const count=(list,type)=>list.filter(x=>x===type).length,seen=(simBase.history||[]).map(l=>/Mystery Upgrade: ([A-Z]+)/.exec(typeof l==="string"?l:l.message||l.text||"")?.[1]?.toLowerCase()).filter(Boolean);
     simUnseen=["shield","speed","strength"].map(type=>({type,n:Math.max(0,count(D.mysteryPool,type)-count(seen,type))}));
-    simBase.upgrades.forEach(t=>{t.type="unknown";});
+    simBase.upgrades.forEach(t=>{t.type="unknown";});delete simBase.aiMind;
     return simBase;
   }
   if(HEADLESS) {

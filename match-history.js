@@ -257,8 +257,8 @@
   function bindClose() { dialog.querySelector('[data-mh="close"]').onclick = () => dialog.close(); }
 
   // Claude's decision lines are "kind: {json}" (cut at 1200 chars, so the JSON may be broken): show them as plain sentences.
-  const KINDS = { turn: "ทั้ง activation", choice: "ตัวเลือกระหว่างเล่น", move: "เดิน", action: "แอคชัน", response: "Response", squad: "จัดทีม", pool: "สร้าง pool 4/12", pick: "เลือก 3/9" };
-  const LABELS = { route: "เส้นทาง", do: "คำสั่ง", then: "ขั้นถัดไป", pick: "เลือก", review: "ทบทวนแผน", move: "ไปที่", tactic: "ใช้การ์ด", use: "ใช้การ์ด", command: "Command", primary: "แอคชันหลัก", squad: "ทีม", pool: "Pool", note: "แผนตอนนี้", plan: "แผนต่อไป" };
+  const KINDS = { gameplan: "game plan ของทีม", turn: "ทั้ง activation", choice: "ตัวเลือกระหว่างเล่น", move: "เดิน", action: "แอคชัน", response: "Response", squad: "จัดทีม", pool: "สร้าง pool 4/12", pick: "เลือก 3/9" };
+  const LABELS = { goal: "เป้าหมาย", jobs: "หน้าที่", burst: "คอมโบหลัก", mustDo: "ต้องทำ", enemyPlan: "แผนฝั่งตรงข้าม", backup: "แผนสำรอง", offPlan: "ออกนอกแผนเพราะ", gameplan: "ปรับ game plan", route: "เส้นทาง", do: "คำสั่ง", then: "ขั้นถัดไป", pick: "เลือก", review: "ทบทวนแผน", move: "ไปที่", tactic: "ใช้การ์ด", use: "ใช้การ์ด", command: "Command", primary: "แอคชันหลัก", squad: "ทีม", pool: "Pool", note: "แผนตอนนี้", plan: "แผนต่อไป" };
   const cardName = id => unitCard(id)?.name || tacticCard(id)?.name || id;
   function decisionValue(k, v) {
     if (v === null || v === undefined || v === "") return k === "move" ? "อยู่กับที่" : "ไม่ใช้";
