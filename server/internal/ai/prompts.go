@@ -8,7 +8,7 @@ import (
 	"strings"
 )
 
-//go:embed ai-rules.md ai-gameplan.md
+//go:embed ai-rules.md ai-gameplan.md steps
 var harnessFS embed.FS
 
 const rulesBase = `You play Gundam Assemble (hex-grid miniatures skirmish) live against a human. The game engine runs the rules; you only make the decisions it asks for.
@@ -39,9 +39,21 @@ func Rules() string {
 		"\n\n" + strings.TrimSpace(string(plan))
 }
 
+func step(name string) string {
+	b, err := harnessFS.ReadFile("steps/" + name + ".md")
+	if err != nil {
+		panic(err) // embedded at build time: only a missing file in the repo gets here
+	}
+	return strings.TrimSpace(string(b))
+}
+
 // StepPrompts: the per-decision prompt bodies (the part after RULES in the Python PROMPTS map).
 // The "move"/"action" bodies live here verbatim; rarer ones match the Python server's text.
+// "turn" and "choice" are files (steps/) that the Python server reads too. "move", "action" and "reposition" only serve tabs
+// opened before the 2026-12-22 rebuild; drop them with the next GA_API_VERSION bump.
 var StepPrompts = map[string]string{
+	"turn":   step("turn"),
+	"choice": step("choice"),
 	"move": `Step now: your active unit's WHOLE ACTIVATION, decided in this one answer: the Advance hex, then an optional Tactic and Command, then the Primary Action. You command the whole activation: the engine carries out your answer and does NOT ask again mid-activation. The only exception: if a roll or effect makes your planned Primary Action impossible (e.g. your own Tactic defeated the target you planned to shoot), one short "action" question finishes the activation. A miss or a wound is NOT a reason to re-ask: every attack below states its dice paths - what success gains and what failure costs - and you chose the plan knowing both.
 First REVIEW your plan: compare "Your plan from earlier activations" and dossier.ledger/planAudit with sinceYourLastActivation (the last events, both sides). One line: what went as planned, which intent was MISSED (the unit did something else), what that changes.
 THE BOARD IS PRECOMPUTED - decide top-down from it. dossier.units lists EVERY unit on the board, both sides, in activation order (tl = its next activation tick), each with the legal actions the engine computed for it: reach (free Advance), dash, and its attacks - EVERY weapon-target pair from where it stands plus the best per target after its Advance, in the bot's own evaluation order (weapon w, Timeline tl, Strength s, target tgt at at, kill %, average damage dmg, hex from, gap: how many of YOUR activations pass before it acts again, sc: the bot's evaluation score, top: its single best). The enemy list uses only its printed weapons - its hidden hand never leaves the engine; what it COULD play is dossier.enemyCards: the unplayed cards of its open deck that a board unit could legally use, each with the chance p that it is still in the hidden hand. Price a likely enemy card by p, never as certain. Your own hand and usable commands are listed separately.

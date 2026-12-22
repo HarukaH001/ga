@@ -8,19 +8,19 @@ D.map=D.maps['azure-fang'];
 D.customTeams={...(D.customTeams||{}),tf:{name:'f',units:['pa-guncannon','pa-guntank','dx-gundam'],deck:[]},tz:{name:'z',units:['pa-gundam','gundam-epyon','pharact'],deck:[]}};
 const state=E.setupGame(()=>.5,{fed:'tf',zeon:'tz'});state.scenarioId='azure-fang';state.garrisons=[];state.energy=[];state.upgrades=[];state.hands={fed:['x'],zeon:['y']};
 let deck=[];
-const c={D,E,A,state,Infinity,Math,Map,isAiTeam:t=>t==='zeon',deckList:()=>deck,isUsed:()=>false,getTactic:id=>({name:id}),dxIs:(u,id)=>(u.originalId||u.id)===id};vm.createContext(c);
-for(const name of ['dashBonus','weaponRange','claudeEnemyReach','claudeHexStakes','claudeKillAll','claudeChallengeNote','claudeAttackLine','claudeDicePath','claudeReachAttacks','claudeHexNote']){const start=src.indexOf('  function '+name+'(');assert(start>=0,name);vm.runInContext(src.slice(start,src.indexOf('\n  function ',start+1)),c);}
+const c={D,E,A,state,Infinity,Math,Map,isAiTeam:t=>t==='zeon',deckList:()=>deck,isUsed:()=>false,getTactic:id=>({name:id}),AIX:null,dxIs:(u,id)=>(u.originalId||u.id)===id};vm.createContext(c);
+for(const name of ['dashBonus','weaponRange','claudeEnemyReach','claudeHexStakes','claudeKillAll','claudeChallengeNote','claudeReachAttacks','claudeHexNote']){const start=src.indexOf('  function '+name+'(');assert(start>=0,name);vm.runInContext(src.slice(start,src.indexOf('\n  function ',start+1)),c);}
 const U=id=>state.units.find(u=>u.originalId===id),put=(id,q,r,x)=>Object.assign(U(id),{q,r,zone:'board'},x);
 for(const u of state.units)u.zone='reserve';
 const gc=put('pa-guncannon',6,6),tank=put('pa-guntank',6,7),dxg=put('dx-gundam',8,6),ai=put('pa-gundam',6,9);
 const att=A.attacksFrom(state,ai,D,E).find(a=>a.target===tank&&a.weapon.name==='Beam Rifle');assert(att,'Gundam can shoot Guntank');
-const txt=c.claudeAttackLine(ai,att,0);
+const txt=c.claudeChallengeNote(ai,att);
 assert(/enemy may CHALLENGE before the roll: Guncannon \[In Position\] HP12 swaps onto 6,7 and takes this attack instead of Guntank/.test(txt),txt);
 assert(/its own Challenge ability; vs it ~\d/.test(txt),txt);
 assert(!/Gundam \[Committed/.test(txt),'DX Gundam has no Challenge and no Interception: '+txt);
 assert.deepEqual([gc.q,gc.r,tank.q,tank.r],[6,6,6,7],'positions restored');
-deck=['interception'];assert(/Gundam \[Committed to the End\] HP\d+ swaps .*with Interception, not played yet/.test(c.claudeAttackLine(ai,att,0)),'Interception counted while unplayed');
-state.hands.fed=[];assert(!/Committed/.test(c.claudeAttackLine(ai,att,0)),'no cards in hand: no Interception');
+deck=['interception'];assert(/Gundam \[Committed to the End\] HP\d+ swaps .*with Interception, not played yet/.test(c.claudeChallengeNote(ai,att)),'Interception counted while unplayed');
+state.hands.fed=[];assert(!/Committed/.test(c.claudeChallengeNote(ai,att)),'no cards in hand: no Interception');
 // The AI side: its Gundam [Elite Mobile Suit] covers an ally in Range 2.
 const ph=put('pharact',6,10,{hp:5});state.hands.fed=['x'];
 const stakes=c.claudeHexStakes(ph,6,10,c.claudeEnemyReach(ph));
@@ -33,7 +33,7 @@ console.log('✓ attack options and hex danger show Challenge swaps (own ability
   // pa-guntank is on fed in this squad; make it the AI's ally of Gundam for this case
   tank.team=g.team;foe.team=g.team==='fed'?'zeon':'fed';
   let asked=null,answer={use:'C0'};
-  Object.assign(c,{featureAt:()=>null,timedOut:()=>false,claudeActive:t=>t===g.team,claudeMeterFor:()=>({chalOffered:0,chalTaken:0,chalPassed:0}),claudeAsk:(k,p,cb)=>{asked={k,p};cb(answer);},uniCombatBlocked:()=>false,responseCardReady:()=>false,
+  Object.assign(c,{featureAt:()=>null,timedOut:()=>false,claudeActive:t=>t===g.team,claudeAsk:(k,p,cb)=>{asked={k,p};cb(answer);},uniCombatBlocked:()=>false,responseCardReady:()=>false,
     addLog(){},renderAll(){},clearAdvanceUndo(){},afterUnitMove:(u,w,cb)=>cb(),showAiTacticCard:(k,cb)=>cb(),useResponse(){},exChoose(){throw new Error('bot rule used');}});
   vm.runInContext(src.slice(src.indexOf('  function exOfferChallenge('),src.indexOf('\n  function ',src.indexOf('  function exOfferChallenge(')+1)),c);
   const w=foe.weapons[0];let targets=[tank],done=false;

@@ -35,6 +35,8 @@ func TestRulesEmbedsHarnessFiles(t *testing.T) {
 
 func TestStepPromptsAllKinds(t *testing.T) {
 	for kind, frag := range map[string]string{
+		"turn":       "WHOLE ACTIVATION",
+		"choice":     "options is the whole legal list",
 		"move":       "THE BOARD IS PRECOMPUTED",
 		"action":     "PRIMARY ACTION",
 		"reposition": "FREE MOVE",
@@ -56,8 +58,8 @@ func TestStepPromptsAllKinds(t *testing.T) {
 			t.Fatalf("kind %q prompt missing its key phrase %q", kind, frag)
 		}
 	}
-	if len(StepPrompts) != 9 {
-		t.Fatalf("StepPrompts has %d kinds, want 9", len(StepPrompts))
+	if len(StepPrompts) != 11 {
+		t.Fatalf("StepPrompts has %d kinds, want 11", len(StepPrompts))
 	}
 	// every kind tells the model what shape to answer in
 	for kind, p := range StepPrompts {

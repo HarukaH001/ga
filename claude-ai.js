@@ -392,7 +392,7 @@
     const setup = ["squad", "pool", "pick"].includes(kind);
     statusPill.textContent = setup ? "AI is building its squad…" : "AI is thinking…";
     const state = setup ? undefined : gameState();
-    if (kind === "move" || kind === "action") seen = (B().state().history || []).length;
+    if (kind === "turn") seen = (B().state().history || []).length;
     const teamStyle = styleText();
     const body = { kind, payload: teamStyle ? { ...payload, teamStyle } : payload, state };
     const wait = ms => new Promise(r => setTimeout(r, ms));
