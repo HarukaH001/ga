@@ -392,7 +392,7 @@
   async function ask(kind, payload) {
     const setup = ["squad", "pool", "pick"].includes(kind);
     statusPill.textContent = setup ? "AI is building its squad…" : "AI is thinking…";
-    const state = setup ? undefined : gameState();
+    const state = setup ? undefined : gameState(), board = B().state(), left = () => !setup && B().state() !== board; // left: TRAINING undo or a new game while the AI was thinking
     if (kind === "turn") seen = (B().state().history || []).length;
     const teamStyle = styleText();
     const body = { kind, payload: teamStyle ? { ...payload, teamStyle } : payload, state };
@@ -408,12 +408,17 @@
       await wait(3000);
       const r = await post("/api/claude/job", { job: res.job });
       if (r?.http !== undefined && ++misses < 5) continue;  // a poll lost to a pod switch: the job file is shared, ask again
+      if (r?.pending && left()) continue;
       if (r?.pending) { statusPill.textContent = `${setup ? "AI is building its squad" : "AI is thinking"}… ${r.seconds} s`; continue; }
       res = r;
     }
-    currentJob = null;
+    if (currentJob === job) currentJob = null;
     if (job) logCall({ at: new Date(t0).toISOString(), path: "/api/claude/ask", kind, request: JSON.stringify(body.payload).slice(0, 4000), ms: Date.now() - t0,
       status: 200, error: res?.error || "", fallback: res?.fallback || "", response: JSON.stringify(res).slice(0, 4000) });
+    if (left()) { // nobody waits for this answer; the server kept its plan and note, so the board's own ones go back
+      if (B().state() && globalThis.GA_CLAUDE.memory) post("/api/claude/memory", globalThis.GA_CLAUDE.memory);
+      return null;
+    }
     lastAskError = res?.error || "";
     if (lastAskError) console.warn("AI:", lastAskError);
     // Quota or key trouble must not go unnoticed: the server already tried every provider with a key.

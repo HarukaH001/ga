@@ -72,3 +72,48 @@ test("an AI model plays whole activations from ids", async ({ page }) => {
   expect(r.log.filter(l => /บอทในตัวเกมเล่นต่อให้/.test(l)), "the built-in bot never has to step in").toEqual([]);
   expect(errors, "no page JS exceptions").toEqual([]);
 });
+
+test("TRAINING: UNDO while the AI thinks drops its question and gives the turn back", async ({ page }) => {
+  test.setTimeout(150_000);
+  const errors = watchErrors(page), info = () => page.evaluate(() => { const B = GA_BRIDGE; return { ai: B.activeUnit()?.team === B.aiTeam(), unit: B.state().activeUnitId, tick: B.state().currentTick, thinking: document.body.classList.contains("claude-thinking"), undo: !document.querySelector("#undo-btn").disabled, snap: !document.querySelector("#snap-btn").disabled, held: globalThis.__held.length }; });
+  await page.addInitScript(() => { const real = window.setTimeout; window.setTimeout = (f, ms = 0, ...a) => real(f, ms < 5000 ? ms / 10 : ms, ...a); });
+  await page.goto("/");
+  await page.evaluate(() => {
+    globalThis.__held = []; globalThis.__hold = false;
+    globalThis.GA_CLAUDE.ask = kind => kind !== "turn" ? Promise.resolve(null) : __hold ? new Promise(ok => __held.push(ok)) : Promise.resolve({ route: "R1" });
+    GA_BRIDGE.setClaudeMatch(true); GA_BRIDGE.setTraining(true);
+  });
+  const goto = page.goto; page.goto = async () => {};
+  await startMatch(page).finally(() => { page.goto = goto; });
+  const toAi = async () => { // the human Advances, Energizes and ends turns until the AI is asked
+    await expect.poll(async () => {
+      await page.evaluate(() => {
+        const B = GA_BRIDGE, st = B.state(), show = e => e && e.offsetParent !== null && !e.disabled, u = B.activeUnit();
+        const modal = [...document.querySelectorAll(".modal-card")].find(m => m.offsetParent);
+        if (modal) return [...modal.querySelectorAll("button")].filter(show).sort((a, b) => b.classList.contains("primary-btn") - a.classList.contains("primary-btn"))[0]?.click();
+        if (!u || u.team === B.aiTeam()) return;
+        const act = n => [...document.querySelectorAll("#command-menu .command-item")].filter(show).find(b => b.dataset.menuAction === n);
+        const b = act("confirm-advance") || act("confirm-energize") || !st.activation.advanced && act("advance") || !st.activation.actionUsed && act("energize") || act("end") || act("end-turn");
+        const hex = !b && document.querySelector(".hex.reachable"); // a unit on its Base has to Advance first
+        if (hex) hex.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
+        else if (b) b.click(); else document.querySelector(`.unit-node[data-unit-id="${u.id}"]`)?.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
+      });
+      return (await info()).held;
+    }, { timeout: 30_000, intervals: [250] }).toBeGreaterThan(0);
+  };
+  await expect.poll(async () => { await page.evaluate(() => { const b = document.querySelector(".modal-card .primary-btn"); if (b?.offsetParent) b.click(); }); return (await info()).snap; }, { timeout: 60_000 }).toBe(true);
+  await page.waitForTimeout(300); // the first own position is kept
+  await page.evaluate(() => { globalThis.__hold = true; });
+  await toAi();
+  const thinking = await info();
+  expect(thinking, "UNDO is open while the AI thinks, SNAP is not").toMatchObject({ ai: true, thinking: true, undo: true, snap: false });
+  await page.locator("#undo-btn").click();
+  const back = await info();
+  expect(back, "the human's own turn again").toMatchObject({ ai: false, thinking: false });
+  await page.evaluate(() => __held.shift()({ route: "R1" })); // the dropped question is answered late
+  await page.waitForTimeout(1000);
+  expect(await info(), "a late answer plays nothing").toMatchObject({ ai: false, unit: back.unit, tick: back.tick, thinking: false });
+  await toAi();
+  expect(await info(), "the AI is asked again").toMatchObject({ ai: true, thinking: true, held: 1 });
+  expect(errors, "no page JS exceptions").toEqual([]);
+});
