@@ -432,6 +432,42 @@ func TestReviewAllFail(t *testing.T) {
 	if string(b) != "CURRENT NOTES" {
 		t.Fatal("a failed review must leave the notes untouched")
 	}
+	log, _ := os.ReadFile(files.DecisionLog)
+	if !strings.Contains(string(log), " review FAILED") {
+		t.Fatalf("failed review not logged: %q", log)
+	}
+}
+
+// TestReviewBackfillUsesDataDecisions: a reconstructed game carries its own decisions and
+// still writes the playbook; success is logged to the decision log (auditable) and does not
+// leak the live game's decisions into the historical review.
+func TestReviewBackfillUsesDataDecisions(t *testing.T) {
+	files := testFiles(t)
+	pa := &stubProvider{res: CallResult{Text: strings.Repeat("# BACKFILL\nlesson line\n", 30)}}
+	c := reviewChain(t, files, pa, &stubProvider{})
+	c.player.Decisions = []string{"live-decision-should-not-leak"}
+	c.Review(map[string]any{
+		"result":    map[string]any{"training": true, "reconstructed": true, "claudeVP": 20, "humanVP": 90},
+		"log":       []any{"event-a", "event-b"},
+		"decisions": []any{"historical-decision-with-reason"},
+	})
+	p := pa.lastPrompt()
+	if !strings.Contains(p, "historical-decision-with-reason") {
+		t.Fatalf("backfill decisions missing from review prompt: %q", p)
+	}
+	if strings.Contains(p, "live-decision-should-not-leak") {
+		t.Fatalf("live decisions leaked into a backfill review: %q", p)
+	}
+	if !strings.Contains(p, `"training":true`) || !strings.Contains(p, `"reconstructed":true`) {
+		t.Fatalf("result JSON missing training/reconstructed flags: %q", p)
+	}
+	if b, err := os.ReadFile(files.Playbook); err != nil || !strings.Contains(string(b), "# BACKFILL") {
+		t.Fatalf("playbook not written: %q, %v", b, err)
+	}
+	log, _ := os.ReadFile(files.DecisionLog)
+	if !strings.Contains(string(log), " review: notes updated by anthropic claude-sonnet-5-5") {
+		t.Fatalf("successful review not logged: %q", log)
+	}
 }
 
 func TestPlaybookGuideBlock(t *testing.T) {

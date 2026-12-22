@@ -107,7 +107,7 @@
       track("phase", String(st.phase), { hands: { fed: st.hands?.fed?.length, zeon: st.hands?.zeon?.length }, decks: { fed: st.tacticDecks?.fed?.length, zeon: st.tacticDecks?.zeon?.length }, humanTeam: hum, shown: document.querySelectorAll("#tactic-hand .tactic-card").length, title: $("#hand-title")?.textContent }); }, 3000);  // after the Phase banner, once the hand has rendered
     }
     lastPhase = st?.status === "playing" ? st.phase : null;
-    // Training games (undo/rollback) are saved too, flagged training: the review loop in claude-ai.js still skips them.
+    // Training games (undo/rollback) are saved too, flagged training, and the post-game review teaches the AI from them like every other AI game.
     // Replay viewer guard: restoreGame swaps in historical snapshots — a finished-looking snapshot
     // must NEVER save a new record (the two empty 68-byte rows on 2026-12-21 were exactly that).
     const finishedNow = st && st === lastState && st.status === "finished" && lastStatus === "playing" && !B().replaying?.();

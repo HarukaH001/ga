@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"sync"
 
 	"github.com/HarukaH001/ga-hangar/server/internal/ai"
@@ -204,17 +205,27 @@ func (s *Store) RecentGames(h *history.Store) string {
 	var lines []string
 	n := 0
 	for _, g := range rows {
-		if g.Mode != "claude" && g.Mode != "ai" && g.Model == "" {
+		if g.Mode != "claude" && g.Mode != "cc" && g.Mode != "ai" && g.Model == "" {
 			continue
 		}
 		n++
 		if n > 6 {
 			break
 		}
+		sideText := func(team string, vp any) string {
+			side := g.Sides[team]
+			units := ""
+			if len(side.Units) > 0 {
+				units = " [" + strings.Join(side.Units, ",") + "]"
+			}
+			return team + " " + side.Name + " (" + side.Player + ") " + fmtVP(vp) + units
+		}
 		line := g.Saved[:10] + " " + g.ScenarioName + ": " +
-			"fed " + g.Sides["fed"].Name + " (" + g.Sides["fed"].Player + ") " + fmtVP(g.VP.Fed) +
-			" - zeon " + g.Sides["zeon"].Name + " (" + g.Sides["zeon"].Player + ") " + fmtVP(g.VP.Zeon) +
+			sideText("fed", g.VP.Fed) + " - " + sideText("zeon", g.VP.Zeon) +
 			", winner " + orDash(g.Winner)
+		if g.Training {
+			line += " (training)"
+		}
 		lines = append(lines, line)
 	}
 	if len(lines) == 0 {

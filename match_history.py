@@ -152,10 +152,15 @@ def listing(limit=200, me=None):
     """Everyone's games, newest first. me: the viewer's player id, so their own games get mine=True (pids stay on the server)."""
     with db() as con:
         rows = con.execute("SELECT id,saved,mode,ai_mode,model,scenario,winner,fed_name,zeon_name,fed_player,zeon_player,fed_vp,zeon_vp,pid,player_name, "
-                           "json_extract(record,'$.usage.total') AS tokens, json_extract(record,'$.usage.cost') AS cost, json_extract(record,'$.training') AS training, json_extract(record,'$.recovered') AS recovered FROM games ORDER BY saved DESC LIMIT ?", (limit,)).fetchall()
+                           "json_extract(record,'$.usage.total') AS tokens, json_extract(record,'$.usage.cost') AS cost, json_extract(record,'$.training') AS training, json_extract(record,'$.recovered') AS recovered, "
+                           "json_extract(record,'$.sides.fed.units') AS fed_units, json_extract(record,'$.sides.zeon.units') AS zeon_units, "
+                           "json_extract(record,'$.sides.fed.deck') AS fed_deck, json_extract(record,'$.sides.zeon.deck') AS zeon_deck FROM games ORDER BY saved DESC LIMIT ?", (limit,)).fetchall()
+    def jlist(x):
+        try: return json.loads(x) if x else []
+        except ValueError: return []
     return [{"id": r["id"], "playerName": r["player_name"], "tokens": r["tokens"], "cost": r["cost"], "mine": bool(me) and r["pid"] == me, "saved": r["saved"], "mode": r["mode"], "aiMode": r["ai_mode"], "model": r["model"], "scenarioName": r["scenario"], "winner": r["winner"], "training": bool(r["training"]), "recovered": bool(r["recovered"]),
              "vp": {"fed": r["fed_vp"], "zeon": r["zeon_vp"]},
-             "sides": {"fed": {"name": r["fed_name"], "player": r["fed_player"]}, "zeon": {"name": r["zeon_name"], "player": r["zeon_player"]}}} for r in rows]
+             "sides": {"fed": {"name": r["fed_name"], "player": r["fed_player"], "units": jlist(r["fed_units"]), "deck": jlist(r["fed_deck"])}, "zeon": {"name": r["zeon_name"], "player": r["zeon_player"], "units": jlist(r["zeon_units"]), "deck": jlist(r["zeon_deck"])}}} for r in rows]
 
 
 def add_events(events, limit=500):

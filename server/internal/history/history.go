@@ -113,8 +113,10 @@ type Side struct {
 }
 
 type RowSide struct {
-	Name   string `json:"name"`
-	Player string `json:"player"`
+	Name   string   `json:"name"`
+	Player string   `json:"player"`
+	Units  []string `json:"units,omitempty"`
+	Deck   []string `json:"deck,omitempty"`
 }
 
 type RowVP struct {
@@ -151,7 +153,8 @@ func (s *Store) Listing(limit int, me string) []Row {
 		limit = 200
 	}
 	rows, err := s.db.Query(`SELECT id,saved,coalesce(mode,''),coalesce(ai_mode,''),coalesce(model,''),coalesce(scenario,''),coalesce(winner,''),coalesce(fed_name,''),coalesce(zeon_name,''),coalesce(fed_player,''),coalesce(zeon_player,''),fed_vp,zeon_vp,pid,coalesce(player_name,''),
-		json_extract(record,'$.usage.total'), json_extract(record,'$.usage.cost'), json_extract(record,'$.training'), json_extract(record,'$.recovered') FROM games ORDER BY saved DESC LIMIT ?`, limit)
+		json_extract(record,'$.usage.total'), json_extract(record,'$.usage.cost'), json_extract(record,'$.training'), json_extract(record,'$.recovered'),
+		json_extract(record,'$.sides.fed.units'), json_extract(record,'$.sides.zeon.units'), json_extract(record,'$.sides.fed.deck'), json_extract(record,'$.sides.zeon.deck') FROM games ORDER BY saved DESC LIMIT ?`, limit)
 	if err != nil {
 		return nil
 	}
@@ -161,16 +164,31 @@ func (s *Store) Listing(limit int, me string) []Row {
 		var r Row
 		var pid sql.NullString
 		var training, recovered sql.NullBool
+		var fedUnits, zeonUnits, fedDeck, zeonDeck sql.NullString
 		if err := rows.Scan(&r.ID, &r.Saved, &r.Mode, &r.AIMode, &r.Model, &r.ScenarioName, &r.Winner, &r.fedName, &r.zeonName, &r.fedPlayer, &r.zeonPlayer,
-			&r.fedVP, &r.zeonVP, &pid, &r.PlayerName, &r.Tokens, &r.Cost, &training, &recovered); err != nil {
+			&r.fedVP, &r.zeonVP, &pid, &r.PlayerName, &r.Tokens, &r.Cost, &training, &recovered, &fedUnits, &zeonUnits, &fedDeck, &zeonDeck); err != nil {
 			continue
 		}
 		r.Training = training.Valid && training.Bool
 		r.Recovered = recovered.Valid && recovered.Bool
 		r.Mine = me != "" && pid.Valid && pid.String == me
 		r.VP = RowVP{Fed: r.fedVP, Zeon: r.zeonVP}
-		r.Sides = map[string]RowSide{"fed": {Name: r.fedName, Player: r.fedPlayer}, "zeon": {Name: r.zeonName, Player: r.zeonPlayer}}
+		r.Sides = map[string]RowSide{
+			"fed":  {Name: r.fedName, Player: r.fedPlayer, Units: jsonList(fedUnits.String), Deck: jsonList(fedDeck.String)},
+			"zeon": {Name: r.zeonName, Player: r.zeonPlayer, Units: jsonList(zeonUnits.String), Deck: jsonList(zeonDeck.String)},
+		}
 		out = append(out, r)
+	}
+	return out
+}
+
+func jsonList(raw string) []string {
+	if raw == "" {
+		return nil
+	}
+	var out []string
+	if json.Unmarshal([]byte(raw), &out) != nil {
+		return nil
 	}
 	return out
 }

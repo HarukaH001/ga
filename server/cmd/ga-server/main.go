@@ -72,7 +72,7 @@ func main() {
 	set := settings.New(cfg.SettingsFile, historyStore)
 	chain.UseSettings(set)
 	chain.RecentGamesFn = func(kind string) string {
-		if kind != "squad" && kind != "pool" {
+		if kind != "squad" && kind != "pool" && kind != "pick" {
 			return ""
 		}
 		return set.RecentGames(historyStore)

@@ -188,13 +188,14 @@ func TestRecentGames(t *testing.T) {
 		h.Save(map[string]any{
 			"mode": "claude", "scenarioName": "Texas", "winner": "human",
 			"sides": map[string]any{
-				"fed":  map[string]any{"name": "Red", "player": "human"},
-				"zeon": map[string]any{"name": "Blue", "player": "claude"},
+				"fed":  map[string]any{"name": "Red", "player": "human", "units": []any{"gundam", "guncannon", "guntank"}, "deck": []any{"quick-block"}},
+				"zeon": map[string]any{"name": "Blue", "player": "claude", "units": []any{"aerial", "gundam-epyon", "unicorn-gundam"}},
 			},
-			"vp": map[string]any{"fed": 3, "zeon": 1},
+			"vp":       map[string]any{"fed": 3, "zeon": 1},
+			"training": true,
 		}, nil, map[string]string{"id": "pid-1", "name": "Human"})
 		out := s.RecentGames(h)
-		for _, want := range []string{"Texas", "fed Red (human)", "zeon Blue (claude)", "winner human"} {
+		for _, want := range []string{"Texas", "fed Red (human)", "zeon Blue (claude)", "winner human", "[gundam,guncannon,guntank]", "[aerial,gundam-epyon,unicorn-gundam]", "(training)"} {
 			if !strings.Contains(out, want) {
 				t.Fatalf("recent games missing %q: %q", want, out)
 			}
