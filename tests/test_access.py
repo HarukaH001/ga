@@ -51,7 +51,8 @@ st = json.loads(req("GET", "/api/claude/status", cookie=guest)[3])
 assert (st["model"], st["effort"]) == ("haiku", "medium"), st
 for p in ("/api/claude/settings", "/api/claude/token", "/api/access/invite"):
     assert req("POST", p, '{"model":"opus","effort":"high"}', cookie=guest)[0] == 403, p
-assert json.loads(req("POST", "/api/claude/review", "{}", cookie=guest)[3])["skipped"]
+remote_server.review = lambda data, uses: None  # no real AI call in this access test
+assert json.loads(req("POST", "/api/claude/review", "{}", cookie=guest)[3]) == {"ok": True}  # every game reviews, guest too
 
 # Device links: same player on another device, no name asked; guests may only link themselves.
 dev = json.loads(req("POST", "/api/access/device", "{}", cookie=guest)[3])["url"].rsplit("/", 1)[1]

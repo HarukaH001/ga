@@ -6,8 +6,9 @@
   "use strict";
   const B = () => globalThis.GA_BRIDGE;
   const C = () => globalThis.GA_CUSTOM;
+  const T = () => globalThis.GA_AI_TEAMS;
   const $ = s => document.querySelector(s);
-  let squadError = "", squadBusy = false, seen = 0; // seen: game history length at Claude's last activation
+  let squadError = "", squadBusy = false, seen = 0, activePreset = null; // seen: game history length at Claude's last activation
   const playing = () => !!B()?.claudeMatch() && !document.body.classList.contains("title-active");
 
   const weaponText = w => `${w.name} TL${w.timeline} R${w.range ?? (w.aoe ? "AoE" : "-")} S${w.strength}${w.textEn ? " - " + w.textEn : `${w.critical ? " crit:" + w.critical : ""}${w.effect ? " eff:" + w.effect : ""}`}`;
@@ -38,7 +39,7 @@
     const D = globalThis.GA_DATA;
     const custom = D.customTeams?.[faction];
     const units = custom ? custom.units.map(id => D.units.find(u => u.id === id)) : D.units.filter(u => u.team === faction);
-    return { team: D.teams?.[faction]?.name || faction, units: units.map(u => `${u.name} (HP ${u.hp}, VP ${u.vp}, TL ${u.tl})`) };
+    return { team: D.teams?.[faction]?.name || faction, units: units.map(u => `${u.name} (HP ${u.hp}, VP ${u.vp}, TL ${u.tl})`), unitIds: units.map(u => u.id) };
   }
 
   // Real printed cards only (Classic DEMO cards are not tournament legal).
@@ -57,10 +58,14 @@
 
   function squadPayload() {
     const first = B().firstFaction?.();
+    const opponent = first ? rosterOf(first) : null;
+    const presets = T()?.forSquad?.(opponent?.unitIds || []) || null;
     return {
       step: "squad",
       rules: "Build the strongest legal squad: exactly 3 units (no duplicate unit ids unless it has the Mass Produced trait) and exactly 9 different Tactics cards; a signature card needs its unit, a trait card needs a unit with that trait. Real printed cards only.",
-      opponent: first ? rosterOf(first) : "unknown",
+      opponent: opponent || "unknown",
+      // Curated preset squads with synergy and simulated head-to-head / history matchup scores.
+      presets: presets || undefined,
       // Known only when the players chose "scenario before teams" in PLAY; otherwise nobody knows it yet.
       scenario: globalThis.GA_HOME?.plannedMap?.() || `chosen after both squads, one of: ${scenarioNames()}`,
       lastSquadError: squadError || undefined,
@@ -166,10 +171,11 @@
   globalThis.GA_CLAUDE_FIX_IDS = fixIds;
 
   let failReason = "";
-  async function askValid(kind, payload, key, issueOf) {
+  async function askValid(kind, payload, key, issueOf, presetOf = null) {
     for (let i = 0; i < 3; i++) {
       const ans = await ask(kind, payload);
-      const val = fixIds(ans?.[key]), issue = val ? issueOf(val) : lastAskError || "no answer";
+      const preset = presetOf?.(ans);
+      const val = preset ? fixIds(preset) : fixIds(ans?.[key]), issue = val ? issueOf(val) : lastAskError || "no answer";
       if (!issue) return val;
       failReason = issue;
       payload = { ...payload, lastError: issue };
@@ -259,7 +265,13 @@
       ccNotice("<h2>AI is building its 4/12 pool…</h2>");
       document.body.classList.add("claude-thinking");
       // The pool is for every round, so it never sees a scenario (no map-tailored 4th unit or cards).
-      claudePool = await askValid("pool", { step: "pool", scenario: `unknown: the pool is used for every round; the scenario will be one of: ${scenarioNames()}`, rules: "Challenger Cup pool: exactly 4 units (no duplicates unless Mass Produced) and exactly 12 different Tactics cards, each usable by a unit in the pool. Before each game you secretly pick 3 units + 9 cards from it. Real printed cards only.", catalog: catalog() }, "pool", poolIssue);
+      activePreset = null;
+      claudePool = await askValid("pool", { step: "pool", scenario: `unknown: the pool is used for every round; the scenario will be one of: ${scenarioNames()}`, rules: "Challenger Cup pool: exactly 4 units (no duplicates unless Mass Produced) and exactly 12 different Tactics cards, each usable by a unit in the pool. Before each game you secretly pick 3 units + 9 cards from it. Real printed cards only.", catalog: catalog(), presetPools: T()?.pools || [] }, "pool", poolIssue, ans => {
+        const p = T()?.poolById?.[ans?.presetPool];
+        if (!p) return null;
+        activePreset = "pool:" + p.id;
+        return { name: p.name, units: p.units, deck: p.deck };
+      });
       document.body.classList.remove("claude-thinking");
       if (!claudePool) { ccNotice(`<h2>AI could not build a legal pool.</h2><p>${ccEsc(failReason)}</p><p>Try again, or pick a stronger model.</p><form method='dialog'><button class='primary-btn'>OK</button></form>`); return; }
     }
@@ -271,7 +283,13 @@
       mapName = maps.find(m => m[0] === map)?.[1] || "";
     }
     // Both pick secretly at the same time: the AI sees both pools, and the scenario only if it was chosen before the picks.
-    const claudePickP = askValid("pick", { step: "pick", scenario: mapName || noMap(), yourPool: poolForPick(claudePool), opponentPool: poolForPick(pool), aoeNote: AOE_NOTE }, "squad", s => pickIssue(claudePool, s));
+    const pickPresets = T()?.forPool?.(claudePool) || [];
+    const claudePickP = askValid("pick", { step: "pick", scenario: mapName || noMap(), yourPool: poolForPick(claudePool), opponentPool: poolForPick(pool), aoeNote: AOE_NOTE, presets: pickPresets }, "squad", s => pickIssue(claudePool, s), ans => {
+      const p = pickPresets.find(x => x.id === ans?.preset);
+      if (!p) return null;
+      activePreset = "squad:" + p.id;
+      return { units: p.units, deck: p.deck };
+    });
     ccDialog.close();
     const pick = await globalThis.GA_CUSTOM_UI.pick(pool, { key: `cc-${mine.extra.slot}`, map: mapName, intro: `<small>${mapName || "ด่าน: เลือกหลังล็อกทีม"} · AI: ${ccEsc(poolText(claudePool))}</small>` });
     if (!pick) return;
@@ -402,18 +420,50 @@
   }
   globalThis.GA_CLAUDE = { ask, challengerCup };
 
-  // After a VS CLAUDE game, send the whole game log (both sides) so the server can
-  // update Claude's playbook, the knowledge it carries from game to game.
+  // After EVERY AI game (including training and guest games), send the whole game log
+  // (both sides) so the server can update the playbook, the knowledge it carries from
+  // game to game. The game dispatches ga-game-finished at the exact finish; the poll is
+  // only a fallback. Unacknowledged reviews persist in localStorage and retry.
+  const REVIEW_Q = "ga-review-pending-v1";
+  const reviewSent = new WeakSet();
+  let reviewBusy = false;
+  const loadReviewQ = () => { try { const q = JSON.parse(localStorage.getItem(REVIEW_Q) || "[]"); return Array.isArray(q) ? q : []; } catch { return []; } };
+  const saveReviewQ = q => { try { if (q.length) localStorage.setItem(REVIEW_Q, JSON.stringify(q.slice(-5))); else localStorage.removeItem(REVIEW_Q); } catch { /* private mode */ } };
+  function reviewPayload(st) {
+    const me = B().aiTeam(), foe = me === "fed" ? "zeon" : "fed";
+    const squad = team => st.units.filter(u => u.team === team).map(u => u.name).join(", ");
+    const units = team => st.units.filter(u => u.team === team).map(u => u.originalId || u.id);
+    return { result: { claudeVP: st.vp[me], humanVP: st.vp[foe], map: globalThis.GA_DATA?.map?.name, claudeSquad: squad(me), humanSquad: squad(foe), claudeSquadIds: units(me), humanSquadIds: units(foe), claudeTactics: globalThis.GA_DATA?.tacticDecks?.["custom-claude"], claudePreset: activePreset || undefined, training: !!st.training }, log: st.history || [] };
+  }
+  function queueReview(st) {
+    if (!st || reviewSent.has(st)) return;
+    reviewSent.add(st);
+    const q = loadReviewQ();
+    const payload = reviewPayload(st);
+    activePreset = null;
+    q.push({ id: String(Date.now()) + "-" + Math.random().toString(36).slice(2, 8), at: Date.now(), payload });
+    saveReviewQ(q);
+    flushReviews();
+  }
+  function flushReviews() {
+    if (reviewBusy) return;
+    const q = loadReviewQ();
+    if (!q.length) return;
+    reviewBusy = true;
+    const item = q[0];
+    post("/api/claude/review", item.payload).then(res => {
+      reviewBusy = false;
+      if (res && !res.error) saveReviewQ(loadReviewQ().filter(x => x.id !== item.id));
+    }).catch(() => { reviewBusy = false; });
+  }
+  document.addEventListener("ga-game-finished", e => { const st = e.detail?.state; if (st && B()?.claudeMatch()) queueReview(st); });
   let lastStatus = "";
   setInterval(() => {
     const st = B()?.state(), status = st?.status || "";
-    if (status === "finished" && lastStatus === "playing" && B().claudeMatch() && !st.training) { // a training game teaches the playbook nothing
-      const me = B().aiTeam(), foe = me === "fed" ? "zeon" : "fed";
-      const squad = team => st.units.filter(u => u.team === team).map(u => u.name).join(", ");
-      post("/api/claude/review", { result: { claudeVP: st.vp[me], humanVP: st.vp[foe], map: globalThis.GA_DATA?.map?.name, claudeSquad: squad(me), humanSquad: squad(foe), claudeTactics: globalThis.GA_DATA?.tacticDecks?.["custom-claude"] }, log: st.history || [] });
-    }
+    if (status === "finished" && lastStatus === "playing" && B().claudeMatch()) queueReview(st);
     lastStatus = status;
   }, 2000);
+  setInterval(flushReviews, 15000);
 
   // Claude picks its squad on the second team step of a 1 Player game.
   async function squadTick() {
@@ -422,22 +472,34 @@
     document.body.classList.add("claude-thinking");
     try {
       let units;
+      activePreset = null;
       for (let i = 0; i < 3; i++) {
         const ans = await ask("squad", squadPayload());
         if (!$("#faction-select.show.opponent-step")) return;
         if (!ans && lastAskError) break; // every provider already failed: asking again only makes the player wait
+        const preset = ans?.preset ? T()?.byId?.[ans.preset] : null;
+        if (preset) {
+          activePreset = "squad:" + preset.id;
+          if (playSquad({ name: preset.name, units: preset.units, deck: preset.deck })) return;
+        }
         const sq = fixIds(ans?.squad);
         if (sq && playSquad(sq)) return;
         if (!C().unitIssue(sq?.units) && !sq.units.some(id => C().isDemo(C().U.get(id)))) units = sq.units;
       }
-      if (playSquad(fallbackSquad(units))) return;
+      const fb = fallbackSquad(units);
+      if (fb?.units && !units) activePreset = "fallback:" + (fb.name || "");
+      if (playSquad(fb)) return;
       $("#faction-select [data-faction]:not(:disabled)")?.click(); // last resort: a preset team
     } finally { squadBusy = false; document.body.classList.remove("claude-thinking"); }
   }
 
   // Legal 3/9 from real cards: the model's units if they were legal, else 3 random legal units; deck filled by autoDeck.
   function fallbackSquad(units) {
-    const c = C();
+    const c = C(), presets = T()?.squads || [];
+    if (!units && presets.length) {
+      const p = presets[Math.floor(Math.random() * presets.length)];
+      return { name: p.name, units: p.units, deck: p.deck };
+    }
     units ||= legalUnits().map(u => u.id).sort(() => Math.random() - 0.5).slice(0, 3);
     return { name: "Claude", units, deck: c.autoDeck(units, Math.random, { legalOnly: true }) };
   }

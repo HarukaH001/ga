@@ -354,6 +354,8 @@ func (c *Chain) RestoreMemory(plan, note string) {
 }
 
 // Review: after a finished game, rewrite the strategy notes (runs in a thread in the routes).
+// Every game teaches the playbook: training, guest and reconstructed games use the same path.
+// data["decisions"] (optional) carries the game's own decisions for historical backfills.
 func (c *Chain) Review(data map[string]any) {
 	current := ""
 	if b, err := os.ReadFile(c.Files.Playbook); err == nil {
@@ -365,10 +367,26 @@ func (c *Chain) Review(data map[string]any) {
 	log := data["log"]
 	logb, _ := json.Marshal(log)
 	dec := c.player.Decisions
+	if raw, ok := data["decisions"]; ok {
+		switch list := raw.(type) {
+		case []any:
+			dec = make([]string, 0, len(list))
+			for _, v := range list {
+				if s, ok := v.(string); ok {
+					dec = append(dec, s)
+				} else if b, err := json.Marshal(v); err == nil {
+					dec = append(dec, string(b))
+				}
+			}
+		case []string:
+			dec = append([]string(nil), list...)
+		}
+	}
 	decb, _ := json.Marshal(dec)
 	prompt := "Current notes:\n" + current + "\n\nResult (JSON):\n" + string(res) + "\n\nFull game log, oldest first:\n" + clip(string(logb), 60000) +
 		"\n\nAI decisions with reasons:\n" + clip(string(decb), 30000)
 	var out string
+	var used Use
 	for _, use := range c.Fallbacks(c.CurrentPick(), false, nil, c.LastFallbackUse()) {
 		if c.Token(use.Provider) == "" {
 			continue
@@ -376,15 +394,19 @@ func (c *Chain) Review(data map[string]any) {
 		res, err := c.callOne(context2(600*time.Second), use, StepPrompts["review"], prompt)
 		out = res.Text
 		if err == nil && len(strings.TrimSpace(out)) > 200 && strings.Contains(out, "#") {
+			used = use
 			break
 		}
 		out = ""
 	}
+	now := time.Now().Format("2006-01-02 15:04:05")
 	if out == "" {
 		c.mu.Lock()
 		c.player.Error = "review failed"
+		c.player.Last = "review failed"
 		c.savePlayer()
 		c.mu.Unlock()
+		c.appendLog(c.Files.DecisionLog, now+" review FAILED")
 		return
 	}
 	if len(out) > 6000 {
@@ -398,6 +420,13 @@ func (c *Chain) Review(data map[string]any) {
 		_ = os.WriteFile(c.Files.Playbook+".prev", []byte(current), 0o600)
 	}
 	_ = os.WriteFile(c.Files.Playbook, []byte(out), 0o600)
+	line := now + " review: notes updated by " + used.Provider + " " + used.Model + " (" + strconv.Itoa(len(out)) + " chars)"
+	c.mu.Lock()
+	c.player.Error = ""
+	c.player.Last = "review: notes updated"
+	c.savePlayer()
+	c.mu.Unlock()
+	c.appendLog(c.Files.DecisionLog, line)
 }
 
 func context2(d time.Duration) context.Context {

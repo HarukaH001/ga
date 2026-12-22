@@ -2198,6 +2198,9 @@
       replayBuf.push({n:(state.history||[]).length,body:packGame(),final:true});
       state.status="finished";
       try{localStorage.removeItem(SAVE_KEY);localStorage.removeItem(TRAIN_KEY);localStorage.removeItem(REPLAY_KEY);}catch(_){/* private mode */}
+      // Fire the post-game review before the result modal can be dismissed (the old 2 s poll
+      // raced with returnToTitle clearing claudeMatch and silently skipped games).
+      try{document.dispatchEvent(new CustomEvent("ga-game-finished",{detail:{state}}));}catch(_){/* old browser */}
       addLog(`จบ Phase ${scoredPhase}: คิดคะแนน Objective ครบแล้ว`);
       const winnerTitle=`${teamName(state.winner)} WINS`;
       updatePhaseTransition({eyebrow:"MISSION COMPLETE",title:winnerTitle,subtitle:`${teamMeta("fed").short} ${state.vp.fed} VP  •  ${teamMeta("zeon").short} ${state.vp.zeon} VP`,winner:state.winner});

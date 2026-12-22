@@ -294,10 +294,7 @@ func (s *Server) routeAPI(w http.ResponseWriter, r *http.Request, user access.Se
 		s.Chain.NewGame()
 		writeJSON(w, map[string]any{"ok": true}, 200)
 	case path == "/api/claude/review" && r.Method == http.MethodPost:
-		if !owner {
-			writeJSON(w, map[string]any{"ok": true, "skipped": "guest game"}, 200)
-			return
-		}
+		// Every game teaches the AI, including training and guest games: no role gate here.
 		m := post()
 		if m == nil {
 			return

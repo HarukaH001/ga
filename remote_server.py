@@ -316,19 +316,24 @@ Swap when it saves more VP than it risks (e.g. a healthy, high-HP unit shields a
 Reply with ONLY JSON: {"use": "C0" or another option id, or null to pass, "note": "<one short line>"}""",
     "review": """You coach an AI player of Gundam Assemble (hex-grid miniatures skirmish). After each game you update its STRATEGY NOTES: lessons it reads before every decision in later games, because it has no memory between games. It reads them as a guide, not as orders, and must read each new opponent first.
 You get: the current notes, the result, the full game log of both sides, and the AI's own decisions with its reasons.
-Find the lessons: (1) the AI's mistakes, each with the better play and the board signal that should have told it (e.g. "farmed a Garrison while the enemy took the 8 VP flag"); (2) what worked for the AI; (3) how the opponent played: squad, openings, positioning, Timeline use, Objective timing, Tactics timing, and what beat the AI. Opponents are skilled humans and may change squad and plan between games, so tie each opponent note to the squad or situation it came from ("vs Barbatos + Aerial on Sleeping Leviathan: ...") and never write it as "the opponent always ...".
+Find the lessons: (1) the AI's mistakes, each with the better play and the board signal that should have told it (e.g. "farmed a Garrison while the enemy took the 8 VP flag"); (2) what worked for the AI; (3) how the opponent played: squad, openings, positioning, Timeline use, Objective timing, Tactics timing, and what beat the AI. Opponents are skilled humans and may change squad and plan between games, so tie each opponent note to the squad or situation it came from ("vs Barbatos + Aerial on Sleeping Leviathan: ...") and never write it as "the opponent always ...". Training and guest games count exactly like ranked games. Some games are marked reconstructed or incomplete (rebuilt from logs after the history outage): learn from what the log visibly shows, do not invent missing events or treat an incomplete last score as final.
 Write the updated notes in Markdown, at most 5000 characters, with sections: Meta and squads, Unit and card notes, Principles, Mistakes to avoid, Opponent tendencies (by squad/style). Keep lessons that still hold, merge duplicates, drop weak or one-off ones, and drop a note this game proved wrong; prefer concrete, reusable rules ("Barbatos: ...") over game narration. Reply with ONLY the notes.""",
-    "pool": RULES + "\n\n" + """You are entering a Gundam Assemble Challenger Cup match against an expert human. Register your 4/12 pool: 4 units and 12 Tactics cards from the catalog. You may copy the opponent's units when you judge that stronger, but rarely: copying is not practice. yourRecentGames shows what you played and how it went, so vary it to learn the meta. Before the game you will secretly pick 3 units + 9 cards from this pool, after seeing the opponent's pool, so the pool should give strong, flexible 3/9 options for the given scenario (cover the roles, keep answers to likely opponents). Mechanics, stated plainly: each side picks their OWN 3/9 from their OWN pool; you see the opponent's 4/12 pool but never their pick; the pools are only a menu - the game is played by the 3/9 squads. Use the meta section of your strategy notes where it fits this opponent.
+    "pool": RULES + "\n\n" + """You are entering a Gundam Assemble Challenger Cup match against an expert human. Register your 4/12 pool: 4 units and 12 Tactics cards from the catalog. You may copy the opponent's units when you judge that stronger, but rarely: copying is not practice. yourRecentGames shows what you played and how it went, so vary it to learn the meta. Before the game you will secretly pick 3 units + 9 cards from this pool, after seeing the opponent's pool, so the pool should give strong, flexible 3/9 options for the given scenario (cover the roles, keep answers to likely opponents). Use the meta section of your strategy notes where it fits this opponent.
+presetPools lists curated, legal 4/12 pools with synergy, simulated scores/records and their legal 3/9 picks. Prefer a preset: reply {"presetPool":"<id>"} and copy that pool exactly. Pick the pool whose options counter the opponent's likely squads and rotate archetypes (do not repeat your last pool; do not simply copy the opponent's units). Only build a custom pool when no preset fits; then copy legal ids from the catalog.
+Mechanics, stated plainly: each side picks their OWN 3/9 from their OWN pool; you see the opponent's 4/12 pool but never their pick; the pools are only a menu - the game is played by the 3/9 squads. Use the meta section of your strategy notes where it fits this opponent.
 If lastError is shown, fix that problem.
-Reply with ONLY JSON: {"pool": {"name": "<team name, max 30 chars>", "units": ["<4 unit ids>"], "deck": ["<12 tactic ids: only the text before the colon of a catalog line>"]}, "note": "<one short line: your plan>"}""",
-    "pick": RULES + "\n\n" + """Challenger Cup secret pick for Gundam Assemble. From YOUR pool choose 3 units and 9 Tactics cards. Every card must be usable by the 3 units you pick: a signature card needs its exact unit, a trait card needs a picked unit with that trait. You know the scenario and the opponent's whole 4/12 pool (open information), but not their pick: choose the 3/9 that does best against the likely 3/9s they can make on this map. The opponent also picks 3/9 from their own pool - both squads are built from their own pools; there is no shared draft.
-yourPool and opponentPool give every unit's printed card and traits and every card's line "id: name [timing] needs ... - text". After choosing your 3 units, drop every card whose "needs" none of them meets.
+Reply with ONLY JSON: {"presetPool": "<id from presetPools>", "note": "<one short line: your plan>"} or {"pool": {"name": "<team name, max 30 chars>", "units": ["<4 unit ids>"], "deck": ["<12 tactic ids: only the text before the colon of a catalog line>"]}, "note": "<one short line: your plan>"}""",
+    "pick": RULES + "\n\n" + """Challenger Cup secret pick for Gundam Assemble. From YOUR pool choose 3 units and 9 Tactics cards. Every card must be usable by the 3 units you pick: a signature card needs its exact unit, a trait card needs a picked unit with that trait. You know the scenario and the opponent's whole 4/12 pool (open information), but not their pick: choose the 3/9 that does best against the likely 3/9s they can make on this map.
+presets lists the curated preset 3/9 squads that are legal from YOUR pool, with simulated scores/records and matchup data. Prefer {"preset":"<id>"} and choose the one that best counters the opponent's likely 3/9s while varying from your recent games; only build a custom 3/9 if no preset is legal or clearly better.
+yourPool and opponentPool give every unit's printed card and traits and every card's line "id: name [timing] needs ... - text". After choosing custom units, drop every card whose "needs" none of them meets.
+The opponent also picks 3/9 from their own pool - both squads are built from their own pools; there is no shared draft.
 If lastError is shown, fix that problem.
-Reply with ONLY JSON: {"squad": {"units": ["<3 unit ids>"], "deck": ["<9 tactic ids: only the text before the colon of a yourPool.deck line>"]}, "note": "<one short line: your game plan>"}""",
+Reply with ONLY JSON: {"preset": "<id from presets>", "note": "<one short line: your game plan>"} or {"squad": {"units": ["<3 unit ids>"], "deck": ["<9 tactic ids: only the text before the colon of a yourPool.deck line>"]}, "note": "<one short line: your game plan>"}""",
     "squad": RULES + "\n\n" + """You are about to play Gundam Assemble (hex-grid miniatures skirmish) against a human. Build your squad now.
 Pick the strongest legal squad from the catalog, considering the opponent's units if they are known: synergy between units, damage output, durability vs VP given away, Timeline costs, and Tactics that combo with your units.
-Explore the meta: do not repeat your last squad. Copying the opponent's squad is allowed when you judge it stronger, but rarely (at most one game in four): copying is not practice. yourRecentGames lists your recent squads and results; play a squad you have not tried recently at least every third game, and keep what won.
-Reply with ONLY a JSON object: {"squad": {"name": "<team name, max 30 chars>", "units": ["<3 unit ids>"], "deck": ["<9 tactic ids>"]}, "note": "<one short line: your game plan>"}
+presets lists curated, legal preset squads with synergy and simulated matchup scores: score, record (wins/losses against the other presets, beats/losesTo), vsHistory (win rate against saved opponent archetypes, strongAgainst/weakAgainst) and, when the opponent squad is known, vsOpponent and counters. Prefer {"preset":"<id>"} and copy it exactly: choose the preset that counters the known opponent (highest vsOpponent/recommended, use counters); when the opponent is unknown or not in history choose a strong preset you have NOT used in recent games. Rotate: never repeat the same preset twice in a row and try a different preset archetype at least every third game. Do not simply copy the opponent's squad. Build a custom squad from the catalog only when no preset fits the scenario or you have a clearly better synergistic idea.
+Explore the meta: do not repeat your last squad. yourRecentGames lists your recent squads and results; keep what won and vary what lost.
+Reply with ONLY a JSON object: {"preset": "<id from presets>", "note": "<one short line: your game plan>"} or {"squad": {"name": "<team name, max 30 chars>", "units": ["<3 unit ids>"], "deck": ["<9 tactic ids>"]}, "note": "<one short line: your game plan>"}
 If a lastSquadError is shown, fix that problem.""",
 }
 
@@ -1069,19 +1074,24 @@ def playbook_text():
 
 def recent_games(n=6):
     """The AI's last few games from match history (squads and results), so it varies its squad instead of repeating one."""
-    games = [g for g in match_history.listing(50) if g["mode"] in ("claude", "ai") or g["model"]][:n]
-    side = lambda g, t: f"{t} {g['sides'][t]['name']} ({g['sides'][t]['player']}) {g['vp'][t]}"
-    return "\n".join(f"{g['saved'][:10]} {g['scenarioName']}: {side(g, 'fed')} - {side(g, 'zeon')}, winner {g['winner'] or '?'}" for g in games) or "(none)"
+    games = [g for g in match_history.listing(50) if g["mode"] in ("claude", "cc", "ai") or g["model"]][:n]
+    def side(g, t):
+        x = g['sides'][t]; units = x.get('units') or []
+        return f"{t} {x['name']} ({x['player']}) {g['vp'][t]}" + (f" [{','.join(units)}]" if units else "")
+    return "\n".join(f"{g['saved'][:10]} {g['scenarioName']}: {side(g, 'fed')} - {side(g, 'zeon')}, winner {g['winner'] or '?'}" + (" (training)" if g.get('training') else "") for g in games) or "(none)"
 
 
 def review(data, uses):
     """After a finished game, rewrite the strategy notes from it (runs in a thread; uses: providers to try in order)."""
     # The full record is stored by match_history (POST /api/history), not here.
-    try:  # the pod that played may not be this one: the decisions live in the shared AI state file
-        with open(AI_STATE) as f:
-            decisions = json.load(f).get("decisions") or []
-    except (OSError, ValueError):
-        decisions = player.get("decisions", [])
+    if isinstance(data.get("decisions"), list):
+        decisions = data["decisions"]
+    else:
+        try:  # the pod that played may not be this one: the decisions live in the shared AI state file
+            with open(AI_STATE) as f:
+                decisions = json.load(f).get("decisions") or []
+        except (OSError, ValueError):
+            decisions = player.get("decisions", [])
     try:
         with open(PLAYBOOK) as f:
             current = f.read()
@@ -1290,7 +1300,7 @@ def ask(kind, payload, state, budget=ASK_BUDGET, skip=None, job=None):
         p = PROMPTS[kind]
         system = RULES + setup + "\n\n" + p[len(RULES):].lstrip() if p.startswith(RULES) else p + setup
         prompt = (f"Your plan from earlier activations: {player['plan'] or '(none yet)'}\nYour last note: {player['note'] or '(none)'}\n\n"
-                  + (f"yourRecentGames:\n{recent_games()}\n\n" if kind in ("squad", "pool") else "") +
+                  + (f"yourRecentGames:\n{recent_games()}\n\n" if kind in ("squad", "pool", "pick") else "") +
                   f"Game state (JSON):\n{json.dumps(state, ensure_ascii=False, separators=(',', ':'))}\n\n"
                   f"Decision (JSON):\n{json.dumps(payload, ensure_ascii=False, separators=(',', ':'))}")
         if kind in ("move", "action"):
@@ -1531,9 +1541,6 @@ class Handler(SimpleHTTPRequestHandler):
             return False
         if path in ("/api/claude/guest", "/api/claude/token", "/api/claude/audit", "/api/access", "/api/access/invite", "/api/access/revoke") and not owner:
             self.send_json({"error": "owner only"}, 403)
-            return False
-        if path == "/api/claude/review" and not owner:
-            self.send_json({"ok": True, "skipped": "guest game"})
             return False
         if path == "/api/access":
             self.send_json(access.listing())
