@@ -205,6 +205,25 @@ func TestListingRowShape(t *testing.T) {
 	}
 }
 
+// TestListingRecoveredFlag: recovered records carry recovered:true in record JSON and the
+// listing exposes it so the HISTORY row shows the กู้คืน badge / dash instead of "?" scores.
+func TestListingRecoveredFlag(t *testing.T) {
+	s := newStore(t)
+	rec := fullRecord()
+	rec["recovered"] = true
+	rec["vp"] = map[string]any{"fed": nil, "zeon": nil}
+	gid := s.Save(rec, nil, map[string]string{"id": "p1", "name": "Ami"})
+	rows := s.Listing(200, "p1")
+	if len(rows) != 1 || rows[0].ID != gid || !rows[0].Recovered {
+		t.Fatalf("recovered flag missing from listing: %+v", rows)
+	}
+	b, _ := json.Marshal(rows)
+	var js []map[string]any
+	if err := json.Unmarshal(b, &js); err != nil || js[0]["recovered"] != true {
+		t.Fatalf("recovered must be exposed in JSON: %s %v", b, err)
+	}
+}
+
 // TestListingNullColumnsSurvives: the #121 fix — rows with NULL columns (legacy import, partial
 // records) must all come back as valid JSON with the nested vp/sides shape, none dropped.
 func TestListingNullColumnsSurvives(t *testing.T) {

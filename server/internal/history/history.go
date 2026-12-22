@@ -135,6 +135,7 @@ type Row struct {
 	Cost         any    `json:"cost"`
 	Training     bool   `json:"training"`
 	Mine         bool   `json:"mine"`
+	Recovered    bool   `json:"recovered,omitempty"`
 
 	fedVP, zeonVP         any
 	fedName, zeonName     string
@@ -150,7 +151,7 @@ func (s *Store) Listing(limit int, me string) []Row {
 		limit = 200
 	}
 	rows, err := s.db.Query(`SELECT id,saved,coalesce(mode,''),coalesce(ai_mode,''),coalesce(model,''),coalesce(scenario,''),coalesce(winner,''),coalesce(fed_name,''),coalesce(zeon_name,''),coalesce(fed_player,''),coalesce(zeon_player,''),fed_vp,zeon_vp,pid,coalesce(player_name,''),
-		json_extract(record,'$.usage.total'), json_extract(record,'$.usage.cost'), json_extract(record,'$.training') FROM games ORDER BY saved DESC LIMIT ?`, limit)
+		json_extract(record,'$.usage.total'), json_extract(record,'$.usage.cost'), json_extract(record,'$.training'), json_extract(record,'$.recovered') FROM games ORDER BY saved DESC LIMIT ?`, limit)
 	if err != nil {
 		return nil
 	}
@@ -159,12 +160,13 @@ func (s *Store) Listing(limit int, me string) []Row {
 	for rows.Next() {
 		var r Row
 		var pid sql.NullString
-		var training sql.NullBool
+		var training, recovered sql.NullBool
 		if err := rows.Scan(&r.ID, &r.Saved, &r.Mode, &r.AIMode, &r.Model, &r.ScenarioName, &r.Winner, &r.fedName, &r.zeonName, &r.fedPlayer, &r.zeonPlayer,
-			&r.fedVP, &r.zeonVP, &pid, &r.PlayerName, &r.Tokens, &r.Cost, &training); err != nil {
+			&r.fedVP, &r.zeonVP, &pid, &r.PlayerName, &r.Tokens, &r.Cost, &training, &recovered); err != nil {
 			continue
 		}
 		r.Training = training.Valid && training.Bool
+		r.Recovered = recovered.Valid && recovered.Bool
 		r.Mine = me != "" && pid.Valid && pid.String == me
 		r.VP = RowVP{Fed: r.fedVP, Zeon: r.zeonVP}
 		r.Sides = map[string]RowSide{"fed": {Name: r.fedName, Player: r.fedPlayer}, "zeon": {Name: r.zeonName, Player: r.zeonPlayer}}
@@ -208,10 +210,12 @@ func (s *Store) Save(record, extra map[string]any, who map[string]string) string
 	rec, _ := json.Marshal(data)
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	_, _ = s.db.Exec("INSERT INTO games(id,saved,mode,ai_mode,model,scenario,winner,fed_name,zeon_name,fed_player,zeon_player,fed_vp,zeon_vp,record,pid,player_name) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+	if _, err := s.db.Exec("INSERT INTO games(id,saved,mode,ai_mode,model,scenario,winner,fed_name,zeon_name,fed_player,zeon_player,fed_vp,zeon_vp,record,pid,player_name) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
 		gid, data["saved"], data["mode"], data["aiMode"], data["model"], data["scenarioName"], data["winner"],
 		side("fed", "name"), side("zeon", "name"), side("fed", "player"), side("zeon", "player"), vp["fed"], vp["zeon"],
-		string(rec), who["id"], who["name"])
+		string(rec), who["id"], who["name"]); err != nil {
+		fmt.Fprintln(os.Stderr, "history save:", err)
+	}
 	if sess, ok := data["session"].(string); ok && sess != "" {
 		_, _ = s.db.Exec("UPDATE events SET game_id=? WHERE session=? AND game_id IS NULL", gid, sess)
 	}

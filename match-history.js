@@ -110,13 +110,25 @@
     // Training games (undo/rollback) are saved too, flagged training: the review loop in claude-ai.js still skips them.
     // Replay viewer guard: restoreGame swaps in historical snapshots — a finished-looking snapshot
     // must NEVER save a new record (the two empty 68-byte rows on 2026-12-21 were exactly that).
-    if (st && st === lastState && st.status === "finished" && lastStatus === "playing" && !B().replaying?.()) {
-      const rec = buildRecord(st);
-      if (!rec.mode || !rec.scenario || !rec.winner) { lastState = st; lastStatus = st.status || ""; return; } // never post an empty shell
-      track("game_end", rec.winner, { vp: rec.vp });
-      flush();
-      const res = await api("/api/history", { record: rec });
-      lastRecord = res?.id ? { ...rec, id: res.id } : rec;
+    const finishedNow = st && st === lastState && st.status === "finished" && lastStatus === "playing" && !B().replaying?.();
+    if (finishedNow) {
+      // buildRecord is async (gzip replay snapshots): await it! Without await rec is a Promise,
+      // whose .mode/.scenario/.winner are undefined -> the guard below silently drops every game.
+      // Mark the state transition first so the next 700ms tick cannot save the same game twice.
+      lastState = st; lastStatus = st.status || "";
+      try {
+        const rec = await buildRecord(st);
+        if (rec.mode && rec.scenario && rec.winner) { // never post an empty shell
+          track("game_end", rec.winner, { vp: rec.vp });
+          flush();
+          const res = await api("/api/history", { record: rec });
+          lastRecord = res?.id ? { ...rec, id: res.id } : rec;
+        }
+      } catch (e) {
+        track("error", ("history save: " + (e?.message || e)).slice(0, 120));
+      }
+      addResultButtons();
+      return;
     }
     lastState = st; lastStatus = st?.status || "";
     addResultButtons();
