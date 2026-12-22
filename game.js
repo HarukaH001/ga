@@ -70,6 +70,11 @@
   // VS CLAUDE: Claude plays the AI side. It decides each activation through GA_CLAUDE
   // (claude-ai.js); the built-in AI still carries out the clicks and fills any gap.
   let claudeMatch = false, claudeForecast = null, claudeForecastStreak = 0, claudePlan = null, claudeWaiting = false, claudeAttackList = [], ccClock = false, ccEnforce = false;
+  // Per-game memory for the model's own team plan (2026-12-22): role meters, the intents it
+  // wrote for each unit, and an audit of intents that never happened. Not rules - the model
+  // still chooses; these only make its own promises and their outcome visible next turn.
+  const claudeMeter = new Map();
+  let claudeLedger = [], claudePlanAudit = [], claudePlanByUnit = new Map();
   let matchFactions = { fed:"fed", zeon:"zeon" };
   let selectedScenarioId = D.map?.id || "sleeping-leviathan";
   let aiThinkingTimer = null;
@@ -488,6 +493,10 @@
       claudeAsk("challenge",{step:"challenge",attacker:`${attacker.name} (HP ${attacker.hp}, team ${attacker.team}, at ${attacker.q},${attacker.r})`,weapon:weapon?`${weapon.name} (TL${weapon.timeline}, Strength ${weapon.strength}${weapon.aoe?", AoE":""})${weapon.textEn?" - "+weapon.textEn:""}`:undefined,
         defenders:targets.map(nm),options},answer=>{
         const o=opts[+(/^C(\d+)$/i.exec(String(answer?.use||""))?.[1]??-1)];
+        const seen=new Set(opts.map(x=>x.p.unit.id));
+        seen.forEach(id=>claudeMeterFor(id).chalOffered++);
+        if(o)claudeMeterFor(o.p.unit.id).chalTaken++;
+        seen.forEach(id=>{if(!o||o.p.unit.id!==id)claudeMeterFor(id).chalPassed++;});
         if(!o){done();return;}
         if(o.card)showAiTacticCard(o.card,()=>{useResponse(o.card);usePair(o.p,done);});else usePair(o.p,done);
       });
@@ -2257,6 +2266,7 @@
     trainingNext=false;undoStack=[];pins=[];replayBuf.length=0;replayMode=false;
     CMD.on=true;CMD.replay=false;CMD.log=[];CMD.tape=[];CMD.ti=0; // every real game records its commands and dice (re-run support)
     claudeMatch=false;ccClock=false;ccEnforce=false;claudePlan=null;claudeForecast=null;claudeForecastStreak=0;claudeWaiting=false;document.body.classList.remove("claude-thinking");
+    claudeMeter.clear();claudeLedger=[];claudePlanAudit=[];claudePlanByUnit=new Map();
     if(aiThinkingTimer){clearTimeout(aiThinkingTimer);aiThinkingTimer=null;}
     aiBusy=false;
     aiPerforming=false;
@@ -6037,7 +6047,8 @@
       if(claudePlan.action.primary&&claudePrimary(unit,String(claudePlan.action.primary).trim()))return;
       if(!claudePlan.replanned){
         claudePlan.replanned=true;
-        claudeAsk("action",{...claudeActionOptions(unit),replanBecause:"your planned Primary Action is no longer possible (its target is gone or the hex is illegal); finish the activation"},answer=>{
+        claudeAsk("action",{...claudeActionOptions(unit),replanBecause:"your planned Primary Action is no longer possible (its target is gone or the hex is illegal); finish the activation",
+          plannedPrimary:claudePlan.action.primary||null,plannedNote:claudePlan.action.note||null},answer=>{
           if(answer)claudePlan.action=answer;
           aiUseTactic(unit,()=>aiWaitForSettled(unit,()=>aiUseAbility(unit,()=>aiWaitForSettled(unit,()=>aiTakePrimary(unit)))));
         });
@@ -6066,6 +6077,7 @@
     }
     const rescue=state.garrisons.filter(garrison=>garrison.team===unit.team&&E.distance(unit,garrison)<=1).sort((a,b)=>E.distance(unit,a)-E.distance(unit,b))[0];
     if(rescue&&(!attack||attack.score<68)){
+      claudeIntentDone(unit,"rescue");
       addLog(`AI · ${unit.name} เลือก Rescue เพื่อทำคะแนน`);renderAll();
       rescueGarrison(unit,1,true);
       if(mode)scheduleAiResolveMode();
@@ -6092,18 +6104,20 @@
     // already reflected in positionScore and can justify the spend.
     if(!carrying&&dashChoice&&dashChoice.score>=currentScore+14){
       const started=startMove(dashAllowance,D.rules.dash.timeline,"Dash",moved=>afterUnitMove(unit,"dash",null,moved),{primaryAction:true});
-      if(started){
+      if(started){claudeIntentDone(unit,"dash");
         aiPreferredTargetKey=E.key(dashChoice.q,dashChoice.r);
         scheduleAiResolveMode();
         aiWaitForSettled(unit,()=>aiFinishTurn(unit));return;
       }
     }
+    claudeIntentDone(unit,"energize");
     handleAction("energize");
     scheduleAiCallback(()=>aiFinishTurn(unit),AI_PACE.between);
   }
 
   function aiRunAttack(unit,attack) {
     const beginChosenAttack=()=>{
+      claudeIntentDone(unit,"attack");
       addLog(`AI · ${unit.name} เลือก ${attack.weapon.name}`);renderAll();
       aiPreferredTargetKey=E.key(attack.target.q,attack.target.r);
       aiAttackResolving=true;
@@ -6480,15 +6494,16 @@
     const upg=u=>Object.values(u.upgrades||{}).reduce((s,v)=>s+v,0);
     const gapCount=(u,tl)=>{const end=(state.currentTick||0)+Math.max(1,tl||1);
       return state.units.filter(x=>x.zone==="board"&&x.weapons&&x.team!==u.team&&x.nextAt<=end).length;};
+    const reach=new Map(),reachOf=u=>{if(!reach.has(u.id))reach.set(u.id,claudeReachAttacks(u));return reach.get(u.id);};
     const hits=(u)=>{
       const here=A.attacksFrom(state,u,D,E,{includeBlockedGarrison:true}).sort((a,b)=>(b.score||0)-(a.score||0)).map(a=>({...a,from:[u.q,u.r]}));
       const key=a=>`${a.weapon.id}|${a.target.id}|${a.rotation??""}|${a.tactic?.id||""}`,seen=new Set(here.map(key));
-      const best=claudeReachAttacks(u).filter(a=>a.from&&(a.from[0]!==u.q||a.from[1]!==u.r)&&!seen.has(key(a)));
+      const best=reachOf(u).filter(a=>a.from&&(a.from[0]!==u.q||a.from[1]!==u.r)&&!seen.has(key(a)));
       // Every legal weapon-target pair, in the bot's own evaluation order; pointless shots
       // (no kill chance, no damage, no AoE spread) are dropped, not capped.
       const all=[...here,...best].sort((a,b)=>(b.score||0)-(a.score||0))
         .filter(a=>(a.killChance||0)>0||(+a.expectedDamage||0)>=0.5||(a.aoeTargets||[]).filter(id=>state.units.some(x=>x.id===id&&x.team!==u.team)).length>1);
-      return all.map((a,i)=>({w:a.weapon.name,tl:a.weapon.timeline,s:a.weapon.strength,
+      return all.map((a,i)=>({w:a.weapon.name,tl:a.weapon.timeline,s:a.weapon.strength,tgtId:a.target.id,
         tgt:a.target.weapons?a.target.name:a.entityType==="rws"?`RWS ${a.target.name}`:"Garrison",at:[a.target.q,a.target.r],
         kill:Math.round((a.killChance||0)*100),dmg:+(+a.expectedDamage||0).toFixed(1),from:a.from,gap:gapCount(u,a.weapon.timeline),
         sc:Math.round(a.score||0),top:i===0||undefined}));
@@ -6500,7 +6515,205 @@
     const foeIds=board.filter(u=>u.team===foe).map(u=>u.originalId||u.id);
     const enemyCards=open.filter(id=>{const k=getTactic(id);return k&&(!c?.eligible||c.eligible(k,foeIds));}).slice(0,9)
       .map(id=>{const k=getTactic(id);return {id,n:k.name,t:k.timing,x:String(k.textEn||k.text||"").slice(0,120),p:Math.round(100*Math.min(1,inHand/Math.max(1,open.length)))};});
-    return {units,enemyCards};
+    return {units,enemyCards,roster:claudeRoster(),engine:claudeEngine(),bank:claudeBank(active,reachOf),idle:claudeIdle(active,reachOf),
+      roles:claudeRoles(),crates:claudeCrates(),upgradeValue:claudeUpgradeValue(),ledger:claudeLedgerView(),
+      planAudit:claudePlanAudit.slice(-8)};
+  }
+
+  // --- GROUNDING / ENGINE / BANK / ROLES / PLAN AUDIT (2026-12-22) -------------------
+  // Game 2026-12-22 09:45 (Azure Fang, the AI lost 22-66 as Londo Bell): 23 of its 63
+  // decisions planned around "Wing Zero [EW]" and "Hero Gundam", neither of which was in
+  // that match, and one answer put an enemy id into its own unit field. Aerial (HP16/VP10,
+  // Challenge, TL2 saber, TL4 rifle) attacked once in seven activations while banking
+  // Energy, and the squad engine never assembled: the only STRENGTH token went to the
+  // Garrison farmer, so Psycho-Frame Synchrony was +0 and Psycho-Frame Overload would have
+  // dealt 1. These blocks hand the model the closed roster, the current value of its own
+  // engine, the damage its unspent units still hold this Phase, what an idle activation
+  // costs, its own role drift and its past intents - data, not orders, so the choice
+  // stays the model's.
+  const claudeClip=(x,n=110)=>{const s=String(x??"").replace(/\s+/g," ").trim();return s.length>n?s.slice(0,n)+"…":s;};
+  function claudeTickTag(){return `P${state.phase}R${state.round}`;}
+  function claudeMeterFor(id){let m=claudeMeter.get(id);if(!m)claudeMeter.set(id,m={acts:0,attacks:0,chalOffered:0,chalTaken:0,chalPassed:0,minDist:null});return m;}
+  // The card's tactical job, read from its kit (the printed "role" is flavour: "Protective Heroine").
+  function claudeRoleOf(u){
+    const ws=(u.weapons||[]).filter(w=>w.strength).sort((a,b)=>(b.range||0)-(a.range||0)),far=ws[0],near=ws[ws.length-1];
+    if(u.response&&/synchrony/i.test(String(u.response.id||"")))return `engine: upgrade-scaled buffer (${u.response.name})`;
+    if(u.challenge&&near&&(near.range||9)<=1)return `bruiser: close in, Challenge the hit onto this ${u.hp} HP body, finish with ${near.name}${far&&far.range>1?` (${far.name} only when the TL pays)`:""}`;
+    if(far&&(far.range||0)>=3)return `gunner: hold range ${far.range} with ${far.name}, do not trade up close`;
+    if(u.rwsType)return `drone user: keep the ${u.rwsType} placed and useful`;
+    return "line unit: take trades the damage bank pays for";
+  }
+  // The roster is closed: a unit outside it does not exist in this game, whoever remembers it.
+  function claudeRoster(){
+    const me=aiTeam;
+    return {units:state.units.filter(u=>u.zone!=="out").map(u=>({id:u.id,name:u.name,side:u.team===me?"you":"enemy",
+      zone:u.zone==="board"?"board":u.zone,at:u.zone==="board"?[u.q,u.r]:null,hp:u.hp,max:u.maxHp,vp:u.vp??0})),
+      note:"Closed list: these are the only units in this game. Never plan around a name that is not here (the 2026-12-22 game planned 23 answers around a Wing Zero [EW] that never existed). Enemy reserve units can redeploy: plan against them, never invent one."};
+  }
+  // The squad's own combo priced as it stands now: what its Energy, Upgrades, cards and
+  // printed abilities are worth this turn. A combo at 0 is three expensive bodies.
+  function claudeEngine(){
+    const me=aiTeam;
+    const hand=((state.hands&&state.hands[me])||[]).map(id=>getTactic(id)).filter(Boolean);
+    const pfo=hand.some(c=>c.id==="psycho-frame-overload");
+    const units=state.units.filter(u=>u.team===me&&u.zone!=="out").map(u=>{
+      const uid=String(u.originalId||u.id),str=(u.upgrades&&u.upgrades.strength)||0,energy=u.energy||0,links=[];
+      const totalUpg=Object.values(u.upgrades||{}).reduce((n,v)=>n+(+v||0),0);
+      if(u.response&&/synchrony/i.test(String(u.response.id||"")))
+        links.push(`Synchrony: +${str} Strength to one ally attack in Range 3 for 1 Energy${energy>=1?" (READY)":str?" (needs 1 Energy)":" (+0: this unit carries no STRENGTH Upgrade)"}`);
+      if(pfo&&/unicorn-gundam/.test(uid))links.push(`Psycho-Frame Overload (card in hand): ${totalUpg} damage in Range 2${totalUpg?` (${totalUpg} Upgrades carried)`:" (carries no Upgrades)"}`);
+      if(u.challenge){
+        const melee=(u.weapons||[]).filter(w=>(w.range||0)<=1&&w.strength).sort((a,b)=>b.strength-a.strength)[0];
+        links.push(`Challenge: free swap with a defending ally within 2; this ${u.hp} HP body takes the hit instead${melee?`; then ${melee.name} TL${melee.timeline} S${melee.strength}${melee.critical?` (crit: ${melee.critical})`:""}`:""}`);
+      }
+      if(u.rwsType==="bit-stave"){
+        const rifle=(u.weapons||[]).find(w=>w.effect==="rwsAdjacentStrength");
+        if(rifle){const stave=E.ownRws(state,u),adj=!!(stave&&stave.zone==="board"&&E.distance(u,stave)<=1);
+          links.push(`${rifle.name}: TL${rifle.timeline} S${rifle.strength}${adj?" +1 (BIT Stave adjacent)":" +0 (no BIT Stave adjacent; BIT Stave Direct places one for 0 Energy)"}`);}
+      }
+      if(u.command&&(u.command.energy||0)>0)links.push(`${u.command.name}: Command, ${u.command.energy} Energy${energy>=u.command.energy?" (READY)":""} - ${claudeClip(u.command.textEn||u.command.text,90)}`);
+      if(u.ongoing)links.push(`${u.ongoing.name}: Ongoing - ${claudeClip(u.ongoing.textEn||u.ongoing.text,80)}`);
+      return {unit:u.name,id:u.id,card:uid,hp:u.hp,energy,str,
+        upgrades:Object.entries(u.upgrades||{}).filter(([,n])=>n).map(([k,n])=>`${n} ${k}`).join(", ")||"none",links};
+    });
+    return {units,sinks:units.filter(x=>x.energy>0&&x.links.length).map(x=>`${x.unit} E${x.energy}`),
+      note:"Your engine at its CURRENT value: build it before the fight and route every Upgrade to the unit that converts it (a STRENGTH token on a unit that never attacks or never buffs is wasted). Energy that no listed ability or card spends is 0 VP."};
+  }
+  // Damage your unspent units can still add this Phase, per enemy: when the sum reaches its
+  // HP the kill exists this window, and the chip and the finisher belong in the same window.
+  // Each part also prices the target's answer (its best hit back on that attacker), so a chip
+  // that hands over a counter-kill reads as one line instead of a hope.
+  function claudeBank(active,reachOf){
+    const me=aiTeam,phaseEnd=state.phase*10;
+    // A unit whose next activation is past this Phase cannot add to this Phase's bank (the
+    // active unit is acting now, so it counts).
+    const mine=state.units.filter(u=>u.team===me&&u.zone==="board"&&u.weapons&&(u.id===active?.id||u.nextAt<=phaseEnd));
+    const foes=state.units.filter(u=>u.team!==me&&u.zone==="board"&&u.weapons);
+    const rows=foes.map(f=>{
+      const parts=mine.map(u=>{
+        const a=(reachOf(u)||[]).filter(x=>x.target&&x.target.id===f.id).sort((x,y)=>(y.expectedDamage||0)-(x.expectedDamage||0))[0];
+        if(!a)return null;
+        const back=(reachOf(f)||[]).filter(x=>x.target&&x.target.id===u.id).sort((x,y)=>(y.killChance||0)-(x.killChance||0))[0];
+        return {unit:u.name,id:u.id,w:a.weapon.name,tl:a.weapon.timeline,dmg:+(+a.expectedDamage||0).toFixed(1),
+          kill:Math.round((a.killChance||0)*100),
+          reply:back?`${back.weapon.name} TL${back.weapon.timeline} back on it: ~${(+back.expectedDamage||0).toFixed(1)} dmg, kill ${Math.round((back.killChance||0)*100)}%`:"cannot hit that unit from where it stands"};
+      }).filter(Boolean);
+      const ready=parts.reduce((s,p)=>s+p.dmg,0);
+      return {target:f.name,id:f.id,hp:f.hp,acts:f.nextAt,ready:+ready.toFixed(1),enough:ready>=f.hp,
+        finisher:parts.filter(p=>p.kill>0).map(p=>p.unit),parts,
+        read:ready>=f.hp?"enough damage is on the board this window: chip with one unit, finish with the next":`~${(f.hp-ready).toFixed(1)} HP short with weapons alone`};
+    });
+    return {rows,note:"weapons only (no cards), only units that can still act this Phase; ready sums each unit's single best hit on that target. A 0-damage activation leaves this bank unused and hands the enemy a tick."};
+  }
+  // What this activation gives up if it does not attack: the best hit on the table, the Energy
+  // that is only worth a sink you can name, and the enemy activation it hands over.
+  function claudeIdle(active,reachOf){
+    const me=aiTeam,phaseEnd=state.phase*10;
+    const mine=state.units.filter(u=>u.team===me&&u.zone==="board"&&u.weapons);
+    let best=null;
+    if(active&&active.weapons){
+      const a=(reachOf(active)||[]).filter(x=>x.target&&x.target.weapons).sort((x,y)=>(y.expectedDamage||0)-(x.expectedDamage||0))[0];
+      best=a?`${a.weapon.name} TL${a.weapon.timeline} -> ${a.target.name} ~${(+a.expectedDamage||0).toFixed(1)} dmg, kill ${Math.round((a.killChance||0)*100)}%`:null;
+    }
+    const nextFoe=state.units.filter(u=>u.team!==me&&u.zone==="board").sort((a,b)=>a.nextAt-b.nextAt)[0];
+    const sinks=active?[...(active.command&&(active.command.energy||0)>0?[`${active.command.name} (${active.command.energy} E)`]:[]),
+      ...(active.response&&(active.response.energy||0)>0?[`${active.response.name} (${active.response.energy} E)`]:[])]:[];
+    return {activationsLeftThisPhase:mine.filter(u=>u.nextAt<=phaseEnd).length,bestAttackNow:best,
+      bankedEnergy:mine.filter(u=>u.energy>0).map(u=>`${u.name} E${u.energy}`),
+      energizeSinks:sinks.length?sinks:"none on this unit - its Energy buys nothing this activation",
+      handsOver:nextFoe?`${nextFoe.name} acts next (tick ${nextFoe.nextAt})`:null,
+      note:"An activation that deals no damage, scores no VP and moves no flag buys nothing. Price Energize at 0 VP unless a listed sink turns the Energy into damage, a kill or a score this Phase, and count the enemy activation it hands over."};
+  }
+  // Role vs what the unit actually did: the card says the job, the counters say whether it
+  // happened. A drift line is an observation for the model to explain, never an order.
+  function claudeRoles(){
+    const me=aiTeam;
+    return state.units.filter(u=>u.team===me&&u.zone!=="out").map(u=>{
+      const m=claudeMeterFor(u.id),role=claudeRoleOf(u);
+      const drift=[];
+      if(m.acts&&!m.attacks)drift.push(`${m.acts} activations, 0 attacks: this card's job is "${role}" - if this activation also ends without one, why`);
+      else if(m.acts)drift.push(`${m.acts} activations, ${m.attacks} attacks`);
+      if(m.chalOffered&&!m.chalTaken)drift.push(`${m.chalOffered} Challenge offer${m.chalOffered>1?"s":""}, none taken${m.chalPassed?` (passed ${m.chalPassed})`:""}`);
+      return {unit:u.name,id:u.id,role,hp:u.hp,vp:u.vp??0,acts:m.acts,attacks:m.attacks,
+        challenges:`${m.chalTaken} taken / ${m.chalOffered} offered`,closestEnemyHexes:m.minDist,read:drift.join("; ")};
+    });
+  }
+  // Carry maps (Azure Fang): the crate, not the hex, is the score. The carrier's death hands
+  // over the crate as well as its own VP, so the carrier is worth its card + the crate.
+  function claudeCrates(){
+    if(!E.supplyScenario(state))return null;
+    const me=aiTeam,unit=id=>state.units.find(u=>u.id===id);
+    const carriers=(state.objectives||[]).filter(o=>o.carrierId).map(o=>{const u=unit(o.carrierId);
+      return {unit:u?u.name:o.carrierId,id:o.carrierId,side:u&&u.team===me?"you":"enemy",crate:o.number??o.id,vp:E.objectiveVp(o),
+        carrierVp:u?(u.vp??0):0,hp:u?u.hp:null,at:u&&u.zone==="board"?[u.q,u.r]:null};});
+    const ground=(state.objectives||[]).filter(o=>!o.carrierId).map(o=>({id:o.number??o.id,vp:E.objectiveVp(o),at:[o.q,o.r]}));
+    return {carriers,ground,note:"carry map: each crate is worth its VP at Phase end and it travels with its carrier. Defeat or Push the carrier and it drops (pick it up by ending a move on that hex); a living carrier is how the score is held, so a 2 VP Garrison detour pays with crate tempo, and a carrier is worth its card VP + its crate."};
+  }
+  // What one more Upgrade is worth, per unit: route each token to the unit that converts it.
+  function claudeUpgradeValue(){
+    const me=aiTeam;
+    return state.units.filter(u=>u.team===me&&u.zone!=="out").map(u=>{
+      const wk=(u.weapons||[]).filter(w=>w.strength),rows=[],pfo=((state.hands&&state.hands[me])||[]).includes("psycho-frame-overload");
+      if(wk.length)rows.push(`STRENGTH: +1 die on ${wk.length} weapon${wk.length>1?"s":""}`);
+      if(u.response&&/synchrony/i.test(String(u.response.id||"")))rows.push(`STRENGTH: +1 Synchrony (now +${(u.upgrades&&u.upgrades.strength)||0}) and +1 Overload damage${pfo?"":" (card not in hand)"}`);
+      if(u.rwsType==="bit-stave")rows.push(`SPEED: reach now ${D.rules.advance.distance+((u.upgrades&&u.upgrades.speed)||0)+(u.movementBonus||0)} - the plus-1 hex that puts the saber in Reach 1 while the BIT Stave stays in Range 3`);
+      else rows.push(`SPEED: +1 hex Advance (reach now ${D.rules.advance.distance+((u.upgrades&&u.upgrades.speed)||0)+(u.movementBonus||0)})`);
+      rows.push("SHIELD: prevents 1 damage from each incoming attack");
+      return {unit:u.name,id:u.id,role:claudeRoleOf(u),carries:Object.entries(u.upgrades||{}).filter(([,n])=>n).map(([k,n])=>`${n} ${k}`).join(", ")||"none",value:rows};
+    });
+  }
+  function claudeLedgerView(){
+    const ids=new Set(state.units.filter(u=>u.zone!=="out").map(u=>u.id));
+    const gone=id=>!!id&&!ids.has(id);
+    return (claudeLedger||[]).slice(-8).map(e=>({unit:e.unit,intent:claudeClip(e.intent,60),target:e.target||null,by:e.by??null,
+      stale:gone(e.unit)||gone(e.target)}));
+  }
+  function claudeAudit(unitId,planned,result,why){
+    claudePlanAudit.push({at:claudeTickTag(),unit:unitId,planned:claudeClip(planned,70),result,why:why?claudeClip(why,90):null});
+    if(claudePlanAudit.length>24)claudePlanAudit.splice(0,claudePlanAudit.length-24);
+  }
+  function claudeIntentKind(primary){
+    const p=String(primary??"").toLowerCase();
+    if(p.startsWith("attack")||/^a\d+$/.test(p))return "attack";
+    if(p.startsWith("dash"))return "dash";
+    if(p.startsWith("rescue"))return "rescue";
+    return "energize";
+  }
+  // The intent the model wrote for a unit, kept until that unit's activation runs: the engine
+  // replays it (forecast), executes it, or records that it never happened. Aerial 2026-12-22
+  // declared "attack Beam Rifle -> Zaku" three times and Energized instead each time; nothing
+  // in the loop noticed.
+  function claudeRememberIntent(unitId,plan,tick){
+    const u=state.units.find(x=>x.id===unitId||x.name===unitId);
+    if(!u)return;
+    const old=claudePlanByUnit.get(u.id);
+    if(old)claudeAudit(u.id,old.planned,"missed","a fresh answer replaced it before the unit acted");
+    claudePlanByUnit.set(u.id,{planned:claudeClip(plan,90),kind:claudeIntentKind(plan),at:tick||state.currentTick,phase:state.phase});
+  }
+  function claudeIntentDone(unit,kind){
+    if(claudePlan)claudePlan.acted=kind;
+    if(!unit)return;
+    if(kind==="attack")claudeMeterFor(unit.id).attacks++;
+    claudePlanByUnit.delete(unit.id);
+  }
+  // Grounding check on an answer: names outside the closed roster are a hallucination, not a
+  // plan (Wing Zero [EW], "Hero Gundam", and an enemy id used as its own unit, 2026-12-22).
+  function claudeGroundIssue(answer){
+    if(!answer||typeof answer!=="object")return null;
+    const live=state.units.filter(u=>u.zone!=="out"),ids=new Set(live.map(u=>u.id));
+    const names=live.map(u=>String(u.name).toLowerCase());
+    const known=t=>{t=String(t||"").toLowerCase();return !!t&&(names.includes(t)||names.some(n=>n.includes(t)||t.includes(n)));};
+    const bad=[];// a unit id shaped like "name-slot-n" that is not in this game
+    const chk=(v,where)=>{if(typeof v!=="string")return;const t=v.trim();
+      if(!t||ids.has(t)||known(t))return;
+      if(/-\d+$/.test(t))bad.push(`${where} "${t}"`);};
+    if(answer.next)chk(answer.next.unit,"next.unit");
+    (Array.isArray(answer.expect)?answer.expect:[]).forEach((e,i)=>chk(typeof e==="string"?e:e&&e.id,`expect[${i}]`));
+    Object.keys(answer.freeMoves||{}).forEach(k=>chk(k,`freeMoves key`));
+    (Array.isArray(answer.ledger)?answer.ledger:[]).forEach((e,i)=>{chk(e&&e.unit,`ledger[${i}].unit`);chk(e&&e.target,`ledger[${i}].target`);});
+    const nm=/^attack\s+.+?\s*->\s*(.+)$/i.exec(String(answer.primary||""));
+    if(nm){const t=nm[1].trim();if(!known(t)&&!/^(garrison|rws)\b/i.test(t)&&!ids.has(t))bad.push(`primary target "${t}"`);}
+    return bad.length?`your answer named ${[...new Set(bad)].join(", ")} - not in this game. Name only units listed in roster (ids or exact names).`:null;
   }
   // One prompt plans the whole activation: Advance hex, Tactic, Command and Primary Action.
   // Board context = the engine-computed dossier (both sides' legal actions) + one-line hex
@@ -6556,7 +6769,7 @@
       canRescue:state.garrisons.some(g=>g.team===unit.team&&E.distance(unit,g)<=1),
       tacticsUsableNow:tactics.map(c=>`${c.id}: ${c.name} - ${c.textEn||c.text}`),freeMoveHexes:claudeFreeMoveHexes(tactics,unit),
       commandsUsableNow:[1,2].filter(slot=>canUseCommandAbility(unit,slot===2?unit.command2:unit.command)).map(slot=>{const a=slot===2?unit.command2:unit.command;return `${slot}: ${a.name} (${a.energy||0} Energy) - ${a.textEn||a.text}`;}),
-      dossier:claudeDossier(unit),objectives:claudeLookahead(unit).objectives};
+      dossier:skipList?undefined:claudeDossier(unit),objectives:claudeLookahead(unit).objectives};
   }
   function claudePrimary(unit,choice) {
     // Forecast plans name the attack ("attack Beam Rifle -> vidar"): attack ids only exist inside one prompt.
@@ -6579,12 +6792,14 @@
       const allowance=D.rules.dash.distance+dashBonus(unit),k=E.key(+dash[1],+dash[2]);
       if(!E.reachable(state,unit,allowance).has(k))return false;
       if(!startMove(allowance,D.rules.dash.timeline,"Dash",moved=>afterUnitMove(unit,"dash",null,moved),{primaryAction:true}))return false;
+      claudeIntentDone(unit,"dash");
       aiPreferredTargetKey=k;scheduleAiResolveMode();aiWaitForSettled(unit,()=>aiFinishTurn(unit));return true;
     }
     if(/^rescue/i.test(choice)&&state.garrisons.some(g=>g.team===unit.team&&E.distance(unit,g)<=1)){
+      claudeIntentDone(unit,"rescue");
       rescueGarrison(unit,1,true);if(mode)scheduleAiResolveMode();aiWaitForSettled(unit,()=>aiFinishTurn(unit));return true;
     }
-    if(/^energize/i.test(choice)){handleAction("energize");scheduleAiCallback(()=>aiFinishTurn(unit),AI_PACE.between);return true;}
+    if(/^energize/i.test(choice)){claudeIntentDone(unit,"energize");handleAction("energize");scheduleAiCallback(()=>aiFinishTurn(unit),AI_PACE.between);return true;}
     return false;
   }
 
@@ -6605,6 +6820,26 @@
       if(claudePlan?.replanned||(claudeForecast.ifTarget==="killed"&&!dead)||(claudeForecast.ifTarget==="alive"&&dead))claudeForecast=null;
       else claudeForecast.snap=claudeSnap();
     }
+    if(unit&&claudeActive(unit.team)){
+      // Did this activation do what its own answer said? The 2026-12-22 Aerial declared
+      // "attack Beam Rifle -> Zaku" three times and ended on Energize each time; nothing
+      // compared the two, so the drift ran all Phase.
+      if(claudePlan?.action?.primary){
+        const want=claudeIntentKind(claudePlan.action.primary);
+        const got=claudePlan.acted||(state.activation.actionUsed?null:"energize");
+        if(got&&want!==got){claudeAudit(unit.id,claudePlan.action.primary,"missed",`the activation ended with ${got} instead`);
+          addLog(`AI · ${unit.name} วางแผน ${want} แต่จบด้วย ${got} — บันทึกเป็น plan drift`);}
+      }
+      const pend=claudePlanByUnit.get(unit.id);
+      // an intent written for an earlier Phase is not evidence about this one
+      if(pend&&pend.phase===state.phase){
+        claudeAudit(unit.id,pend.planned,"missed",`the activation ended with ${claudePlan?.acted||(state.activation.actionUsed?"another action":"energize")} instead`);
+        claudePlanByUnit.delete(unit.id);
+      }else if(pend)claudePlanByUnit.delete(unit.id);
+      const m=claudeMeterFor(unit.id);m.acts++;
+      const foes=unit.zone==="board"?E.livingEnemies(state,unit):[];
+      if(foes.length)m.minDist=Math.min(...foes.map(f=>E.distance(unit,f)));
+    }
     claudePlan=null;
     if(!unit||unit.id!==state.activeUnitId){aiBusy=false;return;}
     if(!state.activation.actionUsed){handleAction("energize");}
@@ -6623,7 +6858,7 @@
       claudePlan={};
       const check=claudeForecast?.snap?claudeNextCheck(unit,claudeForecast):null,f=check?.ok?claudeForecast:null;
       if(f){
-        claudeForecastStreak++;
+        claudeForecastStreak++;claudeAudit(f.unit,f.primary,"replayed",null);
         addLog(`AI · ${unit.name} เล่นตามแผนที่เดาไว้ — engine เล่นต่อจากแผนเดิม ไม่ได้ถาม AI รอบใหม่${f.note?` · ${String(f.note).slice(0,120)}${String(f.note).length>120?"…":""}`:""}`);
         claudePlan={move:Array.isArray(f.move)?f.move:null,action:{tactic:f.tactic||null,command:f.command||null,commandHex:f.commandHex||null,primary:f.primary||"energize",freeMoves:f.freeMoves},fromForecast:true};
         aiAdvance(unit,()=>aiWaitForSettled(unit,afterAdvance));
@@ -6632,20 +6867,46 @@
       claudeForecast=null; // a plan that did not hold is not kept: the fresh answer replaces it
       claudeForecastStreak=0;
       const missed=check?.why?.length?`your last plan did not hold: ${check.why.join("; ")}`:undefined;
-      const advance=()=>claudeAsk("move",{...claudeMoveOptions(unit),variabilityMissed:missed},answer=>{
+      const take=answer=>{
         if(answer&&"move" in answer)claudePlan.move=answer.move;
         if(answer)claudePlan.action=answer;
+        if(Array.isArray(answer?.ledger))claudeLedger=answer.ledger.slice(0,8);
         const n=answer?.next;
         if(n&&(n.unit||n.primary)){
           const pid=/^A(\d+)$/i.exec(String(n.primary||"")),named=/^attack\s+.+?\s*->\s*(.+)$/i.exec(String(n.primary||""));
-          const tgt=pid?claudeAttackList[+pid[1]]?.target?.id:named?state.units.find(u=>String(u.name).toLowerCase()===named[1].trim().toLowerCase())?.id:undefined;
+          const pick=pid?claudeAttackList[+pid[1]]:null; // "A3" only means something inside this prompt
+          const tgt=pick?.target?.id||(named?state.units.find(u=>String(u.name).toLowerCase()===named[1].trim().toLowerCase())?.id:undefined);
+          // Store the plan as a NAME ("attack Beam Rifle -> vidar-fed-2") so a later replay can
+          // find it again after the attack ids are gone.
+          const primary=pick?`attack ${pick.weapon.name} -> ${pick.target?.id||pick.target?.name}`:(n.primary||"energize");
           claudeForecast={unit:n.unit||answer?.you?.id,move:n.move??null,tactic:n.tactic||null,command:n.command||null,commandHex:n.commandHex||null,
-            primary:n.primary||"energize",freeMoves:n.freeMoves||null,expect:Array.isArray(n.expect)?n.expect:[],variability:n.variability==="strict"?"strict":"flex",
+            primary,freeMoves:n.freeMoves||null,expect:Array.isArray(n.expect)?n.expect:[],variability:n.variability==="strict"?"strict":"flex",
             ifTarget:n.ifTarget||null,targetId:tgt,note:n.note||"",snap:null};
+          if(n.unit)claudeRememberIntent(n.unit,primary,state.currentTick);
         }
         aiAdvance(unit,()=>aiWaitForSettled(unit,answer?afterAdvance:askAction));
-      });
-      const askAction=()=>claudeAsk("action",claudeActionOptions(unit),plan=>{if(plan)claudePlan.action=plan;afterAdvance();});
+      };
+      // Grounding (2026-12-22): an answer that names a unit outside the closed roster is asked
+      // again once, with the violation spelled out, instead of executing a plan about a unit
+      // that is not in the game.
+      const advance=()=>{
+        const ask=extra=>claudeAsk("move",{...claudeMoveOptions(unit),variabilityMissed:missed,...extra},answer=>{
+          const issue=claudeGroundIssue(answer);
+          if(issue&&!extra.groundingError){claudeAudit(unit.id,issue,"regrounded",null);addLog("AI · คำตอบอ้างยูนิตที่ไม่มีในเกม — ถามใหม่");return ask({groundingError:issue});}
+          take(answer);
+        });
+        ask({});
+      };
+      const askAction=()=>{
+        const ask=extra=>claudeAsk("action",{...claudeActionOptions(unit),...extra},plan=>{
+          const issue=claudeGroundIssue(plan);
+          if(issue&&!extra.groundingError){claudeAudit(unit.id,issue,"regrounded",null);return ask({groundingError:issue});}
+          if(plan)claudePlan.action=plan;
+          if(Array.isArray(plan?.ledger))claudeLedger=plan.ledger.slice(0,8);
+          afterAdvance();
+        });
+        ask({});
+      };
       if(unit.statuses.slow)aiAdvance(unit,()=>aiWaitForSettled(unit,askAction));
       else advance();
       return;
