@@ -619,11 +619,20 @@ def model_lists(refresh=False):
     tokens, aa = game_tokens(), aa_scores()
     for p in catalog:  # score, speed and est. price per game for the PLAY note
         catalog[p] = [{**e, "aa": aa.get(aa_slug(p, e["id"], aa)), "gameCost": None if p in ("claude-code", "tokenme") else game_cost(e, tokens)} for e in catalog[p]]
+    all_out = {p: [e["id"] for e in (catalog.get(p) or [])] for p in out}
     for p in out:  # user rule 2026-12-18: $5 must buy at least 10 games, so pricier models aren't offered; flat subscriptions are exempt
         if p not in ("claude-code", "tokenme"):  # the catalog keeps them, for prices and efforts of a model already picked
             out[p] = [e["id"] for e in catalog[p] if (e["gameCost"] or 0) <= MAX_GAME_USD]
     model_lists._last_catalog = catalog
+    model_lists._all_models = all_out
     return out
+
+
+def all_model_lists():
+    """Uncapped model lists for the owner's final-fallback picker (same providers/keys as model_lists)."""
+    if not hasattr(model_lists, "_all_models"):
+        model_lists()
+    return getattr(model_lists, "_all_models", {})
 
 
 GAME_TOKENS_M = (.6, .4)  # fallback until match history has 3 AI games with usage: millions of (input, output) tokens per game
@@ -1681,6 +1690,7 @@ class Handler(SimpleHTTPRequestHandler):
             cheapest_pick = cheapest_with_effort(current_model_catalog().get(cur["provider"]) or [])
             extra = {
                 "models": model_lists(),
+                "fallbackModels": all_model_lists(),
                 "modelCatalog": current_model_catalog(),
                 "efforts": cur_efforts,
                 "cheapest": cheapest_pick,

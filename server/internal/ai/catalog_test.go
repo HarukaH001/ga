@@ -250,6 +250,12 @@ func TestCatalogGameCostFilter(t *testing.T) {
 	if !reflect.DeepEqual(got["openrouter-play"], want) {
 		t.Fatalf("game-cost filter = %v, want %v", got["openrouter-play"], want)
 	}
+	// The final-fallback picker gets the uncapped list (expensively priced models included).
+	all := cat.ModelsAll(map[string]string{"OPENROUTER_PLAY_API_KEY": "k"})
+	wantAll := []string{"z-ai/glm-5.3-flash", "anthropic/claude-sonnet-5-5", "openai/gpt-no-price"}
+	if !reflect.DeepEqual(all["openrouter-play"], wantAll) {
+		t.Fatalf("ModelsAll = %v, want %v", all["openrouter-play"], wantAll)
+	}
 	// and the math is visible in the public catalog: 0.4*0.9 + 0.6*0.1
 	pub := cat.Public()["openrouter-play"]
 	var gc *float64

@@ -232,13 +232,18 @@
     box.querySelector(".guest-allow").innerHTML = all.map(([p, m]) => `<label><input type="checkbox" data-gallow data-provider="${esc(p)}" value="${esc(m)}" ${allowed.has(`${p}|${m}`) ? "checked" : ""}> ${esc(label(p, m))}</label>`).join("") || `<p class="home-hint">Set a key to list models.</p>`;
  
     const lf = st.lastFallback || { provider: "openrouter-play", model: "z-ai/glm-5.3-flash", effort: "medium" };
-    const lfOpts = all.some(([p, m]) => p === lf.provider && m === lf.model) ? all : [...all, [lf.provider, lf.model]];
+    // Final fallback is a last resort: use the uncapped model list (pricier models allowed here).
+    const lfAll = Object.entries(st.fallbackModels || st.models || {}).flatMap(([p, ms]) => (ms || []).filter(m => !WEAK.test(m)).map(m => [p, m]));
+    const lfOpts = lfAll.some(([p, m]) => p === lf.provider && m === lf.model) ? lfAll : [...lfAll, [lf.provider, lf.model]];
     const lp = lfProv && lfOpts.some(([p]) => p === lfProv) ? lfProv : (lfOpts.some(([p]) => p === lf.provider) ? lf.provider : (lfOpts[0]?.[0] || ""));
-    const lm = lfOpts.some(([p, m]) => p === lp && m === lf.model) ? lf.model : (lfOpts.find(([p]) => p === lp)?.[1] || "");
+    const lpModels = lfOpts.filter(([p]) => p === lp);
+    const lm = lfModel && lpModels.some(([p, m]) => m === lfModel) ? lfModel
+      : (lfOpts.some(([p, m]) => p === lp && m === lf.model) ? lf.model : (lpModels[0]?.[1] || ""));
     const lfEfforts = modelEfforts(lp, lm);
+    const leff = lfEffort && lfEfforts.includes(lfEffort) ? lfEffort : (lfEfforts.includes(lf.effort) ? lf.effort : (lfEfforts[0] || ""));
     box.querySelector(".last-fallback").innerHTML = `<select data-lfprov aria-label="Fallback brand">${[...new Set(lfOpts.map(([p]) => p))].map(p => `<option value="${esc(p)}" ${p === lp ? "selected" : ""}>${esc(P[p]?.label || p)}</option>`).join("")}</select>
-      <select data-lfmodel aria-label="Fallback model">${lfOpts.filter(([p]) => p === lp).map(([p, m]) => `<option value="${esc(m)}" data-provider="${esc(p)}" ${p === lp && m === lm ? "selected" : ""}>${esc(m)}</option>`).join("")}</select>
-      ${lfEfforts.length ? `<select data-lfeff aria-label="Fallback effort">${lfEfforts.map(v => `<option value="${esc(v)}" ${v === lf.effort ? "selected" : ""}>${v}</option>`).join("")}</select>` : ""}
+      <select data-lfmodel aria-label="Fallback model">${lpModels.map(([p, m]) => `<option value="${esc(m)}" data-provider="${esc(p)}" ${p === lp && m === lm ? "selected" : ""}>${esc(m)}</option>`).join("")}</select>
+      ${lfEfforts.length ? `<select data-lfeff aria-label="Fallback effort">${lfEfforts.map(v => `<option value="${esc(v)}" ${v === leff ? "selected" : ""}>${v}</option>`).join("")}</select>` : ""}
       <button type="button" class="action-btn" data-save-fallback>บันทึก Fallback</button>`;
     } catch (e) {
       const m = settings.querySelector(".agent-setup .home-msg");
@@ -276,6 +281,7 @@
       const eff = settings.querySelector("[data-lfeff]")?.value || null;
       const r = await AI().post("/api/claude/settings", { provider: st.provider, model: st.model, effort: st.effort, lastFallback: p && m ? { provider: p, model: m, effort: eff } : null });
       settings.querySelector(".agent-setup .home-msg").textContent = r?.ok ? "บันทึก Fallback แล้ว" : r?.error || "บันทึกไม่สำเร็จ";
+      if (r?.ok) { lfProv = ""; lfModel = ""; lfEffort = ""; }
       await refresh(); renderAgent();
       return;
     }
@@ -285,7 +291,7 @@
     });
   });
 
-  let guestProv = "", lfProv = "";
+  let guestProv = "", lfProv = "", lfModel = "", lfEffort = "";
   settings.addEventListener("change", e => {
     if (e.target.matches("[data-gauto]")) { // the AUTO-effort switch for guests (owner SETTING)
       AI().post("/api/claude/settings", { guestAutoEffort: e.target.checked }).then(r => { if (!r?.ok) { e.target.checked = !e.target.checked; } });
@@ -293,7 +299,9 @@
     }
     if (e.target.matches("[data-gprov]")) { guestProv = e.target.value; renderAgent(); return saveGuest(); } // the brand's first model becomes the default
     if (e.target.matches("[data-gdef],[data-geff],[data-gallow]")) saveGuest();
-    if (e.target.matches("[data-lfprov],[data-lfmodel]")) { if (e.target.matches("[data-lfprov]")) lfProv = e.target.value; renderAgent(); }
+    if (e.target.matches("[data-lfprov]")) { lfProv = e.target.value; lfModel = ""; lfEffort = ""; renderAgent(); return; }
+    if (e.target.matches("[data-lfmodel]")) { lfModel = e.target.value; lfProv = e.target.selectedOptions[0]?.dataset.provider || lfProv; lfEffort = ""; renderAgent(); return; }
+    if (e.target.matches("[data-lfeff]")) { lfEffort = e.target.value; }
   });
 
   // The scenario's name while it is preset for the next team step (claude-ai.js tells the AI squad builder).
