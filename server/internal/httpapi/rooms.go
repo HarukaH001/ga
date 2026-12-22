@@ -66,9 +66,20 @@ func (s *Server) roomAPI(w http.ResponseWriter, r *http.Request, user access.Ses
 	fail := func(err error) { errJSON(w, err.Error(), 500) }
 	setup, _ := json.Marshal(m.Setup)
 	faction, _ := m.Setup["faction"].(string)
+	// Challenger Cup rooms start with each side's open 4/12 pool; the secret 3/9 follows through /api/room/setup.
+	complete := func(mode any) bool {
+		if mode == "cc" {
+			return m.Setup["pool"] != nil
+		}
+		return faction != ""
+	}
+	if len(setup) > 600_000 || len(m.Scenario) > 60 {
+		errJSON(w, "bad setup", 400)
+		return
+	}
 
 	if path == "/api/room/create" {
-		if faction == "" || m.Scenario == "" || len(setup) > 600_000 || len(m.Scenario) > 60 {
+		if !complete(m.Setup["mode"]) {
 			errJSON(w, "bad setup", 400)
 			return
 		}
@@ -96,10 +107,19 @@ func (s *Server) roomAPI(w http.ResponseWriter, r *http.Request, user access.Ses
 		return
 	}
 
+	var host map[string]any
+	_ = json.Unmarshal([]byte(room.FedSetup), &host)
+	if path == "/api/room/info" { // what a friend needs to know before picking a team
+		out := map[string]any{"mode": host["mode"], "faction": host["faction"], "scenario": "", "full": room.ZeonPID != "" && room.ZeonPID != user.ID}
+		if host["timing"] == "before" {
+			out["scenario"] = room.Scenario
+		}
+		writeJSON(w, out, 200)
+		return
+	}
+
 	if path == "/api/room/join" {
-		var host map[string]any
-		_ = json.Unmarshal([]byte(room.FedSetup), &host)
-		if faction == "" || len(setup) > 600_000 {
+		if !complete(host["mode"]) {
 			errJSON(w, "bad setup", 400)
 			return
 		}
@@ -126,6 +146,23 @@ func (s *Server) roomAPI(w http.ResponseWriter, r *http.Request, user access.Ses
 		return
 	}
 	switch {
+	case path == "/api/room/setup" && r.Method == http.MethodPost && m.Setup != nil:
+		scenario := ""
+		if m.Seat == "fed" {
+			m.Setup["mode"], m.Setup["timing"] = host["mode"], host["timing"]
+			setup, _ = json.Marshal(m.Setup)
+			scenario = m.Scenario
+		}
+		ok, err := s.History.SetRoomSetup(m.Code, m.Seat, string(setup), scenario)
+		if err != nil {
+			fail(err)
+			return
+		}
+		if !ok {
+			errJSON(w, "เกมเริ่มแล้ว", 409)
+			return
+		}
+		writeJSON(w, map[string]any{"ok": true}, 200)
 	case path == "/api/room" && r.Method == http.MethodGet:
 		after, _ := strconv.Atoi(q.Get("after"))
 		have, _ := strconv.Atoi(q.Get("snap"))

@@ -1793,10 +1793,10 @@
       leaveTitle(()=>{resetGame();if(nextMode==="ai")gameShell?.focus();});
     };
     // Online: the room fixes factions, scenario and dice; restore = {body,rng} rejoins from the host's last snapshot.
-    Object.assign(globalThis.GA_ONLINE_GAME||={},{start({seat,seed,startedAt,factions,scenario,restore}){
+    Object.assign(globalThis.GA_ONLINE_GAME||={},{start({seat,seed,startedAt,factions,scenario,restore,clock}){
       if(!document.body.classList.contains("title-active"))return;
       online={seat,rng:seed>>>0,startedAt};matchMode="hotseat";matchAiMode="normal";humanTeam=null;aiTeam=null;matchFactions={...factions};
-      claudeMatch=false;ccClock=false;ccEnforce=false;trainingNext=false;
+      claudeMatch=false;ccClock=!!clock;ccEnforce=false;trainingNext=false;  // shortcut: clock shown, not enforced (each browser times its own)
       selectedScenarioId=D.maps?.[scenario]?scenario:"sleeping-leviathan";D.map=D.maps?.[selectedScenarioId]||D.map;
       factionSelect?.classList.remove("show");scenarioSelect?.classList.remove("show");
       if(restore){online.rng=restore.rng;restoreGame(restore.body,{fromTitle:true});}
@@ -1839,13 +1839,33 @@
     });
     const chooseFaction=faction=>{
       SFX.menuConfirm();
+      if(selectingMode==="online"){onlinePicked(faction);return;}
       if(!firstFaction){firstFaction=faction;showFactionStep(selectingMode,2);return;}
       showScenarioStep(selectingMode,{fed:firstFaction,zeon:faction});
     };
     factionButtons.forEach(button=>button.addEventListener("click",()=>chooseFaction(button.dataset.faction)));
     Object.assign(globalThis.GA_BRIDGE||{},{chooseFaction,firstFaction:()=>firstFaction});
     window.GA_CUSTOM_UI?.init(chooseFaction);
+    // Online uses these same screens for one side only: your team, and (host) a scenario chosen late.
+    let onlineDone=null;
+    const onlinePicked=value=>{
+      const done=onlineDone;onlineDone=null;selectingMode=null;firstFaction=null;
+      for(const screenEl of [factionSelect,scenarioSelect]){screenEl?.classList.remove("show","opponent-step","secret-revealed");screenEl?.setAttribute("aria-hidden","true");}
+      one.inert=false;two.inert=false;if(download)download.inert=false;
+      done?.(value);
+    };
+    const onlineScreen=()=>{onlineDone?.(null);one.inert=true;two.inert=true;if(download)download.inert=true;firstFaction=null;selectingMode="online";return new Promise(resolve=>{onlineDone=resolve;});};
+    Object.assign(globalThis.GA_ONLINE_GAME||={},{
+      pickTeam(taken){
+        const picked=onlineScreen();showFactionStep("online",1);
+        factionButtons.forEach(button=>{button.disabled=button.dataset.faction===taken&&!["witch","unicorn","pa01"].includes(taken);});
+        selectEyebrow.textContent="ONLINE // YOUR TEAM";selectDescription.textContent="เลือกทีมของคุณ อีกฝั่งเลือกทีมของตัวเอง";
+        return picked;
+      },
+      pickScenario(){const picked=onlineScreen();scenarioSelect?.classList.add("show");scenarioSelect?.setAttribute("aria-hidden","false");scenarioButtons[0]?.focus();return picked;},
+    });
     scenarioButtons.forEach(button=>button.addEventListener("click",()=>{
+      if(selectingMode==="online"){SFX.menuConfirm();onlinePicked(button.dataset.scenario);return;}
       if(!pendingFactions)return;
       SFX.menuConfirm();
       selectedScenarioId=D.maps?.[button.dataset.scenario]?button.dataset.scenario:"sleeping-leviathan";
@@ -1856,6 +1876,7 @@
     }));
     $("#scenario-select-back")?.addEventListener("click",()=>{
       SFX.menuConfirm();
+      if(selectingMode==="online"){onlinePicked(null);return;}
       scenarioSelect?.classList.remove("show");
       scenarioSelect?.setAttribute("aria-hidden","true");
       pendingFactions=null;
@@ -1864,6 +1885,7 @@
     });
     $("#faction-select-back")?.addEventListener("click",()=>{
       SFX.menuConfirm();
+      if(selectingMode==="online"){onlinePicked(null);return;}
       if(firstFaction){firstFaction=null;showFactionStep(selectingMode,1);return;}
       factionSelect?.classList.remove("show","opponent-step","secret-revealed");factionSelect?.setAttribute("aria-hidden","true");one.inert=false;if(download)download.inert=false;two.inert=false;one?.focus();
     });

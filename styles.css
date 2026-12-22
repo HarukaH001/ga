@@ -3351,8 +3351,7 @@ body.peek-board #dice-roll-overlay.show { visibility:hidden !important; pointer-
 
 /* Online match (online.js) */
 .online-dialog[open]{display:grid;gap:10px;min-width:min(320px,92vw)}
-.online-dialog label{display:grid;gap:4px}
-.online-dialog select,.online-dialog input{font:inherit;padding:10px;border-radius:8px;border:1px solid #2f5f86;background:#071423;color:#e6f2ff}
+.online-code-input{font:inherit;font-size:2rem;letter-spacing:.3em;text-align:center;width:100%;padding:8px;border-radius:8px;border:1px solid #2f5f86;background:#071423;color:#e6f2ff}
 .online-code{font-size:3rem;letter-spacing:.3em;text-align:center;margin:0}
 .online-msg{margin:0;overflow-wrap:anywhere}
 .online-card img{max-width:80vw;max-height:80vh}
