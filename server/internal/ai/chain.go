@@ -5,6 +5,7 @@ package ai
 // orphan-job cleanup, audit JSONL and the usage ledger.
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
 	"encoding/json"
@@ -418,8 +419,7 @@ func (c *Chain) Ask(ctx context.Context, d Decision) (map[string]any, error) {
 			prompt += fmt.Sprintf("yourRecentGames:\n%s\n\n", c.RecentGamesFn(d.Kind))
 		}
 	}
-	sb, _ := json.Marshal(d.State)
-	db, _ := json.Marshal(d.Payload)
+	sb, db := promptJSON(d.State), promptJSON(d.Payload)
 	prompt += fmt.Sprintf("Game state (JSON):\n%s\n\nDecision (JSON):\n%s", sb, db)
 
 	var errorsList []string
@@ -673,7 +673,7 @@ func (c *Chain) gameSetup(fixed map[string]any) string {
 	if fixed == nil {
 		return ""
 	}
-	b, _ := json.Marshal(map[string]any{"Game setup, fixed for this game (JSON)": fixed})
+	b := promptJSON(map[string]any{"Game setup, fixed for this game (JSON)": fixed})
 	return "\n\n" + string(b)
 }
 
@@ -991,7 +991,17 @@ func toFloat(v any) float64 {
 	return 0
 }
 func parseF(s string) (float64, error) { return strconv.ParseFloat(s, 64) }
-func mustJSON(v any) string            { b, _ := json.Marshal(v); return string(b) }
+
+// promptJSON encodes for a model to read: json.Marshal would turn every -> into -\u003e.
+func promptJSON(v any) []byte {
+	var b bytes.Buffer
+	enc := json.NewEncoder(&b)
+	enc.SetEscapeHTML(false)
+	_ = enc.Encode(v)
+	return bytes.TrimRight(b.Bytes(), "\n")
+}
+
+func mustJSON(v any) string { b, _ := json.Marshal(v); return string(b) }
 func randomHex(n int) string {
 	const hexd = "0123456789abcdef"
 	b := make([]byte, n)

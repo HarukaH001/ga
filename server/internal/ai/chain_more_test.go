@@ -814,7 +814,7 @@ func TestAskPromptDeterminism(t *testing.T) {
 	_ = c.SaveToken("anthropic", "k-ant-0000000000000000")
 	_ = c.SaveToken("openrouter-play", "k-play-000000000000000")
 	d := moveDecision(pickAnthropic(), lfPlay())
-	d.State = map[string]any{"fixed": map[string]any{"board": "leviathan", "z": 3}, "turn": 7}
+	d.State = map[string]any{"fixed": map[string]any{"board": "leviathan", "z": 3, "arrow": "a -> b"}, "turn": 7, "arrow": "c -> d <&>"}
 	for i := 0; i < 2; i++ {
 		if _, err := c.Ask(context.Background(), d); err != nil {
 			t.Fatalf("ask %d: %v", i, err)
@@ -825,6 +825,9 @@ func TestAskPromptDeterminism(t *testing.T) {
 	}
 	if pa.prompts[0] != pa.prompts[1] {
 		t.Fatal("user prompt is not deterministic")
+	}
+	if strings.Contains(pa.system[0]+pa.prompts[0], `\u003`) || !strings.Contains(pa.system[0], "a -> b") || !strings.Contains(pa.prompts[0], "c -> d <&>") {
+		t.Fatal("arrows reach the model HTML-escaped")
 	}
 	if !strings.Contains(pa.prompts[0], `"turn":7`) || !strings.Contains(pa.prompts[0], "Game state (JSON):") || !strings.Contains(pa.prompts[0], "Decision (JSON):") {
 		t.Fatalf("prompt shape wrong: %q", pa.prompts[0])
