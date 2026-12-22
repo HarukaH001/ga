@@ -6638,7 +6638,7 @@
   function aiTurnPayload(unit,list,halted,problem) {
     const look=claudeLookahead(unit),foe=unit.team==="fed"?"zeon":"fed",text=c=>`${c.name} - ${c.textEn||c.text}`;
     const open=deckList(foe).filter(id=>!isUsed(id,foe)),chance=Math.round(100*Math.min(1,(state.hands?.[foe]||[]).length/Math.max(1,open.length)));
-    return {step:"turn",unit:unit.id,problem,halted:halted||undefined,now:look.now,ifNothingChanges:look.ifNothingChanges,objectiveRule:look.objectiveRule,nextActivations:look.nextActivations,objectives:look.objectives,
+    return {step:"turn",stakes:list.stakes,unit:unit.id,problem,halted:halted||undefined,now:look.now,ifNothingChanges:look.ifNothingChanges,objectiveRule:look.objectiveRule,nextActivations:look.nextActivations,objectives:look.objectives,
       enemyCards:open.length?{chanceEachIsInHand:`${chance}%`,cards:open.map(id=>getTactic(id,foe)).filter(Boolean).map(c=>`${text(c).slice(0,170)} [${c.timing}]`)}:undefined,
       routes:list.routes.map(r=>[r.text,...["ifKilled","ifAlive","after"].flatMap(k=>r[k]?[`  ${({ifKilled:`if ${r.target} is killed`,ifAlive:`if ${r.target} is alive`,after:"after it"})[k]}, still free: ${r[k].map(o=>`${o.do} (${o.why}) ${o.text}`).join(" // ")}`]:[]),
         ...(r.picks||[]).map(p=>`  during the attack (${Math.round(p.p*100)}%), ${p.on}: ${p.options.map(o=>`${o.do} ${o.text}`.trim()).join(" // ")}`)].join("\n")),

@@ -38,7 +38,7 @@
 ## 2. คิวที่เหลือ
 
 1. **Capture ส่วนที่เหลือของ input** เพื่อ re-run เกม claude/cc ได้ด้วย: บันทึกคำตอบของ AI ฝั่ง remote ต่อเทิร์น (ตอนนี้ re-run รองรับ bot/hotseat เท่านั้น — claude/cc ปฏิเสธอย่างสุภาพและชี้ไปที่ snapshot replay) + hook ที่เหลือ: command dock / tactic hand / openResponse (pattern เดียวกับ exChoose/exPickHex/placeMove ที่ทำแล้ว)
-2. จูน threshold ของ AUTO effort จาก log จริง (GA_AUTO_CLEAR_RATIO/GA_AUTO_CLOSE_RATIO/GA_AUTO_ENDGAME_TICKS) หลังมีเกมเล่นด้วย routing สะสมพอ — ตอนนี้ audit บันทึก effort ต่อ call แล้ว มีข้อมูลวัดผล
+2. (ทำแล้ว 2026-12-23: AUTO ใช้ stakes จาก ai-routes.js แทน setScores/GA_AUTO_*) จูน threshold ของ AUTO effort จาก log จริง หลังมีเกมเล่นด้วย routing สะสมพอ — ตอนนี้ audit บันทึก effort ต่อ call แล้ว มีข้อมูลวัดผล
 3. Re-run ของเกมที่ใช้ **custom teams**: record อ้าง faction id ที่อยู่ใน localStorage ของเครื่องตอนเล่น — re-run ข้ามเครื่องต้องฝัง deck ลง record ด้วย (sides[].deck มีอยู่แล้ว รอ driver อ่าน)
 4. ประกาศเลิกใช้ effort ของ guest default ที่เหลือใน SETTING (field ยังเก็บ — ตัดได้เมื่อยืนยันว่าไม่ rollback)
 

@@ -395,7 +395,8 @@
     const state = setup ? undefined : gameState(), board = B().state(), left = () => !setup && B().state() !== board; // left: TRAINING undo or a new game while the AI was thinking
     if (kind === "turn") seen = (B().state().history || []).length;
     const teamStyle = styleText();
-    const body = { kind, payload: teamStyle ? { ...payload, teamStyle } : payload, state };
+    const { stakes, ...shown } = payload; // stakes: for AUTO effort on the server, never in the prompt
+    const body = { kind, stakes, payload: teamStyle ? { ...shown, teamStyle } : shown, state };
     const wait = ms => new Promise(r => setTimeout(r, ms));
     // Async: the server answers with a job at once and the AI may think up to 10 min (slow models), past Cloudflare's 100 s cut.
     const t0 = Date.now();
@@ -597,7 +598,7 @@
       const modelsOf = p => owner ? (now.models?.[p] || []) : (now.guestAllow || []).filter(a => a[0] === p).map(a => a[1]);
       if (!providers.length) { d.close(); ccNotice("<h2>No other model available</h2><p>No other provider has a key saved (owner) and the allow list is empty (guest).</p><form method='dialog'><button class='primary-btn'>OK</button></form>"); return; }
       const entry = (p, m) => (now.modelCatalog?.[p] || []).find(x => x.id === m);
-      const curLabel = `${PROVIDERS[now.provider]?.label || now.provider} · ${now.model}${now.effort ? " · " + now.effort : ""}`;
+      const curLabel = `${PROVIDERS[now.provider]?.label || now.provider} · ${now.model} · ${now.effort || "AUTO"}`;
       d.innerHTML = `<form method="dialog"><h2>เปลี่ยน AI กลางเกม</h2>
         <p>ใช้ตั้งแต่ decision ถัดไป · ตอนนี้: <b>${esc(curLabel)}</b></p>
         <label>Provider <select name="provider">${providers.map(p => `<option value="${esc(p)}" ${p === now.provider ? "selected" : ""}>${esc(PROVIDERS[p]?.label || p)}</option>`).join("")}</select></label>
@@ -609,7 +610,7 @@
       const fillEffort = () => {
         const e = entry(form.provider.value, form.model.value), eff = e?.efforts?.length ? e.efforts : (owner ? ["low", "medium", "high"] : []);
         effLabel.hidden = !owner || !eff.length;
-        form.effort.innerHTML = eff.map(x => `<option value="${esc(x)}">${esc(x)}</option>`).join("");
+        form.effort.innerHTML = `<option value="">AUTO · ระบบเลือกให้แต่ละตา</option>` + eff.map(x => `<option value="${esc(x)}">${esc(x)}</option>`).join("");
         if (eff.includes(now.effort)) form.effort.value = now.effort;
       };
       const fillModels = () => {
@@ -701,7 +702,7 @@
     document.body.classList.toggle("ga-usage-bar", !usageBadge.hidden); // reserves the strip so it never covers game buttons
     if (usageBadge.hidden) return;
     // Escalation chain in one line (user 2026-12-19): dot per brand, the one thinking now marked 💭 with its seconds; then this game's usage.
-    const chain = (st.chain || []).map(c => `<span class="ai-chain-item${c.active ? " on" : ""}" title="${ccEsc(`${c.provider} ${c.model} · ${c.state}${c.why ? ": " + c.why : ""}`)}"><i class="ai-dot ${c.state}"></i><b>${ccEsc(shortModel(c))}</b>${c.active && st.thinking ? ` 💭 ${st.thinking.seconds} s` : ""}</span>`).join("<em>›</em>");
+    const chain = (st.chain || []).map(c => `<span class="ai-chain-item${c.active ? " on" : ""}" title="${ccEsc(`${c.provider} ${c.model} · ${c.state}${c.why ? ": " + c.why : ""}`)}"><i class="ai-dot ${c.state}"></i><b>${ccEsc(shortModel(c))}</b>${c.active && st.thinking ? ` 💭 ${st.thinking.seconds} s${st.thinking.effort ? ` · ${ccEsc(st.thinking.effort)}` : ""}` : ""}</span>`).join("<em>›</em>");
     const used = g?.calls ? `${g.calls} calls · ${(g.total / 1e6).toFixed(2)}M${g.cost ? ` · $${g.cost.toFixed(2)}` : ""}` : "";
     usageBadge.title = g?.calls ? `${g.model || "AI"}: in ${((g.input + g.cacheWrite) / 1e6).toFixed(2)}M, cached ${(g.cacheRead / 1e6).toFixed(2)}M, out ${(g.output / 1e3).toFixed(1)}k` : "";
     usageBadge.classList.toggle("thinking", !!st.thinking);

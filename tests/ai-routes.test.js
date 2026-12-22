@@ -66,6 +66,11 @@ test('Garrison shots: at most two, with their Timeline price; lines that build t
   assert(list.every(r=>/prepares for the next activation/.test(r.text)),all);assert(/1 Energy pays for Psycho-Frame Synchrony/.test(all),all);
   assert(list.some(r=>/beam-magnum\/pa-gundam-zeon-3/.test(r.cmds.at(-1))&&/target-reacquisition/.test(JSON.stringify(r.picks||[]))),'the reroll is still offered against a unit');
 });
+test('Stakes for AUTO effort: a sure kill leads the other plans by far, a doomed unit shows its risk',()=>{
+  const at=(vidar,me={})=>{open({fed:['unicorn-gundam','aerial','pa-gundam'],zeon:['gundam-vidar','red-comet-zaku','pa-gundam'],active:'unicorn-gundam',unit:{nextAt:3,...me},place:{'unicorn-gundam':[7,6],'z:gundam-vidar':vidar}});return S.routes({ms:60000}).stakes;};
+  const kill=at([7,4,{hp:1,nextAt:12}]),doomed=at([7,4,{nextAt:4}],{hp:1});
+  assert(kill.routes>3&&kill.lead>=5&&kill.die<.5,JSON.stringify(kill));assert(doomed.lead<99&&doomed.die>=.5,JSON.stringify(doomed));
+});
 test('A route id is read with or without the text of its line behind it',()=>{
   const src=require('fs').readFileSync(require('path').join(__dirname,'../game.js'),'utf8'),at=src.indexOf('  function aiReadAnswer('),read=new Function(src.slice(at,src.indexOf('\n  }\n',at)+5)+'return aiReadAnswer')();
   const list={routes:[{id:'R1',cmds:['energize']},{id:'R10',cmds:['mv:5,5','energize']}]};

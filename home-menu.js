@@ -11,7 +11,7 @@
   const BYPASS_OR = new Set(["claude-code"]);
   const play = $("#play-dialog"), settings = $("#settings-dialog");
   if (!play || !settings) return;
-  let pref = { opponent: "bot", mode: "standard", bot: "normal", agent: "", effort: null, map: "random", mapTiming: "after", p1: null, p2: null, aiPool: "new", enforce: true, training: false, mapPool: ["sleeping-leviathan", "azure-fang"] };
+  let pref = { opponent: "bot", mode: "standard", bot: "normal", agent: "", map: "random", mapTiming: "after", p1: null, p2: null, aiPool: "new", enforce: true, training: false, mapPool: ["sleeping-leviathan", "azure-fang"] };
   try { pref = { ...pref, ...JSON.parse(localStorage.getItem(PREF) || "{}") }; } catch { /* defaults */ }
   let st = null; // /api/claude/status; null on a static host (no AI there)
   const save = () => { try { localStorage.setItem(PREF, JSON.stringify(pref)); } catch { /* private mode */ } };
@@ -73,14 +73,6 @@
     return [];
   }
 
-  function syncEffortForAgent(p, m, curEffort) {
-    const opts = modelEfforts(p, m);
-    if (!opts.length) return null;
-    if (curEffort && opts.includes(curEffort)) return curEffort;
-    if (st?.provider === p && st?.model === m && opts.includes(st?.effort)) return st.effort;
-    return opts[0];
-  }
-
   function renderPlay() {
     if (!st && pref.opponent === "ai") pref.opponent = "bot";
     if (pref.opponent === "bot") pref.mode = "standard"; // the bot can't build a 4/12 pool
@@ -89,7 +81,6 @@
       pref.agent = list.some(a => a.provider === cur.provider && a.model === cur.model) ? agentKey(cur) : list[0] ? agentKey(list[0]) : "";
     const sel = parseAgent(pref.agent), selProv = sel.provider, selModel = sel.model;
     const availEfforts = modelEfforts(selProv, selModel);
-    pref.effort = syncEffortForAgent(selProv, selModel, pref.effort);
     const style = loadStyle();
     const online = pref.opponent === "online", joining = online && pref.room === "join";
     let html = `<header><h2>PLAY · เล่น</h2><button type="button" data-close aria-label="Close">×</button></header>
@@ -101,11 +92,11 @@
       // Brand first, then only that brand's models. choices() is {provider, model} objects (#121).
       const prov = selProv, provs = [...new Set(list.map(a => a.provider))];
       html += `<h3>Agent</h3>${list.length ? row("ยี่ห้อ · Brand", tiles("prov", provs.map(p => [p, esc(AI().PROVIDERS[p]?.label || p)]), prov))
-        + row("โมเดล · Model", `<p class="model-note">${esc(modelNote(selProv, selModel, pref.effort))}</p>` + tiles("model", list.filter(a => a.provider === prov).map(a => [agentKey(a), esc(a.model.split("/").pop()), a.model.includes("/") ? esc(a.model.split("/")[0]) : ""]), pref.agent))
+        + row("โมเดล · Model", `<p class="model-note">${esc(modelNote(selProv, selModel, "high"))}</p>` + tiles("model", list.filter(a => a.provider === prov).map(a => [agentKey(a), esc(a.model.split("/").pop()), a.model.includes("/") ? esc(a.model.split("/")[0]) : ""]), pref.agent))
         : `<p class="home-hint">ยังไม่มีโมเดลให้เลือก: เจ้าของต้องใส่ key ใน SETTING ก่อน</p>`}
         ${availEfforts.length ? (st.owner || st.guestAutoEffort !== false
-          ? `<p class="home-hint">AUTO · ระบบเลือกความลึกคิดให้ต่อเทิร์น</p>`
-          : `<p class="home-hint">${esc(st.effort ?? availEfforts[0])} (เจ้าของกำหนด)</p>`) : ""}`;
+          ? `<p class="home-hint">AUTO · ตาที่ชัดอยู่แล้วคิดสั้น ตาอื่นคิดลึก${st.owner ? " (ล็อกค่าเองได้ที่แถบโมเดลตอนเล่น)" : ""}</p>`
+          : `<p class="home-hint">${esc(st.effort || availEfforts[0])} (เจ้าของกำหนด)</p>`) : ""}`;
       html += `<h3>4. แนวทีมของ AI</h3>${tiles("style", [["aggro", "AGGRO", "บุกเร็ว"], ["mid", "MID", "ยืดหยุ่น"], ["balance", "BALANCE", "สมดุล"], ["defensive", "DEFENSIVE", "ตั้งรับ"], ["custom", "CUSTOM", "เขียนเอง"], ["", "ปล่อย AI เลือก", ""]], style.style || "")}
         ${style.style === "custom" ? `<textarea data-custom rows="3" maxlength="400" placeholder="เช่น เน้นยูนิตบิน ยึด objective ไกล">${esc(style.custom || "")}</textarea>` : ""}`;
     }
@@ -146,14 +137,10 @@
     else if (group === "prov") {
       const next = choices().find(a => a.provider === tile.dataset.v);
       pref.agent = next ? agentKey(next) : "";
-      const np = parseAgent(pref.agent);
-      pref.effort = syncEffortForAgent(np.provider, np.model, pref.effort);
       save();
     }
     else if (group === "model") {
       pref.agent = tile.dataset.v;
-      const mm = parseAgent(pref.agent);
-      pref.effort = syncEffortForAgent(mm.provider, mm.model, pref.effort);
       save();
     }
     else { pref[group] = tile.dataset.v; save(); }
@@ -202,7 +189,7 @@
     }
     const agent = parseAgent(pref.agent), provider = agent.provider, model = agent.model;
     if (provider) { // owner: the server-wide setting; guest: their own pick, checked against the allow list
-      const r = await AI().post("/api/claude/settings", { provider, model, effort: pref.effort });
+      const r = await AI().post("/api/claude/settings", { provider, model });
       if (!r || r.error) { msg.textContent = r?.error || "บันทึกโมเดลไม่สำเร็จ"; return; }
     }
     play.close();
