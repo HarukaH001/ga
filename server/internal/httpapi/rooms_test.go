@@ -1,0 +1,47 @@
+package httpapi
+
+import "testing"
+
+func TestRoomGuessLimit(t *testing.T) {
+	for i := 0; i < 9; i++ {
+		if tooManyMisses("guess-test", true) {
+			t.Fatalf("blocked after %d misses", i+1)
+		}
+	}
+	if !tooManyMisses("guess-test", true) || !tooManyMisses("guess-test", false) {
+		t.Fatal("tenth miss must block")
+	}
+}
+
+func TestRoomFlow(t *testing.T) {
+	f := boot(t)
+	call := func(method, path string, body any, want int) []byte {
+		t.Helper()
+		h := ck(ownerToken)
+		h["x-ga-api"] = "7"
+		code, _, b := f.do(method, path, body, h)
+		if code != want {
+			t.Fatalf("%s %s: %d want %d %s", method, path, code, want, b)
+		}
+		return b
+	}
+	code := jsonMap(t, call("POST", "/api/room/create", map[string]any{"scenario": "s", "setup": map[string]any{"faction": "fed"}}, 200))["code"].(string)
+	if !roomCode.MatchString(code) {
+		t.Fatal("bad code", code)
+	}
+	call("POST", "/api/room/join", map[string]any{"code": code, "setup": map[string]any{"faction": "fed"}}, 409)
+	call("POST", "/api/room/join", map[string]any{"code": code, "setup": map[string]any{"faction": "zeon"}}, 200)
+	in := func(data string, want int) {
+		call("POST", "/api/room/input", map[string]any{"code": code, "seat": "fed", "n": 1, "data": data}, want)
+	}
+	in("a", 200)
+	in("a", 200) // retry
+	in("b", 409) // two different clicks claim the same place: out of sync
+	out := jsonMap(t, call("GET", "/api/room?code="+code+"&seat=zeon&after=0&snap=-1", nil, 200))
+	if len(out["inputs"].([]any)) != 1 || out["zeon"] == nil {
+		t.Fatal(out)
+	}
+	if st, _, _ := f.do("GET", "/api/room?code="+code+"&seat=fed", nil, nil); st == 200 {
+		t.Fatal("a visitor without a session read the room")
+	}
+}

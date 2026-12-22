@@ -421,6 +421,17 @@ func (s *Server) serveStatic(w http.ResponseWriter, r *http.Request, path string
 }
 
 func (s *Server) invitePage(w http.ResponseWriter, r *http.Request, code string) {
+	// An online-match link is /i/<invite>?room=1234: someone already signed in goes to the room and the
+	// invite stays unused; a new friend accepts it first and then lands in the room.
+	home := "/"
+	if room := r.URL.Query().Get("room"); roomCode.MatchString(room) {
+		home = "/?room=" + room
+		if r.Method == http.MethodGet && s.Access.Lookup(r.Header.Get("cookie")) != nil {
+			w.Header().Set("location", home)
+			w.WriteHeader(303)
+			return
+		}
+	}
 	if r.Method == http.MethodPost {
 		_ = r.ParseForm()
 		name := r.FormValue("name")
@@ -430,7 +441,7 @@ func (s *Server) invitePage(w http.ResponseWriter, r *http.Request, code string)
 			return
 		}
 		s.setSessionCookie(w, r, sess, access.CookieAge)
-		w.Header().Set("location", "/")
+		w.Header().Set("location", home)
 		w.WriteHeader(303)
 		return
 	}

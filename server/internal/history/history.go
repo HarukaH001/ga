@@ -54,7 +54,7 @@ func New(gamesDir string) (*Store, error) {
 		return nil, err
 	}
 	s.db = db
-	if _, err := db.Exec(schema); err != nil {
+	if _, err := db.Exec(schema + roomSchema); err != nil {
 		return nil, err
 	}
 	s.importLegacy()
