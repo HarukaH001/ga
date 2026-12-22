@@ -1252,7 +1252,7 @@ SLOW = {}  # provider -> time until which it is skipped after a timeout. shortcu
 SLOW_FOR = 900  # a model that timed out goes last for 15 min, so each decision does not wait for it again (user 2026-12-19)
 DOWN = {}  # provider -> time until which it is skipped entirely after a quota/limit failure (weekly limit, 429, no credit): calling it again only wastes a decision slot (user 2026-12-20)
 DOWN_FOR = 1800  # half an hour: quotas rarely come back sooner, and the chain falls through to the next cheap provider at once
-QUOTA = re.compile(r"\b429\b|rate.?limit|usage limit|weekly limit|quota|insufficient|credit|balance", re.I)  # in the error text of any provider
+QUOTA = re.compile(r"\b429\b|rate.?limit|usage limit|weekly limit|hit your .*limit|quota|insufficient|credit|balance", re.I)  # in the error text of any provider
 
 
 def provider_cost(p, model):

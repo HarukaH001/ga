@@ -57,7 +57,7 @@ func harness(name string) string {
 // StepPrompts: the per-decision prompt bodies (the part after RULES in the Python PROMPTS map).
 // The "move"/"action" bodies live here verbatim; rarer ones match the Python server's text.
 // "turn", "choice" and "gameplan" are files (steps/) that the Python server reads too. "move", "action" and "reposition" only serve tabs
-// opened before the 2026-12-22 rebuild; drop them with the next GA_API_VERSION bump.
+// opened before the 2026-12-22 rebuild; drop them together with API version 1 (GA_API_DEPRECATED).
 var StepPrompts = map[string]string{
 	"turn":     harness("steps/turn.md"),
 	"choice":   harness("steps/choice.md"),

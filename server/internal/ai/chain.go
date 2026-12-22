@@ -33,7 +33,7 @@ const (
 	ReplayMax   = 0 // (replay lives in the browser)
 )
 
-var quotaRE = regexp.MustCompile(`(?i)\b429\b|rate.?limit|usage limit|weekly limit|quota|insufficient|credit|balance`)
+var quotaRE = regexp.MustCompile(`(?i)\b429\b|rate.?limit|usage limit|weekly limit|hit your .*limit|quota|insufficient|credit|balance`)
 
 // --- files the chain owns ---
 
