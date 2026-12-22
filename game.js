@@ -319,14 +319,23 @@
     if(!sources.length){done();return;}
     exChoose(attacker.team,sources,"Psycho-Frame Synchrony · Energy 1",u=>{u.energy--;weapon.tacticStrengthBonus=(weapon.tacticStrengthBonus||0)+u.upgrades.strength;addLog(`Psycho-Frame Synchrony: Strength +${u.upgrades.strength}`);renderAll();done();},done,u=>`${u.name} +${u.upgrades.strength}`,u=>u.upgrades.strength,"Skip Ability");
   }
+  // The damage one target takes from the dice as they lie now, after its active Shields (a later Response may still lower it).
+  function rolledDamage(attacker,target,weapon,result){
+    const raw=result.sharedThreshold?E.attackResultFromDice(state,attacker,target.weapons?target:{...target,upgrades:{shield:0,speed:0,strength:0},statuses:{}},weapon,result.dice,{criticalEffectsDisabled:result.criticalEffectsDisabled}).damage:result.damage;
+    return Math.max(0,(raw||0)-Math.max(0,(target.upgrades?.shield||0)-(target.inactiveShields||0)));
+  }
+  // Garrisons and RWS have no way to survive a roll that already destroys them, so the AI is not asked to pay for a better one.
+  function aiRollSettled(attacker,targets,weapon,result){
+    return isAiTeam(attacker.team)&&!result.disarmedPending&&targets.every(t=>t&&!t.weapons&&rolledDamage(attacker,t,weapon,result)>=(t.hp||1));
+  }
   function uniReacquisition(attacker,defender,weapon,result,done){
     if(!result||result.reacquisitionOffered){done();return;}result.reacquisitionOffered=true;
     const targets=result.sharedThreshold?(attacker.lastAoeTargets||[defender]):[defender];
-    if((state.factions?.[attacker.team]!=="unicorn"&&!state.hands?.[attacker.team]?.includes("target-reacquisition"))||E.responsesBlocked(attacker,targets,attacker.team)||!responseCardReady(attacker.team,"target-reacquisition")){done();return;}
+    if((state.factions?.[attacker.team]!=="unicorn"&&!state.hands?.[attacker.team]?.includes("target-reacquisition"))||E.responsesBlocked(attacker,targets,attacker.team)||!responseCardReady(attacker.team,"target-reacquisition")||aiRollSettled(attacker,targets,weapon,result)){done();return;}
     const classifications=targets.map(t=>E.attackResultFromDice(state,attacker,t,weapon,result.dice).results);
     const choices=result.dice.map((d,i)=>i).filter(i=>classifications.every(r=>r[i]==="miss"));if(!choices.length){done();return;}
     const card=getTactic("target-reacquisition",attacker.team),apply=indices=>{if(!indices.length){done();return;}useResponse(card);const dice=[...result.dice];indices.forEach(i=>dice[i]=Math.floor(RND()*10)+1);const fresh=E.attackResultFromDice(state,attacker,defender,weapon,dice,{criticalEffectsDisabled:result.criticalEffectsDisabled});Object.assign(result,{dice:fresh.dice,results:fresh.results,hits:fresh.hits,criticals:fresh.criticals,damage:fresh.damage,criticalBonusDamage:fresh.criticalBonusDamage});if(result.sharedThreshold)result.aoeDisplay=sharedAoeDiceDisplay(attacker,weapon,result.dice,targets);if(indices.length>=3&&state.tacticDecks[attacker.team].length){state.hands[attacker.team].push(state.tacticDecks[attacker.team].shift());addLog("Target Reacquisition: Draw 1");}lastDice=result;addLog(`Target Reacquisition: Reroll ${indices.length}`);renderAll();showDiceRoll(result,"TARGET REACQUISITION",done,{sharedThreshold:!!result.sharedThreshold,aoeDisplay:result.aoeDisplay,manualClose:!isAiTeam(attacker.team),aiRoll:isAiTeam(attacker.team)});};
-    openResponse([card],()=>{closeModal();if(isAiTeam(attacker.team)){apply(choices);return;}const selected=new Set(choices),modal=ensureModal();modal.dataset.owner=attacker.team;modal.innerHTML=`<div class="modal-card newtype-modal"><h2>Target Reacquisition</h2><p>เลือก Miss ที่ต้องการทอยใหม่</p><div class="reroll-picker">${choices.map(i=>`<button class="selected" data-reacq="${i}"><span class="die miss">${result.dice[i]}</span><small>Die ${i+1}</small></button>`).join("")}</div><div class="modal-actions"><button class="primary-btn" data-reacq-confirm>Confirm Reroll</button><button class="action-btn" data-reacq-cancel>Cancel</button></div></div>`;modal.classList.add("show");lockResolutionModal(modal);modal.querySelectorAll("[data-reacq]").forEach(b=>b.onclick=()=>{const i=Number(b.dataset.reacq);if(selected.has(i))selected.delete(i);else selected.add(i);b.classList.toggle("selected",selected.has(i));});modal.querySelector("[data-reacq-confirm]").onclick=()=>{closeModal();apply([...selected]);};modal.querySelector("[data-reacq-cancel]").onclick=()=>{closeModal();done();};},done,{attacker,defenders:targets,misses:choices.length,damage:result.damage});
+    openResponse([card],()=>{closeModal();if(isAiTeam(attacker.team)){apply(choices);return;}const selected=new Set(choices),modal=ensureModal();modal.dataset.owner=attacker.team;modal.innerHTML=`<div class="modal-card newtype-modal"><h2>Target Reacquisition</h2><p>เลือก Miss ที่ต้องการทอยใหม่</p><div class="reroll-picker">${choices.map(i=>`<button class="selected" data-reacq="${i}"><span class="die miss">${result.dice[i]}</span><small>Die ${i+1}</small></button>`).join("")}</div><div class="modal-actions"><button class="primary-btn" data-reacq-confirm>Confirm Reroll</button><button class="action-btn" data-reacq-cancel>Cancel</button></div></div>`;modal.classList.add("show");lockResolutionModal(modal);modal.querySelectorAll("[data-reacq]").forEach(b=>b.onclick=()=>{const i=Number(b.dataset.reacq);if(selected.has(i))selected.delete(i);else selected.add(i);b.classList.toggle("selected",selected.has(i));});modal.querySelector("[data-reacq-confirm]").onclick=()=>{closeModal();apply([...selected]);};modal.querySelector("[data-reacq-cancel]").onclick=()=>{closeModal();done();};},done,{attacker,defenders:targets,weapon,roll:result,misses:choices.length,damage:result.damage});
   }
   function exUnitId(unit){return unit?.originalId||unit?.id;}
   function exChoose(owner,options,label,onChoose,onSkip=null,format=x=>x.name||`${x.q},${x.r}`,score=x=>0,skipLabel="‹ Back / Skip"){
@@ -518,7 +527,7 @@
     const aerial=state.units.find(u=>u.rwsType==="bit-stave"&&u.team===attacker.team&&u.zone==="board"&&u.energy>=1&&(u===attacker||(E.distance(u,attacker)<=3&&E.hasLineOfSight(state,u,attacker))));
     const allDice=(result.dice||[]).map((d,i)=>({d,i,result:result.results[i]}));
     const dice=allDice.filter(x=>x.result!=="critical");
-    if(!aerial||!dice.length){done();return;}
+    if(!aerial||!dice.length||(!weapon.critical||result.criticals)&&aiRollSettled(attacker,result.sharedThreshold?(attacker.lastAoeTargets||[defender]):[defender],weapon,result)){done();return;}
     let resolved=false;
     const skip=()=>{if(resolved)return;resolved=true;done();};
     const apply=x=>{if(resolved)return;if(aerial.energy<1||!dice.includes(x)){skip();return;}resolved=true;E.setCriticalDie(state,attacker,defender,weapon,result,x.i);aerial.energy--;clearAdvanceUndo(aerial);if(result.sharedThreshold)result.aoeDisplay=sharedAoeDiceDisplay(attacker,weapon,result.dice,attacker.lastAoeTargets||[]);addLog(`Permet Burst: ${aerial.name} เปลี่ยนเต๋า ${x.d} เป็น Critical`);lastDice=result;renderAll();done();};
@@ -1350,7 +1359,7 @@
   }
 
   function offerStrikethrough(attacker,targets,weapon,result,onComplete=()=>{}) {
-    if(E.responsesBlocked(attacker,targets,attacker.team)||!responseCardReady(attacker.team,"strikethrough")){onComplete();return;}
+    if(E.responsesBlocked(attacker,targets,attacker.team)||!responseCardReady(attacker.team,"strikethrough")||result&&aiRollSettled(attacker,targets,weapon,result)){onComplete();return;}
     const card=getTactic("strikethrough",attacker.team);
     openResponse([card],()=>{
       useResponse(card);closeModal();
@@ -1358,7 +1367,7 @@
       if(result)result.damage=Math.max(0,(result.damage||0)+1);
       addLog(`Strikethrough: การโจมตีครั้งนี้ Damage +1${targets.length>1?` ต่อ Target ทั้ง ${targets.length} ตัว`:""}`);
       renderAll();onComplete();
-    },onComplete,{attacker,defenders:targets,damage:result?.damage||0,targets:targets.length,strikethroughValue:isAiTeam(attacker.team)&&A.damageCardValue?targets.reduce((sum,t)=>sum+A.damageCardValue(t,result?.damage||0,1,E,state),0):undefined});
+    },onComplete,{attacker,defenders:targets,weapon,roll:result,damage:result?.damage||0,targets:targets.length,strikethroughValue:isAiTeam(attacker.team)&&A.damageCardValue?targets.reduce((sum,t)=>sum+A.damageCardValue(t,result?.damage||0,1,E,state),0):undefined});
   }
 
   function offerClaimingVengeanceObjective(attacker,target,weapon,onComplete=()=>{}) {
@@ -3554,7 +3563,7 @@
 
   function offerAnotherTimeline(attacker,defender,weapon,result,onComplete=()=>{}) {
     const owner=attacker?.team;
-    if(!owner||E.responsesBlocked(attacker,[defender],owner)||!factionHasTactic(owner,"another-timeline")||!inHand(owner,"another-timeline")||isUsed("another-timeline",owner)||state.activation.tacticUsed[owner]){onComplete();return;}
+    if(!owner||E.responsesBlocked(attacker,[defender],owner)||!factionHasTactic(owner,"another-timeline")||!inHand(owner,"another-timeline")||isUsed("another-timeline",owner)||state.activation.tacticUsed[owner]||aiRollSettled(attacker,[defender],weapon,result)){onComplete();return;}
     const card=getTactic("another-timeline",owner);
     const reroll=()=>{
       useResponse(card);closeModal();
@@ -3566,7 +3575,7 @@
       addLog(`Another Timeline: ${attacker.name} ทอย Attack Dice ใหม่ทั้งชุดและใช้ผลใหม่`);
       renderAll();showAttackDiceRoll(result,weapon,"ANOTHER TIMELINE",onComplete,attacker);
     };
-    openResponse([card],()=>reroll(),onComplete,{attacker,defenders:[defender],attackRollDamage:result.damage,criticals:result.criticals,hits:result.hits,diceCount:result.dice.length});
+    openResponse([card],()=>reroll(),onComplete,{attacker,defenders:[defender],weapon,roll:result,attackRollDamage:result.damage,criticals:result.criticals,hits:result.hits,diceCount:result.dice.length});
   }
 
   function offerNewtypeReroll(attacker, defender, weapon, result, onComplete) {
@@ -5678,23 +5687,24 @@
     if(HEADLESS&&!isAiTeam(tacticOwner(cards[0]))){simEnemyMay(cards.map(c=>c.name));onSkip();return;} // the other player's hand is hidden: never played, never read
     const aiCards=cards.filter(card=>isAiTeam(tacticOwner(card)));
     if(aiCards.length){
-      const responseTarget=pendingAttack?.defender;
-      const damage=Math.max(0,pendingAttack?.result?.damage||0);
+      const responseTarget=pendingAttack?.defender||decisionContext.defenders?.[0];
+      const rolled=decisionContext.damage??decisionContext.attackRollDamage??pendingAttack?.result?.damage,damage=Math.max(0,rolled||0);
       const totalShields=Math.max(0,responseTarget?.upgrades?.shield||0);
       const inactiveShields=Math.min(totalShields,Math.max(0,responseTarget?.inactiveShields||0));
       const activeShields=Math.max(0,totalShields-inactiveShields);
-      const context={damage,effectiveDamage:Math.max(0,damage-activeShields),activeShields,hp:responseTarget?.hp,attackerAlive:decisionContext.attackerAlive??(pendingAttack?.attacker?.zone==="board"),canAttack:true,...decisionContext};
+      const context={damage,effectiveDamage:Math.max(0,damage-activeShields),activeShields,hp:responseTarget?.hp,attackerAlive:decisionContext.attackerAlive??((pendingAttack?.attacker||decisionContext.attacker)?.zone==="board"),canAttack:true,...decisionContext};
       // Evaluate every legal AI Response in this timing window. Previously only the
       // first card was checked, so declining Breaking Blow could incorrectly skip a
       // usable Limiter Release in the same Before Attack Roll window.
       const contextFor=card=>({...context,...decisionContext.responseContexts?.[card.id]});
       if(claudeActive(tacticOwner(aiCards[0]))){
         const who=x=>x?.weapons?`${x.name} (HP ${x.hp}/${x.maxHp}, VP ${x.vp}, team ${x.team})`:x?.entityType==="rws"?`RWS ${x.name}`:x?"Garrison":null;
-        const numbers=Object.fromEntries(Object.entries(context).filter(([,v])=>typeof v==="number"||typeof v==="boolean"));
+        const numbers=Object.fromEntries(Object.entries(context).filter(([k,v])=>(typeof v==="number"||typeof v==="boolean")&&(rolled!==undefined||!/^(damage|effectiveDamage)$/.test(k))));
+        const roll=decisionContext.roll,asRolled=roll?.dice&&decisionContext.defenders.filter(Boolean).map(t=>{const d=rolledDamage(decisionContext.attacker,t,decisionContext.weapon,roll);return `${t.weapons?t.name:t.entityType==="rws"?"RWS":"Garrison"} HP ${t.hp||1} takes ${d} after Shields from the dice as they lie: ${d>=(t.hp||1)?"already defeated":`survives with HP ${t.hp-d}`}`;});
         const w=decisionContext.weapon;
-        const askClaude=()=>claudeAsk("response",{step:"response",attacker:who(decisionContext.attacker||pendingAttack?.attacker||activeUnit()),defenders:(decisionContext.defenders||[pendingAttack?.defender]).filter(Boolean).map(who),weapon:w?`${w.name} (Strength ${w.strength}${w.aoe?", AoE":""})`:undefined,numbers,
+        const askClaude=()=>claudeAsk("response",{step:"response",attacker:who(decisionContext.attacker||pendingAttack?.attacker||activeUnit()),defenders:(decisionContext.defenders||[pendingAttack?.defender]).filter(Boolean).map(who),weapon:w?`${w.name} (Strength ${w.strength}${w.aoe?", AoE":""})`:undefined,asRolled:asRolled||undefined,numbers,
           cards:aiCards.map(c=>`${c.id}: ${c.name} [${c.timing}${c.trigger?" "+c.trigger:""}] - ${c.textEn||c.text}`),
-          ifYouPass:claudeResponseStakes(pendingAttack?.defender,context.effectiveDamage)},answer=>{
+          ifYouPass:claudeResponseStakes(pendingAttack?.defender||rolled!==undefined&&responseTarget,context.effectiveDamage)},answer=>{
           const card=claudeCardChoice(aiCards,answer?.use);
           if(card)showAiTacticCard(card,()=>onPlay(card));else onSkip();
         });

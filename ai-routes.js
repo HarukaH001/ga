@@ -86,7 +86,7 @@
       let n = (l.state.vp[S.team] - s.vp[S.team]) - (l.state.vp[mine.team === "fed" ? "zeon" : "fed"] - s.vp[mine.team === "fed" ? "zeon" : "fed"]);
       for (const u of s.units) { const v = unitOf(l.state, u.id); if (!alive(u) || !v) continue; const lost = u.hp - (alive(v) ? v.hp : 0); n += side(u) * (lost / u.maxHp * (u.vp || 0) * .7 + (alive(v) ? 0 : 3)); n += side(u) * .5 * (count(v.statuses) - count(u.statuses)); }
       const a = me(l.state) || mine;
-      n += (total(a.upgrades) - total(mine.upgrades)) * 1.2 + (a.energy - mine.energy) * .4 - Math.max(0, a.nextAt - mine.nextAt) * .3;
+      n += (total(a.upgrades) - total(mine.upgrades)) * 1.2 + (a.energy - mine.energy) * .4 - Math.max(0, a.nextAt - mine.nextAt) * .8; // a winning squad makes about 1 VP per tick a unit spends
       return sum + l.p * n;
     }, 0) + (risk ? risk.flags.length * 2.5 - risk.kill * ((mine.vp || 0) + 3) - risk.dmg / mine.maxHp * 2 : 0);
   }
@@ -145,7 +145,7 @@
     const top = (list, by) => list.reduce((b, x) => !b || by(x) > by(b) + 1e-9 ? x : b, null);
     const ordered = [...groups.values()].map(g => ({ g, v: Math.max(...g.map(net)) })).sort((a, b) => b.v - a.v).slice(0, 14);
     for (const { g } of ordered) {
-      const bare = g.filter(x => x.bare), ok = bare.filter(x => legal(x.n)), put = (x, why) => x && add([...x.n.cmds, x.a.cmd], why);
+      const bare = g.filter(x => x.bare), ok = bare.filter(x => legal(x.n)), only = g[0].a.on.split("+").every(id => /-g\d+$/.test(id)), put = (x, why) => x && add([...x.n.cmds, x.a.cmd], only ? "only a Garrison" : why);
       const odds = top(ok, x => value(x) - x.n.risk.kill * .01);
       put(odds, "best odds");
       const close = odds ? ok.filter(x => value(x) >= value(odds) * .6) : [];
@@ -153,7 +153,7 @@
       if (safe && odds && safe.n.risk.kill < odds.n.risk.kill - .04) put(safe, "safest hex for this attack");
       const flag = top(close.filter(x => x.n.risk.flags.length), net); if (flag && !odds?.n.risk.flags.length) put(flag, "attack while contesting an Objective");
       const stay = bare.find(x => !x.n.moved);
-      if (stay) { const c = [...stay.n.cmds, stay.a.cmd]; if (!leave) add(c, "attack first, Advance still free after it"); }
+      if (stay) { const c = [...stay.n.cmds, stay.a.cmd]; if (!leave) add(c, only ? "only a Garrison" : "attack first, Advance still free after it"); }
       const combo = top(g.filter(x => !x.bare && legal(x.n)), net);
       if (combo && (!odds || value(combo) > value(odds) * 1.08 + .2 || net(combo) > net(odds) + .5)) put(combo, "combo");
     }
@@ -165,6 +165,11 @@
     if (!leave) energize(start, "stand still");
     const flagsSeen = new Set();
     for (const n of [...quiet].sort((a, b) => calm(b) - calm(a))) for (const f of n.risk.flags) if (!flagsSeen.has(f)) { flagsSeen.add(f); energize(n, `contest ${f} from its safest hex`); }
+    // Hexes that build the next activation: one that brings each other Objective into reach, and the best next shot at a unit.
+    const calmest = [...quiet].sort((a, b) => calm(b) - calm(a)), brings = new Set();
+    for (const n of calmest) { if (late(.5)) break; for (const f of nextFlags(n.state)) if (!flagsSeen.has(f) && !brings.has(f)) { brings.add(f); energize(n, `wait within reach of ${f}`); } }
+    const eager = calmest.filter(n => n.risk.kill < .5).slice(0, 12).map(n => late(.6) ? { n, v: 0 } : { n, v: Math.max(0, ...nextHits(n.state).map(a => (a.killChance || 0) * ((a.target.vp || 0) + 4) + Math.min(+a.expectedDamage || 0, a.target.hp) / a.target.maxHp * (a.target.vp || 0) * .7)) - n.risk.kill * ((unit.vp || 0) + 3) });
+    const setUp = top(eager, x => x.v); if (setUp?.v > 0) energize(setUp.n, "best hex for the next attack");
     const tokens = quiet.filter(n => token(n) > 0 && n.cmds.length > end.length).sort((a, b) => calm(b) - calm(a)); tokens.slice(0, 2).forEach(n => energize(n, "pick up a token"));
     for (const n of quiet) if (attempt(() => S.command(n.state, "rescue"))) n.rescue = true;
     const rescue = top(quiet.filter(n => n.rescue), n => calm(n) + n.risk.flags.length * 20); if (rescue) add([...rescue.cmds, "rescue"], "Rescue a Garrison");
@@ -198,12 +203,14 @@
       }
     }
     function entry(r, why) { const l = r.leaves.find(x => alive(me(x.state))); return { ...r, why, risk: l ? risk(l.state) : null, worth: worth(s, r, l && risk(l.state)) }; }
-    const seen = new Set(), list = done.sort((a, b) => b.worth - a.worth).filter(r => { const k = r.cmds.join(" "); return !seen.has(k) && seen.add(k); });
+    const seen = new Set(), ranked = done.sort((a, b) => b.worth - a.worth).filter(r => { const k = r.cmds.join(" "); return !seen.has(k) && seen.add(k); });
+    // Garrison shots all read alike: the two best say it, or they crowd out every other plan.
+    let shots = 0; const list = ranked.filter(r => !garrisonShot(r.cmds) || !r.cmds.slice(0, -1).every(c => c.startsWith("mv:")) || ++shots <= 2);
     // Keep the best of every reason first, then fill up by worth.
     const keep = [], reasons = new Set();
     for (const r of list) { const w = r.why.join(); if (!reasons.has(`${w}|${r.cmds.at(-1).split("+")[0]}`)) { reasons.add(`${w}|${r.cmds.at(-1).split("+")[0]}`); keep.push(r); } }
     const chosen = [...keep, ...list.filter(r => !keep.includes(r))].slice(0, max).sort((a, b) => b.worth - a.worth);
-    return { unit: unit.id, ms: Date.now() - t0, searched: all.length, routes: chosen.map((r, i) => describe(s, r, `R${i + 1}`, !late(1))), hexes: hexes(places) };
+    return { unit: unit.id, ms: Date.now() - t0, searched: all.length, routes: chosen.map((r, i) => describe(s, r, `R${i + 1}`, !late(1), chosen)), hexes: hexes(places) };
   }
   const withPlus = (cmds, o, k) => cmds.map((c, i) => i === o.at ? `${c}+${o.name === k || o.keys.length === 1 && !/^(card|response)/.test(o.name) ? o.name : o.keys.includes(k) && S.card(k) ? k : `${o.name}:${k}`}` : c);
   // A chosen attack may still have choices to name (Pull hexes): play every way.
@@ -278,10 +285,35 @@
     if (!s.activation.actionUsed) for (const a of attacks(s).filter(a => a.kill > 0 || a.dmg >= .5).slice(0, 2)) { const p = attempt(() => play(s, [a.cmd], { cover: .9 })); if (p) out.push({ do: a.cmd, why: "attack", text: results(s, p).join(" · ") }); }
     return out;
   }
-  function describe(s, r, id, more) {
+  const goal = c => c.at(-1).split("+")[0].split("/")[1], garrisonShot = c => c.at(-1).startsWith("atk:") && /-g\d+$/.test(goal(c));
+  // What the end of a line prepares, if nobody moves: units it can hit and Objectives it can contest with its next Advance.
+  const nextHits = st => S.at(st, u => S.reachAttacks(u).filter(a => a.target.weapons));
+  const nextFlags = st => S.at(st, u => { const hexes = [[u.q, u.r], ...[...E.reachable(st, u, 3 + (u.upgrades?.speed || 0) + (u.movementBonus || 0)).keys()].map(k => k.split(",").map(Number))], near = E.supplyScenario(st) ? 0 : 1;
+    return st.objectives.filter(o => !o.carrierId && hexes.some(([q, r]) => E.distance({ q, r }, o) <= near)).map(o => `${o.id}(${E.objectiveVp(o)}VP,${o.owner ? o.owner === S.team ? "ours" : "enemy" : "open"})`); });
+  // The gained Energy, named by what it can now pay for.
+  function pays(st) { const u = me(st), had = me(S.base()).energy, names = u.energy > had ? Object.values(u).filter(x => x?.name && x.energy > had && x.energy <= u.energy).map(x => x.name) : []; return names.length ? `${u.energy} Energy pays for ${names.join(", ")}` : ""; }
+  function prepares(st) {
+    const hits = nextHits(st).sort((a, b) => b.killChance - a.killChance || b.expectedDamage - a.expectedDamage).slice(0, 2).map(a => `${a.target.id} HP${a.target.hp} with ${a.weapon.name} ~${(+a.expectedDamage || 0).toFixed(1)} dmg, kill ${pct(a.killChance || 0)}`), flags = nextFlags(st);
+    return `prepares for the next activation (if nobody moves): ${[hits.length ? `can hit ${hits.join(" / ")}` : "no enemy unit in reach", flags.length ? `can contest ${flags.join(", ")}` : "no Objective in reach", pays(st)].filter(Boolean).join("; ")}`;
+  }
+  // What a Garrison shot costs: listed routes that take the same Garrison, or end on the same hex, and act again sooner.
+  function cheaper(s, r, u, chosen) {
+    if (!garrisonShot(r.cmds)) return "";
+    const best = {};
+    chosen.forEach((x, i) => {
+      const v = x.leaves.map(l => me(l.state)).find(alive); if (!v || v.nextAt >= u.nextAt) return;
+      const how = goal(x.cmds) === goal(r.cmds) ? "takes the same Garrison" : v.q === u.q && v.r === u.r ? "ends on the same hex" : "";
+      if (how) best[how] ||= `R${i + 1} ${how} and acts again ${u.nextAt - v.nextAt} tick${u.nextAt - v.nextAt > 1 ? "s" : ""} sooner`;
+    });
+    return Object.values(best).join("; ");
+  }
+  function describe(s, r, id, more, chosen) {
     const live = r.leaves.filter(l => alive(me(l.state))), end = live[0], u = end && me(end.state), t = main(r, s);
     const line = [`${id} [${r.why.join("; ")}] ${r.cmds.join(" ; ")}`, ...results(s, r)];
-    if (u) line.push(`you end at ${at(r.risk)}`, `next activation tick ${u.nextAt}`);
+    if (u) line.push(`you end at ${at(r.risk)}`, `costs TL${u.nextAt - me(s).nextAt}, next activation tick ${u.nextAt}`);
+    const first = u ? end.state.units.filter(x => x.team !== S.team && x.nextAt <= u.nextAt).sort((a, b) => a.nextAt - b.nextAt) : []; if (first.length) line.push(`the enemy acts before that: ${first.map(x => `${x.id}@${x.nextAt}`).join(", ")}`);
+    const save = u && cheaper(s, r, u, chosen); if (save) line.push(save);
+    if (u && more) line.push(prepares(end.state));
     const dies = r.leaves.reduce((n, l) => n + (alive(me(l.state)) ? 0 : l.p), 0); if (dies > .005) line.push(`YOU DIE ${pct(dies)}`);
     const cut = r.leaves.filter(l => l.stop && l.stop.why !== "over"); if (cut.length) line.push(`${pct(cut.reduce((n, l) => n + l.p, 0))} of the time "${r.cmds[cut[0].stop.i]}" has no legal target left`);
     finishers(s, r).forEach(x => line.push(x));
@@ -290,7 +322,7 @@
     const spare = [...new Set(r.offers.flatMap(o => o.keys.map(k => withPlus(["x"], { ...o, at: 0 }, k).slice(1))))].filter(x => !r.cmds.some(c => c.includes(x)));
     if (spare.length) line.push(`the attack could also take ${spare.slice(0, 5).join(" ")}`);
     const out = { id, cmds: r.cmds, text: line.join(" | "), target: t, tick: u?.nextAt, no: declined(r.offers) };
-    if (r.asks.length) out.picks = r.asks.map(a => picks(s, r, a, more)).filter(x => x.options.length);
+    if (r.asks.length) out.picks = r.asks.filter(a => a.p > .005).map(a => picks(s, r, a, more)).filter(x => x.options.length);
     if (more) {
       const dead = l => t && !alive(unitOf(l.state, t)), killed = live.find(dead), hurt = live.find(l => !dead(l));
       const a = killed && after(killed), b = hurt && after(hurt);

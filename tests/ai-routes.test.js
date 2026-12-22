@@ -54,6 +54,18 @@ test("The AI's own command ids are played before they are used; an impossible on
   assert.match(check([ATK,'pick:0,0']).error,/not offered/);assert.match(check(['atk:sword/x']).error,/no weapon "sword"/);
   assert.equal(check([ATK]).error,undefined);
 });
+// Game 2026-12-23 00:58-01:02: three units in a row shot 2 VP Garrisons; the list was mostly Garrison shots and never said what they cost or what the other lines build.
+test('Garrison shots: at most two, with their Timeline price; lines that build the next activation say what they prepare',()=>{
+  const body=JSON.parse(board(ctx,{fed:['unicorn-gundam','aerial','pa-gundam'],zeon:['gundam-vidar','red-comet-zaku','pa-gundam'],active:'unicorn-gundam',hand:['target-reacquisition'],map:'sleeping-leviathan',unit:{nextAt:9,upgrades:{shield:0,speed:0,strength:2}},
+    place:{'unicorn-gundam':[12,3],aerial:[1,7,{nextAt:9,hp:4}],'z:gundam-vidar':[13,10,{nextAt:11}],'z:red-comet-zaku':[0,7,{nextAt:10}],'z:pa-gundam':[7,5,{nextAt:10}]}}));
+  body.state.currentTick=9;for(const t of [body.teams['custom-1'],body.teams['custom-1'].custom,body.teams['custom-1'].team])if(t?.deck)t.deck[0]='target-reacquisition';body.state.garrisons.forEach(g=>{g.team=g.team==='fed'?'zeon':'fed';});S.load(JSON.stringify(body),'fed');
+  const list=routes(),all=list.map(r=>r.text).join('\n'),shots=list.filter(r=>/^(mv:\S+ )?atk:\S*-g\d+$/.test(r.cmds.join(' ')));
+  assert(shots.length&&shots.length<=2,all);assert(shots.every(r=>/\[only a Garrison\]/.test(r.text)&&!r.picks?.length),'named for what it is; no reroll once the roll destroyed it');
+  assert(list.some(r=>/costs TL4, next activation tick 13 \| the enemy acts before that: .*@10.*gundam-vidar-zeon-\d@11/.test(r.text)),all);
+  assert(list.some(r=>/wait within reach of obj-\d/.test(r.text)&&/energize$/.test(r.cmds.at(-1))),all);
+  assert(list.every(r=>/prepares for the next activation/.test(r.text)),all);assert(/1 Energy pays for Psycho-Frame Synchrony/.test(all),all);
+  assert(list.some(r=>/beam-magnum\/pa-gundam-zeon-3/.test(r.cmds.at(-1))&&/target-reacquisition/.test(JSON.stringify(r.picks||[]))),'the reroll is still offered against a unit');
+});
 test('A route id is read with or without the text of its line behind it',()=>{
   const src=require('fs').readFileSync(require('path').join(__dirname,'../game.js'),'utf8'),at=src.indexOf('  function aiReadAnswer('),read=new Function(src.slice(at,src.indexOf('\n  }\n',at)+5)+'return aiReadAnswer')();
   const list={routes:[{id:'R1',cmds:['energize']},{id:'R10',cmds:['mv:5,5','energize']}]};
