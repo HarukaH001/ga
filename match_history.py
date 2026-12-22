@@ -124,7 +124,7 @@ def guess_players(users):
     first_guest = min((u.get("created") or "" for u in users if u.get("role") != "owner"), default="9999")
     with db() as con:
         owned = {}
-        for r in con.execute("SELECT pid,value FROM kv WHERE value IS NOT NULL AND key NOT IN ('ga-volume-v1','ga-play-v1','ga-ai-style-v1','ga-language','ga-save-v1','ga-train-v1')"):
+        for r in con.execute("SELECT pid,value FROM kv WHERE value IS NOT NULL AND key NOT IN ('ga-volume-v1','ga-play-v1','ga-ai-style-v1','ga-language','ga-save-v1','ga-train-v1','ga-replay-v1')"):
             owned.setdefault(r["pid"], []).extend(_teams(r["value"]))
         rows = con.execute("SELECT id,saved,record FROM games WHERE pid IS NULL").fetchall()
     done = []
@@ -152,8 +152,8 @@ def listing(limit=200, me=None):
     """Everyone's games, newest first. me: the viewer's player id, so their own games get mine=True (pids stay on the server)."""
     with db() as con:
         rows = con.execute("SELECT id,saved,mode,ai_mode,model,scenario,winner,fed_name,zeon_name,fed_player,zeon_player,fed_vp,zeon_vp,pid,player_name, "
-                           "json_extract(record,'$.usage.total') AS tokens, json_extract(record,'$.usage.cost') AS cost, json_extract(record,'$.training') AS training FROM games ORDER BY saved DESC LIMIT ?", (limit,)).fetchall()
-    return [{"id": r["id"], "playerName": r["player_name"], "tokens": r["tokens"], "cost": r["cost"], "mine": bool(me) and r["pid"] == me, "saved": r["saved"], "mode": r["mode"], "aiMode": r["ai_mode"], "model": r["model"], "scenarioName": r["scenario"], "winner": r["winner"], "training": bool(r["training"]),
+                           "json_extract(record,'$.usage.total') AS tokens, json_extract(record,'$.usage.cost') AS cost, json_extract(record,'$.training') AS training, json_extract(record,'$.recovered') AS recovered FROM games ORDER BY saved DESC LIMIT ?", (limit,)).fetchall()
+    return [{"id": r["id"], "playerName": r["player_name"], "tokens": r["tokens"], "cost": r["cost"], "mine": bool(me) and r["pid"] == me, "saved": r["saved"], "mode": r["mode"], "aiMode": r["ai_mode"], "model": r["model"], "scenarioName": r["scenario"], "winner": r["winner"], "training": bool(r["training"]), "recovered": bool(r["recovered"]),
              "vp": {"fed": r["fed_vp"], "zeon": r["zeon_vp"]},
              "sides": {"fed": {"name": r["fed_name"], "player": r["fed_player"]}, "zeon": {"name": r["zeon_name"], "player": r["zeon_player"]}}} for r in rows]
 
@@ -174,7 +174,7 @@ def add_events(events, limit=500):
 
 # Only these browser keys follow the account: the 5 team slots, their drafts, 3/9 picks, the Challenger Cup pool.
 # Must match SYNCED in sync.js: teams, picks and the player's settings.
-KV_KEY = re.compile(r"ga-custom-(slot|draft)-v1:[0-4]|ga-custom-pick-v1:(cc-(p[12]-)?)?[0-4]|ga-cc-pool-v1|ga-volume-v1|ga-play-v1|ga-ai-style-v1|ga-language|ga-pick-presets-v1|ga-save-v1|ga-train-v1")
+KV_KEY = re.compile(r"ga-custom-(slot|draft)-v1:[0-4]|ga-custom-pick-v1:(cc-(p[12]-)?)?[0-4]|ga-cc-pool-v1|ga-volume-v1|ga-play-v1|ga-ai-style-v1|ga-language|ga-pick-presets-v1|ga-save-v1|ga-train-v1|ga-replay-v1")
 
 
 def kv_get(pid, since=0):

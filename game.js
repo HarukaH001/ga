@@ -107,7 +107,7 @@
   window.addEventListener("focus", musicBack);
   let losInspection = { enabled:false };
   // Game save + TRAINING (see packGame below); declared here because resetGame/renderAll use them.
-  const SAVE_KEY="ga-save-v1",MAX_UNDO=60,MAX_PINS=8;
+  const SAVE_KEY="ga-save-v1",REPLAY_KEY="ga-replay-v1",REPLAY_SAVE_MAX=590000,MAX_UNDO=60,MAX_PINS=8;
   let trainingNext=false,undoStack=[],pins=[],idleTimer=0;
   const packReplacer=(k,v)=>v instanceof Set?{__set:[...v]}:v instanceof Map?{__map:[...v]}:v;
   const unpackReviver=(k,v)=>v&&typeof v==="object"&&!Array.isArray(v)&&Object.keys(v).length===1?("__set" in v?new Set(v.__set):"__map" in v?new Map(v.__map):v):v;
@@ -2197,7 +2197,7 @@
       state.winner=E.winnerByVp(state);
       replayBuf.push({n:(state.history||[]).length,body:packGame(),final:true});
       state.status="finished";
-      try{localStorage.removeItem(SAVE_KEY);localStorage.removeItem(TRAIN_KEY);}catch(_){/* private mode */}
+      try{localStorage.removeItem(SAVE_KEY);localStorage.removeItem(TRAIN_KEY);localStorage.removeItem(REPLAY_KEY);}catch(_){/* private mode */}
       addLog(`จบ Phase ${scoredPhase}: คิดคะแนน Objective ครบแล้ว`);
       const winnerTitle=`${teamName(state.winner)} WINS`;
       updatePhaseTransition({eyebrow:"MISSION COMPLETE",title:winnerTitle,subtitle:`${teamMeta("fed").short} ${state.vp.fed} VP  •  ${teamMeta("zeon").short} ${state.vp.zeon} VP`,winner:state.winner});
@@ -2359,6 +2359,7 @@
     state = E.setupGame(RND,matchFactions);
     state.aiMode = matchMode==="ai"?matchAiMode:"normal";
     state.training=trainingNext;state.startedAt=Date.now();
+    if(!CMD.replay){ replayBuf=[]; CMD.on=true; CMD.replay=false; CMD.log=[]; CMD.tape=[]; CMD.ti=0; }
     undoStack=[];pins=[];
     lastDice = null;
     mode = null;
@@ -6866,6 +6867,7 @@
     const body=packGame();
     replayPush(body);
     try{localStorage.setItem(SAVE_KEY,JSON.stringify({at:Date.now(),body,idle}));}catch(_){/* full or private mode */}
+    persistReplay();
     persistTraining();
   }
   // TRAINING history follows the save too (user 2026-12-19): ga-train-v1 holds the UNDO points and SNAPs of the saved game,
@@ -6906,6 +6908,38 @@
       pins=t.pins||[];
       if(state)renderTraining();
     }catch(_){/* unreadable: start this device's undo fresh */}
+  }
+  // The replay snapshots and the command/dice tape must travel WITH the save: CONTINUE on this or
+  // another device resumes the full history, not just snapshots created after the reload. Stored
+  // gzipped in its own synced key (same 600k server limit as TRAIN), tied to state.startedAt.
+  let replayWrite=Promise.resolve();
+  function persistReplay() {
+    if(!state||state.status!=="playing"||replayMode)return;
+    const payload={id:state.startedAt,replay:replayBuf.slice(),commands:CMD.log.slice(),rand:CMD.tape.slice()};
+    replayWrite=replayWrite.then(async()=>{
+      let p=payload;
+      for(let i=0;i<8;i++){
+        const text=await gzipText(JSON.stringify(p),"gzip");
+        if(text.length<=REPLAY_SAVE_MAX){try{localStorage.setItem(REPLAY_KEY,text);}catch(_){/* full or private mode */}return;}
+        const r=p.replay;
+        if(i>=2&&!p.commands.length&&!p.rand.length&&r.length<=1)break;
+        p={...p,replay:r.length>1?r.filter((_,k)=>k%2===0||k===r.length-1):r,commands:i<2?p.commands:[],rand:i<2?p.rand:[]};
+      }
+      try{localStorage.removeItem(REPLAY_KEY);}catch(_){/* ignore */}
+    }).catch(()=>{});
+  }
+  async function loadReplaySave(id) {
+    try{
+      const text=localStorage.getItem(REPLAY_KEY);if(!text||id==null)return false;
+      const t=JSON.parse(await gzipText(text,"gunzip"));
+      if(!t||String(t.id)!==String(id)||!Array.isArray(t.replay))return false;
+      replayBuf=t.replay.filter(entry=>entry&&typeof entry.body==="string");
+      CMD.on=true;CMD.replay=false;
+      CMD.log=Array.isArray(t.commands)?t.commands.slice():[];
+      CMD.tape=Array.isArray(t.rand)?t.rand.slice():[];
+      CMD.ti=CMD.tape.length;
+      return true;
+    }catch(_){return false;}
   }
   addEventListener("pagehide",persistTraining);
   document.addEventListener("visibilitychange",()=>{if(document.hidden)persistTraining();});
@@ -7015,7 +7049,11 @@
     let btn=$("#title-continue");const s=savedGame();
     if(!s){btn?.remove();return;}
     if(!btn){btn=document.createElement("button");btn.id="title-continue";btn.type="button";btn.className="action-btn title-continue";nav.insertBefore(btn,$("#title-play")?.nextSibling||null);
-      btn.addEventListener("click",()=>{const cur=savedGame();if(!cur||!document.body.classList.contains("title-active"))return;SFX.unlock();SFX.menuConfirm();TitleBGM.stop();restoreGame(cur.body,{fromTitle:true,idle:cur.idle});if(cur.g.state.training)loadTraining(cur.body);});}
+      btn.addEventListener("click",async()=>{const cur=savedGame();if(!cur||!document.body.classList.contains("title-active"))return;SFX.unlock();SFX.menuConfirm();TitleBGM.stop();
+        const restoredReplay=await loadReplaySave(cur.g.state.startedAt);
+        restoreGame(cur.body,{fromTitle:true,idle:cur.idle});
+        if(!restoredReplay){replayBuf=[];CMD.on=true;CMD.replay=false;CMD.log=[];CMD.tape=[];CMD.ti=0;}
+        if(cur.g.state.training)loadTraining(cur.body);});}
     const st=s.g.state,name=f=>D.teams?.[f]?.short||s.g.teams?.[f]?.team?.short||f,m=s.g.match;
     btn.textContent=`⏵ CONTINUE · เล่นต่อ — ${name(m.matchFactions.fed)} ${st.vp.fed} : ${st.vp.zeon} ${name(m.matchFactions.zeon)} · P${st.phase} R${st.round}${st.training?" · TRAINING":""}`;
   }

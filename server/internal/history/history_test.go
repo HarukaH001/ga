@@ -205,6 +205,25 @@ func TestListingRowShape(t *testing.T) {
 	}
 }
 
+// TestListingRecoveredFlag: recovered records carry recovered:true in record JSON and the
+// listing exposes it so the HISTORY row shows the กู้คืน badge / dash instead of "?" scores.
+func TestListingRecoveredFlag(t *testing.T) {
+	s := newStore(t)
+	rec := fullRecord()
+	rec["recovered"] = true
+	rec["vp"] = map[string]any{"fed": nil, "zeon": nil}
+	gid := s.Save(rec, nil, map[string]string{"id": "p1", "name": "Ami"})
+	rows := s.Listing(200, "p1")
+	if len(rows) != 1 || rows[0].ID != gid || !rows[0].Recovered {
+		t.Fatalf("recovered flag missing from listing: %+v", rows)
+	}
+	b, _ := json.Marshal(rows)
+	var js []map[string]any
+	if err := json.Unmarshal(b, &js); err != nil || js[0]["recovered"] != true {
+		t.Fatalf("recovered must be exposed in JSON: %s %v", b, err)
+	}
+}
+
 // TestListingNullColumnsSurvives: the #121 fix — rows with NULL columns (legacy import, partial
 // records) must all come back as valid JSON with the nested vp/sides shape, none dropped.
 func TestListingNullColumnsSurvives(t *testing.T) {
@@ -401,6 +420,19 @@ func TestKVRoundTrip(t *testing.T) {
 	}
 	if _, err := s.KVPut("", map[string]any{"ga-language": "en"}); err == nil {
 		t.Fatal("empty pid accepted")
+	}
+}
+
+// TestKVReplayKey: the save/continue replay+command stash is synced like the save and train keys.
+func TestKVReplayKey(t *testing.T) {
+	s := newStore(t)
+	rev, err := s.KVPut("p1", map[string]any{"ga-save-v1": "zSAVE", "ga-replay-v1": "zREPLAY"})
+	if err != nil || rev != 1 {
+		t.Fatalf("ga-replay-v1 must be an accepted synced key: rev=%d err=%v", rev, err)
+	}
+	res := s.KVGet("p1", 0)
+	if res.Items["ga-replay-v1"] != "zREPLAY" || res.Items["ga-save-v1"] != "zSAVE" {
+		t.Fatalf("replay key round-trip: %+v", res)
 	}
 }
 
