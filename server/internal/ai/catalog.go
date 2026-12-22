@@ -6,6 +6,7 @@ package ai
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"io"
@@ -38,6 +39,7 @@ type Catalog struct {
 	aaDefaults string // aa-defaults.json (shipped slug aliases + default scores)
 	aaFetch    bool   // SetAADefaults turns the daily leaderboard fetch on (main wires it; tests stay offline)
 	http       *http.Client
+	failed     map[string]time.Time // provider -> last failed model-list fetch (guarded by mu)
 }
 
 func NewCatalog(modelsPath, aaPath string) *Catalog {
@@ -116,8 +118,17 @@ func (c *Catalog) models(keys map[string]string, costCap bool) map[string][]stri
 		default:
 			stale = stale || len(hit.Models) == 0
 		}
-		if stale {
-			if res, err := c.fetchModels(p, key); err == nil && res != nil {
+		// every status call comes through here: an unreachable provider (sleeping Ollama host, dead
+		// key) must not be retried on each one, the AI switch popup waited out the 30 s timeout.
+		if stale && time.Since(c.failed[p]) > 5*time.Minute {
+			res, err := c.fetchModels(p, key)
+			if err != nil {
+				if c.failed == nil {
+					c.failed = map[string]time.Time{}
+				}
+				c.failed[p] = time.Now()
+			}
+			if err == nil && res != nil {
 				if p == "openrouter" {
 					hit.Catalog = res.entries
 				} else if p == "deepinfra" || p == "openrouter-play" {
@@ -250,7 +261,13 @@ type fetchResult struct {
 
 func (c *Catalog) fetchModels(provider, key string) (*fetchResult, error) {
 	get := func(url2 string, headers map[string]string) (map[string]any, error) {
-		req, _ := http.NewRequest(http.MethodGet, url2, nil)
+		ctx := context.Background()
+		if provider == "ollama" { // on the LAN: answers at once or is asleep
+			var cancel context.CancelFunc
+			ctx, cancel = context.WithTimeout(ctx, 3*time.Second)
+			defer cancel()
+		}
+		req, _ := http.NewRequestWithContext(ctx, http.MethodGet, url2, nil)
 		for k, v := range headers {
 			req.Header.Set(k, v)
 		}
@@ -675,6 +692,7 @@ func (c *Catalog) Refresh(provider, key string) {
 	defer c.mu.Unlock()
 	f := c.load()
 	delete(f, provider)
+	delete(c.failed, provider)
 	c.save(f)
 	_ = key
 }

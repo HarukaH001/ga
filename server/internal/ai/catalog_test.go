@@ -350,3 +350,21 @@ func TestCatalogOllamaProbe(t *testing.T) {
 		t.Fatalf("Models(ollama) = %v", got["ollama"])
 	}
 }
+
+// A provider that does not answer is not refetched on every status call (slow AI switch popup).
+func TestModelsBacksOffAfterFailedFetch(t *testing.T) {
+	hits := 0
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hits++
+		w.WriteHeader(500)
+	}))
+	defer srv.Close()
+	dir := t.TempDir()
+	c := NewCatalog(filepath.Join(dir, "m.json"), filepath.Join(dir, "aa.json"))
+	keys := map[string]string{"OLLAMA_URL": srv.URL}
+	c.Models(keys)
+	c.ModelsAll(keys)
+	if hits != 1 {
+		t.Fatalf("hits = %d, want 1", hits)
+	}
+}
