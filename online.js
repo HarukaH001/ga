@@ -12,6 +12,7 @@
   let started = false, applying = false;
   let count = 0;            // inputs executed here; input n is the n-th click of the match
   let queue = new Map();    // n -> input still to replay
+  let mark = { n: -1, i: 0 };  // the last checkpoint: after how many clicks, and which one of those (the Timeline can move on with no click)
   let hashes = {}, hostSnap = null, resynced = -1, snapSeen = -1, waitSince = 0, pollTimer = 0, sending = Promise.resolve();
 
   async function api(path, body) {
@@ -156,7 +157,7 @@
   // ---------- match ----------
   function stop(forget) {
     clearTimeout(pollTimer);
-    room = null; started = false; preparing = false; shown = ""; count = 0; queue = new Map(); hashes = {}; hostSnap = null; resynced = -1; snapSeen = -1;
+    room = null; started = false; preparing = false; shown = ""; count = 0; queue = new Map(); hashes = {}; mark = { n: -1, i: 0 }; hostSnap = null; resynced = -1; snapSeen = -1;
     delete document.body.dataset.onlineSeat;
     bar.hidden = true;
     if (forget) remember();
@@ -168,7 +169,7 @@
   function begin(state) {
     const factions = { fed: faction("fed", state.fed), zeon: faction("zeon", state.zeon) };
     const snap = state.snap;
-    if (snap) { count = snap.n; snapSeen = snap.n; hostSnap = snap; resynced = snap.n; queue = new Map(); }
+    if (snap) { count = snap.n; snapSeen = snap.n; hostSnap = snap; resynced = snap.hash; queue = new Map(); rewind(snap); }
     started = true;
     remember();
     hide();
@@ -204,26 +205,32 @@
     bar.textContent = `ห้อง ${room.code} · คุณคือ ${room.seat === "fed" ? "PLAYER 1" : "PLAYER 2"} · ${turn}${peerGone ? " · เพื่อนหลุดการเชื่อมต่อ" : ""}`;
   }
 
-  // The guest follows the host whenever their positions at the same click differ.
+  // Which checkpoint after click n: "i-position:rng". Restoring a snapshot runs its checkpoint again, under the same i.
+  const rewind = snap => { mark = { n: snap.n, i: parseInt(snap.hash, 10) - 1 }; };
+
+  // The guest follows the host whenever their positions at the same checkpoint differ.
   function compare() {
-    if (!hostSnap || room?.seat !== "zeon" || hostSnap.n === resynced) return;
-    const here = hashes[hostSnap.n];
+    if (!hostSnap || room?.seat !== "zeon" || hostSnap.hash === resynced) return;
+    const here = hashes[hostSnap.n]?.[parseInt(hostSnap.hash, 10)];
     if (!here || here === hostSnap.hash) return;
-    resynced = count = hostSnap.n; hashes = {}; queue = new Map();
+    resynced = hostSnap.hash; count = hostSnap.n; hashes = {}; queue = new Map(); rewind(hostSnap);
     G().resync(hostSnap.body, hostSnap.rng);
   }
 
   globalThis.GA_ONLINE = {
     checkpoint(position, body, rng) {
       if (!room) return;
-      const h = `${hash(position)}:${rng}`;
-      hashes[count] = h;
+      mark = { n: count, i: mark.n === count ? mark.i + 1 : 0 };
+      const h = `${mark.i}-${hash(position)}:${rng}`;
+      (hashes[count] ||= [])[mark.i] = h;
       if (room.seat === "fed") {
         const snap = { code: room.code, seat: "fed", n: count, hash: h, rng, body };
         sending = sending.then(() => api("/api/room/snap", snap)).catch(() => { /* the next activation sends another */ });
-      } else compare();
+      } else queueMicrotask(compare);  // never restore from inside the activation start that called us
     },
     left() { if (started) stop(true); },
+    // For tests/e2e/online-replay.spec.mjs: how many clicks this browser has sent or replayed.
+    applied: () => (started && !queue.size ? count : -1),
   };
 
   function send(n, input) {
