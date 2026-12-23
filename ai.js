@@ -134,6 +134,7 @@
     return { score, action: bestAction, objective: bestObjective, value: bestValue };
   }
 
+  const rollCache = new Map();
   function attackOutcomeStats(state, unit, target, weapon, engine) {
     const accuracy = engine.attackAccuracy(state,unit,target,weapon);
     const critFloor = Number.isFinite(unit.critFloorOverride)?unit.critFloorOverride:(unit.critBoost || (unit?.originalId||unit?.id) === "wing-zero-ew" || ((unit?.originalId||unit?.id) === "guncannon" && sumUpgrades(unit) >= 2)) ? 7 : 9;
@@ -169,7 +170,11 @@
       }
       return dist;
     };
-    let distribution = rollDistribution(dice);
+    // The rolls depend only on these; one AI turn asks for the same few thousands of times. Never change a stored list.
+    const disarmed=!!unit.statuses?.disarm,rollKey=[dice,hitFaces,criticalFaces,(unit?.originalId||unit?.id)==="gundam",weapon.critical==="extraDice2",disarmed].join("|");
+    let distribution = rollCache.get(rollKey);
+    if (!distribution) {
+    distribution = rollDistribution(dice);
 
     // Runtime order: Newtype Instincts resolves immediately after the initial roll.
     // The AI always rerolls one Miss when Gundam has one, so model that exact choice.
@@ -204,7 +209,6 @@
       distribution=combined;
     }
 
-    const disarmed=!!unit.statuses?.disarm;
     if(disarmed){
       // Disarm rerolls every Hit and Critical after attacker After-Attack-Roll effects have
       // resolved, with the same accuracy/critical thresholds. Critical effects are disabled below.
@@ -219,6 +223,9 @@
         }
       }
       distribution=resolved;
+    }
+    distribution=[...distribution].map(([key,probability])=>[...key.split(",").map(Number),probability]);
+    rollCache.set(rollKey,distribution);
     }
 
     const hp = Math.max(1, Number(target.hp) || 1);
@@ -239,8 +246,7 @@
     let fractureChance = 0;
     const takenDist = new Array(hp + 1).fill(0); // takenDist[d] = P(takes d), last slot = P(takes >= hp)
 
-    for (const [key, probability] of distribution) {
-      const [hits, criticals] = key.split(",").map(Number);
+    for (const [hits, criticals, probability] of distribution) {
       const criticalEffectsActive=criticals>0&&!disarmed;
       let incoming = Math.max(0,hits + criticals + objectiveBonus+adjacentBonus+Math.max(0,Number(weapon.flatDamageBonus)||0)+Math.max(0,unit.tempDamage||0));
       if (criticalEffectsActive) {

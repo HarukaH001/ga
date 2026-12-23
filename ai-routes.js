@@ -22,7 +22,7 @@
     try { return [{ cmd, res: S.command(s, cmd, options) }]; }
     catch (e) {
       if (e.kind !== "need" || depth > 4) { if (!e.kind) throw e; return []; }
-      return e.need.keys.flatMap(k => complete(s, join(cmd, k), options, room, depth + 1));
+      return (options.pick ? options.pick(e.need.keys) : e.need.keys).flatMap(k => complete(s, join(cmd, k), options, room, depth + 1));
     }
   }
   // Commands and cards playable now, each with its choices filled in, only those that really change something.
@@ -156,6 +156,27 @@
       if (stay) { const c = [...stay.n.cmds, stay.a.cmd]; if (!leave) add(c, only ? "only a Garrison" : "attack first, Advance still free after it"); }
       const combo = top(g.filter(x => !x.bare && legal(x.n)), net);
       if (combo && (!odds || value(combo) > value(odds) * 1.08 + .2 || net(combo) > net(odds) + .5)) put(combo, "combo");
+    }
+    // Enemies no line above is likely to defeat: a card that moves the unit first may (Crimson Execution, then the Bazooka). From the hexes
+    // nearest to that enemy, naming only it and the hexes beside it: every choice of such a card is far too many for the search.
+    const beaten = new Set([...groups.values()].flat().filter(x => x.a.kill >= .5).flatMap(x => x.a.on.split("+")));
+    for (const t of foes(s).filter(t => !beaten.has(t.id))) {
+      const gap = h => E.distance(h, t), hex = k => { const m = /^(\d+),(\d+)$/.exec(k); return m && { q: +m[1], r: +m[2] }; };
+      const pick = keys => { const named = keys.filter(k => k === t.id), at = keys.filter(hex); return named.length ? named : at.length ? at.sort((a, b) => gap(hex(a)) - gap(hex(b))).slice(0, 3) : keys; };
+      const far = [];
+      for (const n of [start, ...places].filter(n => legal(n) && alive(me(n.state)) && gap(me(n.state)) <= 5).sort((a, b) => gap(me(a.state)) - gap(me(b.state))).slice(0, 4)) {
+        const ready = [n, ...S.at(n.state, u => S.commands(u)).flatMap(id => { const res = attempt(() => S.command(n.state, `cmd:${id}`, { cover: .9 })); return res ? [{ state: likely(res).state, cmds: [...n.cmds, `cmd:${id}`] }] : []; })];
+        for (const r of ready) for (const id of S.at(r.state, u => S.cards(u))) {
+          if (late(.6)) break;
+          for (const x of complete(r.state, `card:${id}`, { cover: .9, pick })) {
+            const st = likely(x.res).state, v = unitOf(st, t.id), u = me(st), u0 = me(r.state); if (!alive(u) || u.q === u0.q && u.r === u0.r) continue;
+            const a = alive(v) && top(attacks(st).filter(a => a.on === t.id), a => a.worth), v2 = worth(s, x.res) + (a ? a.worth : 0);
+            if (a || !alive(v) || v.hp < t.hp) far.push({ v: v2, cmds: [...r.cmds, x.cmd, ...(a ? [a.cmd] : [])] });
+          }
+        }
+      }
+      const tried = far.sort((a, b) => b.v - a.v).slice(0, 4).map(f => ({ f, run: late(.7) ? null : attempt(() => play(s, f.cmds, { cover: .9 })) })), go = top(tried.filter(x => x.run), x => worth(s, x.run))?.f || far[0];
+      if (go) add(go.cmds, `a card that moves you to ${t.id}`);
     }
     // Routes that do not attack, each with its own reason.
     const quiet = [start, ...places].filter(legal), end = [...first], calm = n => -n.risk.kill * 100 - n.risk.dmg;
