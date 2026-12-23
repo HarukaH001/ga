@@ -103,4 +103,7 @@ test('Just deployed with nothing in reach: the list still offers the way toward 
   const mv=list.find(r=>/^mv:/.test(r.cmds[0])).cmds[0],err=S.check(JSON.stringify(b),'fed',{do:[mv,'dash:99,99'],then:[]}).error;
   assert.match(err,new RegExp(`${mv.slice(3)} is where that step started.*stands at ${base.q},${base.r}; Advance can end on: .*only Advance \\+ Dash reaches: \\d+,\\d+ \\(mv:`),err);
 });
+test('A next-activation kill names what it pays (VP, and the flag it drops), so a set-up hit is not read as worth nothing',()=>{
+  char({hp:6});assert(routes().some(r=>/can hit gundam-vidar-zeon-2 HP\d+ with [^;]*kill [<>]?\d+% \(\+7 VP\)/.test(r.text)));
+});
 console.log(`${n} AI route checks passed`);
