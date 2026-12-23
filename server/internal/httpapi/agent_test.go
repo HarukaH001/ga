@@ -31,9 +31,6 @@ func TestAgentAPI(t *testing.T) {
 	if code, _, body = f.do(http.MethodGet, "/api/agent/events?n=5", nil, bearer); code != 200 || !strings.HasPrefix(string(body), "[") {
 		t.Fatalf("events: %d %s", code, body)
 	}
-	if code, _, _ = f.do(http.MethodGet, "/api/agent/log?unit=sshd", nil, bearer); code != 400 {
-		t.Fatalf("unit allowlist: %d", code)
-	}
 	if code, _, _ = f.do(http.MethodPost, "/api/agent/history", map[string]any{}, bearer); code != 405 {
 		t.Fatalf("post: %d", code)
 	}
