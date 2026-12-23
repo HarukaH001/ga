@@ -116,6 +116,11 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, map[string]any{"idle": idle, "remix": s.Remix, "client": s.ClientHash, "api": s.APIVer, "deprecatedLastUsed": s.deprecatedLastUsed()}, 200)
 		return
 	}
+	if strings.HasPrefix(path, "/api/agent") && agentAuthorized(r) {
+		w.Header().Set("x-robots-tag", "noindex, nofollow")
+		s.agentAPI(w, r, path)
+		return
+	}
 	user := s.Access.Lookup(r.Header.Get("cookie"))
 	s.Access.SetCurrent(deref(user))
 	w.Header().Set("x-robots-tag", "noindex, nofollow")

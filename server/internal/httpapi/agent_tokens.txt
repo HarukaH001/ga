@@ -1,0 +1,4 @@
+# Read-only agent tokens for /api/agent/* (sha256 hex of the token, one per line).
+# Only the hash lives here (the repo is mirrored to a public fork); the token itself is kept in
+# the Claude project's private files. Rotate: add a new hash, merge, delete the old line.
+545af5b8c1d7e8fdc57238e1d29bf8748e05f6aa6b166a2f1bbaac15e963f2c9
