@@ -386,10 +386,18 @@
     const run = (at, cmd, picks) => {
       let res;
       try { res = S.command(at, cmd, { cover: .9, max: 60, picks }); }
-      catch (e) { if (!e.kind) throw e; throw bad(e.kind === "need" ? `"${cmd}" must also name ${e.message}: add /${e.need.keys.slice(0, 30).join(" or /")}` : e.message.startsWith(cmd) ? e.message : `"${cmd}": ${e.message}`); }
+      catch (e) { if (!e.kind) throw e; const why = e.kind === "need" ? `"${cmd}" must also name ${e.message}: add /${e.need.keys.slice(0, 30).join(" or /")}` : e.message.startsWith(cmd) ? e.message : `"${cmd}": ${e.message}`; throw bad(/^(mv|dash):/.test(cmd) ? `${why}. ${me(at).q},${me(at).r} is where that step started. From the start of this activation: ${where(s.activation.advanced ? at : s)}` : why); }
       for (const k of picks) if (!res.asks.some(a => a.keys.includes(k))) throw bad(`"pick:${k}" is not offered during "${cmd}"${res.asks.length ? `; offered: ${res.asks.map(a => `${a.label}: ${a.keys.slice(0, 20).join(" ")}`).join("; ")}` : ""}`);
       declined(res.offers).forEach(n => no.add(n));
       return res;
+    };
+    // A refused move says where the unit stood and every hex it can really end on (terrain and elevation counted), so a second try is not a guess.
+    const where = st => {
+      const u = me(st), keys = (x, c) => { try { S.command(x, c); return []; } catch (e) { return e.need?.keys || []; } }, out = [`${u.name} stands at ${u.q},${u.r}`];
+      if (st.activation.advanced) return [...out, `Dash from there can end on: ${keys(st, "dash").join(" ") || "none"}`].join("; ");
+      const adv = keys(st, "mv"), ends = new Map();
+      for (const m of moves(st)) for (const k of keys(likely(m.res).state, "dash")) if (!ends.has(k) && !adv.includes(k)) ends.set(k, m.cmd);
+      return [...out, `Advance can end on: ${adv.join(" ") || "none"}`, `only Advance + Dash reaches: ${[...ends].slice(0, 40).map(([k, m]) => `${k} (${m} first)`).join(" ") || "none"}`].join("; ");
     };
     const last = steps => { const i = steps.findIndex(c => c === "end" || /^halt\b/.test(c)); return i < 0 ? steps : steps.slice(0, i + 1); };
     // from: {state, on}; parent: how the last command was played, so that a branch may begin with the picks made during it

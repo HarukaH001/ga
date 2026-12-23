@@ -99,5 +99,8 @@ test('Just deployed with nothing in reach: the list still offers the way toward 
   const base=ctx.GA_ENGINE.teamBases('fed')[0],dx=b.state.units.find(u=>u.id===b.state.activeUnitId);Object.assign(dx,{zone:'board',q:base.q,r:base.r,hasDeployed:true});
   S.load(JSON.stringify(b),'fed');const list=routes();
   assert(list.some(r=>/toward obj-/.test(r.text)),list.map(r=>r.text.slice(0,90)).join('\n'));
+  // A refused Dash names where it started and every hex the unit can really end on, with the Advance that gets there.
+  const mv=list.find(r=>/^mv:/.test(r.cmds[0])).cmds[0],err=S.check(JSON.stringify(b),'fed',{do:[mv,'dash:99,99'],then:[]}).error;
+  assert.match(err,new RegExp(`${mv.slice(3)} is where that step started.*stands at ${base.q},${base.r}; Advance can end on: .*only Advance \\+ Dash reaches: \\d+,\\d+ \\(mv:`),err);
 });
 console.log(`${n} AI route checks passed`);
