@@ -37,7 +37,7 @@ function harness(factions={fed:'white-devil',zeon:'zeon'}){
  // RND/cmdRecord are defined INSIDE the context so their Math binds to the context's Math,
  // which the tests override for deterministic rerolls (the game's slices now route all
  // randomness through RND — user 2026-12-20 command recording).
- vm.runInContext('this.RND=function(){return Math.random();};this.cmdRecord=function(){};this.CMD={on:false,replay:false,log:[],tape:[],ti:0,ci:0,cmds:[]};', c);
+ vm.runInContext('this.RND=function(){return Math.random();};this.cmdRecord=function(){};this.declareAttack=function(){};this.CMD={on:false,replay:false,log:[],tape:[],ti:0,ci:0,cmds:[]};', c);
  // The AI's choices all go through aiDecide; outside the invisible copy (HEADLESS) and with no AI command running (AIX) it is the built-in bot's pick.
  vm.runInContext('var HEADLESS=false,AIX=null;'+src.match(/  const aiKey=[^\n]+\n  const aiSlug=[^\n]+/)[0].replace(/const /g,'var '),c);
  c.load=(...names)=>{for(const name of names){const start=src.indexOf('  function '+name+'(');assert(start>=0,name);let end=src.indexOf('\n  function ',start+1);const asyncEnd=src.indexOf('\n  async function ',start+1);if(asyncEnd>=0&&asyncEnd<end)end=asyncEnd;vm.runInContext(src.slice(start,end),c);}};

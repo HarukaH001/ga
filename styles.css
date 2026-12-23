@@ -3362,3 +3362,8 @@ body[data-online-seat="fed"] #game-modal[data-private][data-owner="zeon"] .modal
 body[data-online-seat="zeon"] #game-modal[data-private][data-owner="fed"] .modal-card{visibility:hidden}
 body[data-online-seat="fed"] #game-modal[data-private][data-owner="zeon"]::after,
 body[data-online-seat="zeon"] #game-modal[data-private][data-owner="fed"]::after{content:"เพื่อนกำลังตัดสินใจ…";position:absolute;inset:auto 0 45%;text-align:center}
+
+/* The declared attack, over whatever popup is asking for a choice. */
+#attack-declared { position: fixed; top: max(6px, env(safe-area-inset-top)); left: 50%; transform: translateX(-50%); z-index: 10000; width: max-content; max-width: calc(100vw - 16px); padding: 6px 12px; border: 1px solid #d9b76a; border-radius: 6px; background: #101722; color: #fff; font-size: 13px; text-align: center; pointer-events: none; }
+#attack-declared:empty, body:not(:has(.overlay.show)) #attack-declared { display: none; }
+body:has(#attack-declared:not(:empty)) .overlay.show { padding-top: calc(62px + env(safe-area-inset-top)); }

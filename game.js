@@ -224,6 +224,14 @@
   function sidePalette(team) { return E.matchSidePalette(state?.factions||matchFactions,team); }
   function sideColor(team) { return SIDE_COLORS[sidePalette(team)]; }
   function addLog(message) { state.log.unshift(message); state.log = state.log.slice(0, 14); (state.history||=[]).push(`P${state.phase} R${state.round}: ${message}`); }
+  // Who is attacking whom with what: logged at declaration and kept on top of every popup until the next command,
+  // because the defender may have to choose before the dice (and before the hit is logged).
+  function declareAttack(attacker,targets,weapon){
+    let banner=$("#attack-declared");
+    if(!banner){if(!attacker)return;banner=document.createElement("div");banner.id="attack-declared";banner.dataset.noLocalize="";banner.setAttribute("role","status");document.body.appendChild(banner);}
+    banner.textContent=attacker?`⚔ ${attacker.name} → ${targets.map(t=>t.weapons?t.name:t.entityType==="rws"?t.name:"Garrison").join(", ")} · ${weapon.name} (S${weapon.strength})`:"";
+    if(attacker){addLog(banner.textContent);renderAll();}
+  }
   function totalUpgrades(unit) { return Object.values(unit.upgrades).reduce((a,b) => a+b, 0); }
   function getTactic(id,ownerTeam=null) {
     const card=D.tactics.find(item => item.id === id);
@@ -2461,7 +2469,7 @@
 
   function startActivation(first = false) {
     AIX=null;
-    state.uniCombatScopes=[];
+    state.uniCombatScopes=[];declareAttack(null);
     if (state.status !== "playing") return;
     checkpoint();  // nothing in flight here: the game save (CONTINUE on any device) is taken at every activation start
     dealPendingPhaseTwoTactics();  // guarantee: no activation in a new Phase starts before that Phase's draw
@@ -3621,6 +3629,7 @@
   function handleAction(action) {
     if(attackTargetingBusy)return;
     const unit=activeUnit(); if (!unit || mode) return;
+    declareAttack(null);
     if(movementDraft){
       if(action===movementDraft.movementType){openMovementDraft(unit);return;}
       commitMovementDraft(()=>handleAction(action));return;
@@ -4277,6 +4286,7 @@
     weapon.aoeTargets=targets;
     options=uniScopedOptions(attacker,targets,options);
     clearAdvanceUndo(attacker);
+    declareAttack(attacker,targets,weapon);
     if(options.onDeclare)options.onDeclare();
     if(!options.free){state.activation.actionUsed=true;payTimeline(attacker,Math.max(0,weapon.timeline-attacker.nextAttackDiscount));}
     attacker.nextAttackDiscount=0;
@@ -4375,6 +4385,7 @@
       if(!options.free){state.activation.actionUsed=true;payTimeline(attacker,Math.max(0,weapon.timeline-attacker.nextAttackDiscount));}
       attacker.nextAttackDiscount=0;attacker.lastShotBonus=false;
       if(weapon.id==="tail-blade")attacker.attackedWithTailBlade=true;
+      declareAttack(attacker,[garrison],weapon);
     }
     const garrisonPresent=()=>garrison.entityType==="rws"?garrison.zone==="board":state.garrisons.some(item=>item.id===garrison.id);
     if(weapon.preAttack==="pull1"&&!committedOptions.pullResolved){
@@ -4664,6 +4675,7 @@
       }
       attacker.nextAttackDiscount=0;
       if(weapon.id==="tail-blade")attacker.attackedWithTailBlade=true;
+      declareAttack(attacker,[defender],weapon);
     }
     if(weapon.preAttack==="pull1"&&!committedOptions.pullResolved){
       return beginPullToward(attacker,defender,()=>resolveAttack(attacker,defender,weapon,{...committedOptions,pullResolved:true}),weapon.name);
@@ -6990,7 +7002,7 @@
     clearAttackTargetingFx();
     document.querySelectorAll(".attack-targeting-fx,.combat-shot-fx,.combat-impact-fx,.combat-explosion-fx,.bazooka-bonus-fx,.unit-state-fx").forEach(node=>node.remove());
     {const diceOverlay=$("#dice-roll-overlay");if(diceOverlay){releaseResolutionModalLock(diceOverlay);diceOverlay.classList.remove("show");}}
-    closeModal();hidePhaseTransition();
+    closeModal();hidePhaseTransition();declareAttack(null);
     $("#pass-overlay")?.classList.remove("show");setPassControlLock(false);
     aiBusy=aiPerforming=aiResponsePending=aiEffectPending=aiAttackResolving=transitionBusy=claudeWaiting=false;aiPreferredTargetKey=null;
     document.body.classList.remove("claude-thinking");

@@ -1,0 +1,124 @@
+// Two recorded online matches, played again on two screens. The clicks are made as real DOM clicks on the
+// screen whose turn it is (so they go through the same record/send path as a player's finger), the other
+// screen replays them, and after every click both screens must show the same game and the same popup.
+// Run it before merging any change to game.js or online.js (about 20 minutes, so it is off unless asked for):
+//   ONLINE_REPLAY=1 npx playwright test online-replay --project=desktop
+// ONLINE_GAMES=4025 one game · ONLINE_LIMIT=60 first 60 clicks · ONLINE_CHAOS=0 no reloads.
+import { test, expect, devices } from "@playwright/test";
+import { readFileSync } from "node:fs";
+import { ownerSession } from "./helpers.mjs";
+
+const GAMES = (process.env.ONLINE_GAMES || "4025,7887").split(",");
+const CHAOS = Number(process.env.ONLINE_CHAOS ?? 40);   // reload one screen every N clicks (0 = never)
+const LIMIT = Number(process.env.ONLINE_LIMIT || 1e9);
+const load = code => JSON.parse(readFileSync(new URL(`../online-games/${code}.json`, import.meta.url)));
+
+// The room server (rooms.go), in memory.
+function fakeRoom(game) {
+  const room = { inputs: [], snap: null };
+  room.serve = async route => {
+    const url = new URL(route.request().url()), q = url.searchParams;
+    const body = route.request().method() === "POST" ? route.request().postDataJSON() : null;
+    const json = (value, status = 200) => route.fulfill({ status, json: value });
+    if (url.pathname === "/api/room/snap") { room.snap = { n: body.n, hash: body.hash, rng: body.rng, body: body.body }; return json({ ok: true }); }
+    if (url.pathname === "/api/room/input") {
+      if (body.n !== room.inputs.length + 1) return json({ error: "out of sync" }, 409);
+      room.inputs.push(body.data); return json({ ok: true });
+    }
+    const after = Number(q.get("after")), have = Number(q.get("snap"));
+    return json({ seed: game.seed, created: game.created, scenario: game.scenario, fed: game.fed_setup, zeon: game.zeon_setup, peerAge: 0,
+      inputs: room.inputs.map((d, i) => ({ n: i + 1, d })).slice(after), ...(room.snap && room.snap.n > have ? { snap: room.snap } : {}) });
+  };
+  return room;
+}
+
+// What both screens must agree on: the game itself and the popup that is up.
+const look = page => page.evaluate(() => {
+  const state = GA_BRIDGE.state(), modal = document.querySelector("#game-modal.show:not([data-local])");
+  return {
+    state: JSON.stringify(state, (k, v) => ["clock", "log", "history"].includes(k) ? undefined : v instanceof Set ? [...v].sort() : v),
+    popup: modal ? modal.textContent.replace(/\s+/g, " ").trim() : "",
+    dice: !!document.querySelector("#dice-roll-overlay.show"),
+    turn: GA_ONLINE_GAME.owner(),
+  };
+});
+const idle = (page, n) => page.waitForFunction(n => GA_ONLINE_GAME.ready() && GA_ONLINE.applied() === n && !GA_ONLINE_GAME.busy(), n, { timeout: 20_000, polling: 100 });
+
+// The click a player would make for a recorded input; false when that screen has nothing to click.
+const click = (page, input) => page.evaluate(at => {
+  let el;
+  if (at.card) el = document.querySelector(`#tactic-hand [data-card="${CSS.escape(at.card)}"]`);
+  else if (at.hex) el = document.querySelector(`#board [data-q="${at.hex[0]}"][data-r="${at.hex[1]}"]`);
+  else {
+    el = document.getElementById(at.a);
+    if (el && at.s) el = el.querySelectorAll(at.s)[at.i];
+    for (const i of at.p || []) el = el?.children[i];
+    const overlay = el?.closest(".overlay");
+    if (!el || el.disabled || (overlay && !overlay.classList.contains("show"))) return false;
+  }
+  if (!el) return false;
+  el.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
+  return true;
+}, input);
+
+test.skip(!process.env.ONLINE_REPLAY, "long: set ONLINE_REPLAY=1");
+
+for (const code of GAMES) {
+  test(`online match ${code}: both screens stay the same`, async ({ browser, baseURL }, info) => {
+    test.setTimeout(30 * 60_000);
+    const game = load(code), room = fakeRoom(game), errors = [], pages = {};
+    for (const seat of ["fed", "zeon"]) {
+      const context = await browser.newContext({ ...devices["Pixel 7"], baseURL, reducedMotion: "reduce" });
+      const page = await context.newPage();
+      await page.route("**/api/room**", room.serve);
+      page.on("pageerror", e => errors.push(`${seat}: ${e.message}`));
+      page.on("console", m => { if (/skipped input/.test(m.text())) errors.push(`${seat}: ${m.text()}`); });
+      await ownerSession(page);
+      await page.addInitScript(([code, seat]) => localStorage.setItem("ga-online-v1", JSON.stringify({ code, seat })), [code, seat]);
+      await page.goto(`/?rejoin=${code}`);
+      pages[seat] = page;
+    }
+    const both = () => Promise.all([look(pages.fed), look(pages.zeon)]);
+    const settle = async n => { await Promise.all([idle(pages.fed, n), idle(pages.zeon, n)]); };
+    await settle(0);
+
+    let used = 0;
+    const unplayable = [];
+    for (const [index, raw] of game.inputs.slice(0, LIMIT).entries()) {
+      const input = JSON.parse(raw), sent = room.inputs.length;
+      const [fed] = await both();
+      const actor = pages[fed.turn];
+      // A recording made by older code can hold a click this code no longer offers: count it, don't fail on it.
+      let played = false;
+      for (let attempt = 0; attempt < 10 && !played; attempt++) {
+        if (await click(actor, input)) {
+          try { await expect.poll(() => room.inputs.length, { timeout: 1000 }).toBeGreaterThan(sent); played = true; } catch { /* blocked: busy */ }
+        } else await actor.waitForTimeout(300);
+      }
+      if (!played) { unplayable.push(index + 1); if (unplayable.length > 30) break; continue; }
+      used++;
+      if (CHAOS && used % CHAOS === 0) {  // a player reloads: the screen rebuilds from the host's snapshot
+        const seat = used % (CHAOS * 2) ? "zeon" : "fed";
+        await settle(room.inputs.length);
+        await pages[seat].goto(`/?rejoin=${code}`);
+      }
+      const n = room.inputs.length;
+      let a, b;
+      try {
+        await settle(n);
+        await expect.poll(async () => { [a, b] = await both(); return JSON.stringify(a) === JSON.stringify(b); }, { timeout: 8000 }).toBe(true);
+      } catch (e) {
+        [a, b] = await both();
+        for (const [seat, page] of Object.entries(pages)) await info.attach(seat, { body: await page.screenshot(), contentType: "image/png" });
+        const diff = Object.keys(a).filter(k => a[k] !== b[k]).map(k => {
+          let i = 0; while (String(a[k])[i] === String(b[k])[i] && i < String(a[k]).length) i++;
+          return `${k}: PLAYER 1 …${String(a[k]).slice(Math.max(0, i - 60), i + 120)}…\n   PLAYER 2 …${String(b[k]).slice(Math.max(0, i - 60), i + 120)}…`;
+        });
+        throw new Error(`screens differ after click ${index + 1} ${raw}\n${diff.join("\n") || e.message}\n${errors.join("\n")}\nunplayable: ${unplayable}`);
+      }
+    }
+    console.log(`${code}: ${used}/${game.inputs.length} recorded clicks played, ${unplayable.length} unplayable ${unplayable.slice(0, 20)}`);
+    expect(errors).toEqual([]);
+    expect(used).toBeGreaterThan(Math.min(LIMIT, game.inputs.length) * 0.5);
+  });
+}
