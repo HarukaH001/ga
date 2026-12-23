@@ -306,7 +306,9 @@
   // The gained Energy, named by what it can now pay for.
   function pays(st) { const u = me(st), had = me(S.base()).energy, names = u.energy > had ? Object.values(u).filter(x => x?.name && x.energy > had && x.energy <= u.energy).map(x => x.name) : []; return names.length ? `${u.energy} Energy pays for ${names.join(", ")}` : ""; }
   function prepares(st) {
-    const hits = nextHits(st).sort((a, b) => b.killChance - a.killChance || b.expectedDamage - a.expectedDamage).slice(0, 2).map(a => `${a.target.id} HP${a.target.hp} with ${a.weapon.name} ~${(+a.expectedDamage || 0).toFixed(1)} dmg, kill ${pct(a.killChance || 0)}`), flags = nextFlags(st);
+    // A kill names what it pays, so a hit that sets one up reads as worth something and not as "dies 0%".
+    const pays4 = t => { const o = st.objectives.find(o => o.carrierId === t.id); return [`+${t.vp || 0} VP`, o ? `${o.id} drops` : ""].filter(Boolean).join(", "); };
+    const hits = nextHits(st).sort((a, b) => b.killChance - a.killChance || b.expectedDamage - a.expectedDamage).slice(0, 2).map(a => `${a.target.id} HP${a.target.hp} with ${a.weapon.name} ~${(+a.expectedDamage || 0).toFixed(1)} dmg, kill ${pct(a.killChance || 0)}${a.killChance >= .05 ? ` (${pays4(a.target)})` : ""}`), flags = nextFlags(st);
     return `prepares for the next activation (if nobody moves): ${[hits.length ? `can hit ${hits.join(" / ")}` : "no enemy unit in reach", flags.length ? `can contest ${flags.join(", ")}` : "no Objective in reach", pays(st)].filter(Boolean).join("; ")}`;
   }
   // What a Garrison shot costs: listed routes that take the same Garrison, or end on the same hex, and act again sooner.
