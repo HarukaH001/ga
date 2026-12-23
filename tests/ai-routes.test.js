@@ -33,6 +33,9 @@ test("Vidar: Hunter's Edge into a collision (3 damage) is offered, and Epyon's P
   open({fed:['gundam-vidar','aerial','unicorn-gundam'],zeon:['gundam-epyon','red-comet-zaku','pa-guntank'],active:'gundam-vidar',unit:{energy:2},place:{'gundam-vidar':[5,5],aerial:[5,7],'z:gundam-epyon':[5,4],'z:red-comet-zaku':[8,4]}});
   const hit=S.command(S.base(),'cmd:hunters-edge/5,3').leaves;assert.equal(hit.length,1);assert.equal(alive(hit[0].state,EPY).hp,12);
   assert(/hunters-edge\/(5,3|4,4)/.test(JSON.stringify(routes())),'the Push that ends in a collision is on the list');
+  // People play it from 0 Energy (online game 83-39, +10 VP on the last tick): Energize pays for it in the same activation.
+  open({fed:['gundam-vidar','aerial','unicorn-gundam'],zeon:['gundam-epyon','red-comet-zaku','pa-guntank'],active:'gundam-vidar',unit:{energy:0},place:{'gundam-vidar':[5,5],aerial:[5,7],'z:gundam-epyon':[5,4,{hp:3}],'z:red-comet-zaku':[8,4]}});
+  const paid=routes().find(r=>/energize cmd:hunters-edge/.test(r.cmds.join(' ')));assert(paid&&/gundam-epyon-zeon-1 HP3\/VP\d+: dies 100%/.test(paid.text),paid?.text);
   open({fed:['gundam-epyon','aerial','unicorn-gundam'],zeon:['red-comet-zaku','gundam-vidar','pa-guntank'],active:'gundam-epyon',unit:{energy:0},place:{'gundam-epyon':[7,8],aerial:[5,10],'unicorn-gundam':[6,9],'z:red-comet-zaku':[5,4],'z:gundam-vidar':[8,6,{hp:9}]}});
   const pulls=new Set(routes().flatMap(r=>/^atk:epyon-heat-rod\/gundam-vidar-zeon-2\/(.+)$/.exec(r.cmds.at(-1))?.[1]||[]));assert(pulls.size>=2,[...pulls].join());
 });

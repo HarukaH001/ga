@@ -163,6 +163,16 @@
     const energize = (n, why) => n && add([...n.cmds, "energize"], why);
     energize(top(quiet, calm), "safest hex");
     if (!leave) energize(start, "stand still");
+    // Energize pays for a Command in the same activation (Vidar: Energize, then Hunter's Edge): the Commands that were too dear before it.
+    const funded = [];
+    for (const n of all) {
+      if (late(.7)) break;
+      const had = legal(n) && alive(me(n.state)) && S.at(n.state, u => S.commands(u)), paid = had && attempt(() => S.command(n.state, "energize")); if (!paid) continue;
+      const st = likely(paid).state;
+      for (const id of S.at(st, u => S.commands(u))) if (!had.includes(id)) for (const x of complete(st, `cmd:${id}`, { cover: .9 })) if (x.res.leaves.some(l => useful(st, l.state)))
+        funded.push({ id, cmds: [...n.cmds, "energize", x.cmd], v: worth(s, x.res, alive(me(likely(x.res).state)) ? risk(likely(x.res).state) : null) });
+    }
+    for (const id of new Set(funded.map(f => f.id))) funded.filter(f => f.id === id).sort((a, b) => b.v - a.v || a.cmds.length - b.cmds.length).slice(0, 2).forEach(f => add(f.cmds, "Energize pays for the Command after it"));
     const flagsSeen = new Set();
     for (const n of [...quiet].sort((a, b) => calm(b) - calm(a))) for (const f of n.risk.flags) if (!flagsSeen.has(f)) { flagsSeen.add(f); energize(n, `contest ${f} from its safest hex`); }
     // Hexes that build the next activation: one that brings each other Objective into reach, and the best next shot at a unit.

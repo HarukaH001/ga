@@ -445,11 +445,15 @@
     const units = team => st.units.filter(u => u.team === team).map(u => u.originalId || u.id);
     return { result: { claudeVP: st.vp[me], humanVP: st.vp[foe], map: globalThis.GA_DATA?.map?.name, claudeSquad: squad(me), humanSquad: squad(foe), claudeSquadIds: units(me), humanSquadIds: units(foe), claudeTactics: globalThis.GA_DATA?.tacticDecks?.["custom-claude"], claudePreset: activePreset || undefined, claudePresetEdited: presetEdited || undefined, training: !!st.training }, log: st.history || [] };
   }
+  // An online match has no AI in it: both sides are people to learn from. The host's browser sends it, once.
+  const onlineHost = () => document.body.dataset?.onlineSeat === "fed";
+  const onlinePayload = st => ({ result: { humanVsHuman: true, winner: st.winner, map: globalThis.GA_DATA?.map?.name,
+    sides: Object.fromEntries(["fed", "zeon"].map(t => [t, { squad: st.units.filter(u => u.team === t).map(u => u.originalId || u.id), tactics: globalThis.GA_DATA?.tacticDecks?.[st.factions?.[t]], vp: st.vp[t] }])) }, log: st.history || [], decisions: [] });
   function queueReview(st) {
     if (!st || reviewSent.has(st)) return;
     reviewSent.add(st);
     const q = loadReviewQ();
-    const payload = reviewPayload(st);
+    const payload = onlineHost() ? onlinePayload(st) : reviewPayload(st);
     activePreset = null; presetEdited = false;
     q.push({ id: String(Date.now()) + "-" + Math.random().toString(36).slice(2, 8), at: Date.now(), payload });
     saveReviewQ(q);
@@ -466,11 +470,11 @@
       if (res && !res.error) saveReviewQ(loadReviewQ().filter(x => x.id !== item.id));
     }).catch(() => { reviewBusy = false; });
   }
-  document.addEventListener("ga-game-finished", e => { const st = e.detail?.state; if (st && B()?.claudeMatch()) queueReview(st); });
+  document.addEventListener("ga-game-finished", e => { const st = e.detail?.state; if (st && (B()?.claudeMatch() || onlineHost())) queueReview(st); });
   let lastStatus = "";
   setInterval(() => {
     const st = B()?.state(), status = st?.status || "";
-    if (status === "finished" && lastStatus === "playing" && B().claudeMatch()) queueReview(st);
+    if (status === "finished" && lastStatus === "playing" && (B().claudeMatch() || onlineHost())) queueReview(st);
     lastStatus = status;
   }, 2000);
   setInterval(flushReviews, 15000);
