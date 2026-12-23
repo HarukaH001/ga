@@ -54,11 +54,12 @@
   const tacticCard = id => D().tactics.find(t => t.id === id);
   function modeOf() {
     const info = B().matchInfo();
-    return info.ccClock ? "cc" : B().claudeMatch() ? "claude" : info.mode;
+    return document.body.dataset?.onlineSeat ? "online" : info.ccClock ? "cc" : B().claudeMatch() ? "claude" : info.mode;
   }
   async function buildRecord(st) {
     const info = B().matchInfo(), mode = modeOf(), d = D();
-    const player = s => mode === "hotseat" || s === info.humanTeam ? "human" : mode === "claude" || mode === "cc" ? "claude" : "bot";
+    const seat = document.body.dataset?.onlineSeat;  // online: both sides are people, each browser saves its own copy
+    const player = s => mode === "online" ? (s === seat ? "human" : "friend") : mode === "hotseat" || s === info.humanTeam ? "human" : mode === "claude" || mode === "cc" ? "claude" : "bot";
     const sides = Object.fromEntries(SIDES.map(s => {
       const f = st.factions?.[s] || s, custom = d.customTeams?.[f], units = st.units.filter(u => u.team === s);
       return [s, {
@@ -98,7 +99,7 @@
     if (st && st !== lastState && st.status === "playing" && !(st.activationSerial > 1)) { startedAt = Date.now(); track("game_start", modeOf(), { factions: st.factions, scenario: st.scenarioId }); }
     if (st?.activeUnitId && st.activeUnitId !== lastActive) {
       const u = st.units.find(x => x.id === st.activeUnitId);
-      track("activation", u?.name, { side: u?.team, by: modeOf() === "hotseat" || u?.team === B().matchInfo().humanTeam ? "human" : "ai" });
+      track("activation", u?.name, { side: u?.team, by: ["hotseat", "online"].includes(modeOf()) || u?.team === B().matchInfo().humanTeam ? "human" : "ai" });
     }
     lastActive = st?.activeUnitId || null;
     // Hand size per side at each Phase start: state vs cards on screen (bug report 2026-12-18: "no draw at new phase").
@@ -212,9 +213,9 @@
   const dialog = document.createElement("dialog");
   dialog.className = "mh-dialog";
   dialog.dataset.noLocalize = "";
-  const MODES = { claude: "VS AI", cc: "CHALLENGER CUP", ai: "1P vs BOT", hotseat: "2 PLAYER" };
+  const MODES = { claude: "VS AI", cc: "CHALLENGER CUP", ai: "1P vs BOT", hotseat: "2 PLAYER", online: "ONLINE" };
   // g: the game, so a human side in someone else's game shows their name, not "คุณ"
-  const who = (p, g) => p === "human" && g && !g.mine ? (g.playerName || "ผู้เล่น") : ({ human: "คุณ", claude: "AI", bot: "BOT" }[p] || "");
+  const who = (p, g) => p === "human" && g && !g.mine ? (g.playerName || "ผู้เล่น") : ({ human: "คุณ", claude: "AI", bot: "BOT", friend: "เพื่อน" }[p] || "");
 
   // Everyone's games: player name, "only me" filter, search by player name, copy the human side's team.
   // AI usage of one game (record.usage from the server: total tokens, USD cost; 0 cost = provider gave none)
