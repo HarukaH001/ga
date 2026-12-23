@@ -590,3 +590,32 @@ func (s *Store) PrefSetString(pid, key, value string) {
 	defer s.mu.Unlock()
 	_, _ = s.db.Exec("INSERT OR REPLACE INTO prefs VALUES(?,?,?)", pid, key, value)
 }
+
+// Events: telemetry rows for one game id and/or one page session, oldest first (agent API).
+func (s *Store) Events(game, session string, limit int) ([]map[string]any, error) {
+	rows, err := s.db.Query(`SELECT id,coalesce(session,''),coalesce(game_id,''),at,kind,coalesce(label,''),ms,coalesce(data,'') FROM events
+		WHERE (?='' OR game_id=?) AND (?='' OR session=?) ORDER BY id DESC LIMIT ?`, game, game, session, session, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []map[string]any{}
+	for rows.Next() {
+		var id, at int64
+		var sess, gid, kind, label, data string
+		var ms sql.NullInt64
+		if rows.Scan(&id, &sess, &gid, &at, &kind, &label, &ms, &data) != nil {
+			continue
+		}
+		e := map[string]any{"id": id, "session": sess, "game": gid, "at": at, "kind": kind, "label": label}
+		if ms.Valid {
+			e["ms"] = ms.Int64
+		}
+		var d any
+		if data != "" && json.Unmarshal([]byte(data), &d) == nil {
+			e["data"] = d
+		}
+		out = append([]map[string]any{e}, out...)
+	}
+	return out, rows.Err()
+}
