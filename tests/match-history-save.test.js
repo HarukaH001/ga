@@ -50,5 +50,9 @@ vm.runInContext(src,ctx);
   assert(rec.replay&&rec.replay.startsWith('z'),'gzipped replay snapshots saved');assert(rec.phaseHands&&rec.phaseHands[1],'phase hands saved');
   await main.fn();
   assert.equal(posts.length,1,'the same finished game must not be saved twice');
+  // Online: two people, even with the Challenger Cup clock on; it was saved as an AI game (claude vs claude) before 2026-12-24.
+  documentStub.body.dataset={onlineSeat:'zeon'};ctx.GA_BRIDGE.matchInfo=()=>({mode:'hotseat',humanTeam:null,aiTeam:null,ccClock:true});
+  state.status='playing';await main.fn();state.status='finished';await main.fn();
+  const net=posts[1].record;assert.deepEqual([net.mode,net.sides.zeon.player,net.sides.fed.player],['online','human','friend']);
   console.log('✓ match history awaits buildRecord and saves every finished game once');
 })().catch(e=>{console.error('✗ match history save\n'+e.stack);process.exit(1);});

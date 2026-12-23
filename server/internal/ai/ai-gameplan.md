@@ -7,9 +7,12 @@ Evidence from recorded games against this group of players. They change squads a
 - Behind by 10+ VP, a safe line that cannot catch up is a sure loss: take even trades that leave every enemy within one finishing hit. When you lead, expect the opponent to do that to you, and keep damage reduction for the finishing hits.
 - "Wound and hold": some players leave your units at low HP so that you stay away, and farm flags, Garrisons and Energy meanwhile. Answer with two units in the same window on their most isolated one, not with a retreat one by one.
 - Units redeploy from a known Base: standing 2-4 hexes from its exits hits them as they come back.
+- Counted in two even games between skilled people (81-64 and 83-39, Sleeping Leviathan): with a hit of 3+ damage on an enemy unit open to them they took one in 30 of 40 activations; you took one in 25 of 77. They ended an activation with a 36% average chance to be defeated there, you with 15%. A safe hex is worth only the VP it keeps: compare that with what the hit starts.
+- What those hits started: many kills took two units within 1-3 ticks. The first hit puts Fracture on the target or takes its Upgrades, the next one gets the extra damage, the last one only has to finish. So a hit that kills nobody is good when an ally acts before the target does.
+- The last two ticks decided 10 to 20 VP: every unit still to act looked for a wounded enemy, a Garrison to Rescue or a flag to clear, and a push or a TL2 line that still fits before the end beat a big shot that does not.
 
 ## [map: sleeping-leviathan] Sleeping Leviathan
-Bases 7,12 (south) and 7,0 (north), both high. Flags: 8,8 (5 VP, near the south Base), 6,5 (5 VP, near the north Base), 1,6 and 13,6 (8 VP, the same distance for both). Near flag plus one side flag beats the other side 13 to 5 per Phase. Winning opening seen: the fast unit goes straight to a side flag (via 14,6 from the south, 0,6 from the north) and stands on it by tick 3 without stopping for a Garrison; the durable unit steps onto the near flag; artillery parks one hex behind it. Ticks 4-8 hold and counter whoever walks in; ticks 8-10 cheap moves to contest the enemy's near flag with two units.
+Bases 7,12 (south) and 7,0 (north), both high. Flags: 8,8 (5 VP, near the south Base), 6,5 (5 VP, near the north Base), 1,6 and 13,6 (8 VP, the same distance for both). Near flag plus one side flag beats the other side 13 to 5 per Phase. Winning opening seen: the fast unit goes straight to a side flag (via 14,6 from the south, 0,6 from the north) and stands on it by tick 3 without stopping for a Garrison; the durable unit steps onto the near flag; artillery parks one hex behind it. Ticks 4-8 hold and counter whoever walks in; ticks 8-10 cheap moves to contest the enemy's near flag with two units. A side that held both near flags and both side flags at the end of Phase 1 (26 VP) won 83-39: after a kill, the next move was onto the flag it had left open. The 81-64 winner sat on one side flag from tick 7 and took the other at tick 19 (16 VP).
 
 ## [map: azure-fang] Azure Fang
 Crates are carried: end on the hex to take one, 5 VP at Phase end while carried; Dash, Push, Pull or defeat drops it. A carrier is worth its own VP plus the crate, so late in the Phase keep it out of Push and Pull reach, not only out of kill range. Escorting a crate beats a detour for a 2 VP Garrison. A loose crate near your Base is safe to collect later with a fresh unit. Never put two units where one area attack covers both: one such roll dealt 34 damage and lost a game.
@@ -21,7 +24,7 @@ Everything scales with Upgrades: Psycho-Frame Overload deals its Upgrade count, 
 Twin Buster with Full Power and one more boost ends units of 12-13 HP and hits everyone in the pattern. It is fragile (12 HP): strike it first, or be out of its pattern when it acts. Its opening dive with the Beam Saber and free move away can be countered.
 
 ## [unit: gundam-vidar] Gundam Vidar
-Alaya-Vijnana Type E (Move 2, +1 Strength) works only while its side holds 2+ Objectives: take one away and its reach drops. Handguns repeat on a Critical. Hunter's Edge into terrain, a unit or a Garrison adds collision damage, also against a unit you thought safe next to a wall.
+Alaya-Vijnana Type E (Move 2, +1 Strength) works only while its side holds 2+ Objectives: take one away and its reach drops. Handguns repeat on a Critical. Hunter's Edge into terrain, a unit or a Garrison adds collision damage, also against a unit you thought safe next to a wall. With 0 Energy, Energize first and use Hunter's Edge in the same activation: TL2 in all, no roll, up to 3 damage through a collision, and the Advance is still free afterwards to leave. Used that way it finished a wounded unit together with a Garrison (+10 VP) on the last tick. Burst Saber on a target with Fracture did 11 damage.
 
 ## [unit: aerial] Gundam Aerial
 A bruiser (HP 16), not a chip unit: Challenge takes the hit meant for a weaker ally, Beam Saber (TL2) repeats on its Critical and finishes. Bring the BIT Stave along. A game in which it attacked once in 7 activations was lost 22-66.
@@ -34,3 +37,15 @@ Bulwark Siege (Fracture on everything in Range 2) and then Quadruple Bop Missile
 
 ## [unit: gundam-epyon] Gundam Epyon
 Heat Rod Pull drops a carried crate and drags a unit into water, into a collision or next to your next attacker; use the direction that sets up the ally. Against it, carriers stay out of Range 2 with a clear line. It once spent a whole game Energizing: it is an attacker.
+
+## [unit: red-comet-zaku] Char's Zaku II [Red Comet]
+A finisher for its cost (12 HP, 7 VP): losing it for a 9-10 VP kill is a good trade. Checkmate, then Zaku Bazooka, then its free Dash is a whole attack with an exit, or a step onto a flag. Crimson Execution's Dash reaches units that no plain attack of yours reaches: Char Kick, Heat Hawk and then the Bazooka took a fresh Wing Zero (12 HP) from its own side of the board one tick after it redeployed. Bring it to a target that already has Fracture.
+
+## [unit: pa-gundam] Gundam [Elite Mobile Suit]
+The opener and the wall (17 HP). Beam Saber's Critical gives the Fracture that the Bazooka or Burst Saber needs, Beam Rifle's Critical gives Disarm; attack first and keep the Advance to go back to the flag. Challenge takes the hit meant for the Zaku. Protective Shot fires the Beam Rifle outside its own activation (TL1) when an ally is in the fight, so keep it in line with the enemy the others work on.
+
+## [unit: hero-gundam] Gundam [Hero of Side 7]
+Rescue a Garrison early: Frenzied Charge then moves 2 and makes the Beam Saber stronger for the rest of the game. That Beam Saber with Systematic Elimination did 10 damage to an Aerial on its flag. Vulcan Guns (TL2) are the cheap finisher and still fit into the last tick.
+
+## [unit: dx-gundam] Gundam [Committed to the End]
+Hyper Bazooka reaches 4 hexes and took a 6 HP unit off a flag with 12 damage, even with 1 HP left: a DX that is nearly dead should shoot, not hide. Federation Icon moves an ally 2 hexes for no Energy: use it before the ally's turn to bring it into reach or onto a token.

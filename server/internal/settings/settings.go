@@ -208,6 +208,9 @@ func (s *Store) RecentGames(h *history.Store) string {
 		if g.Mode != "claude" && g.Mode != "cc" && g.Mode != "ai" && g.Model == "" {
 			continue
 		}
+		if g.Sides["fed"].Player == g.Sides["zeon"].Player { // two people: the first online games were saved as claude vs claude
+			continue
+		}
 		n++
 		if n > 6 {
 			break
