@@ -134,16 +134,15 @@
     addResultButtons();
   }, 700);
 
-  // Match id = the saved stamp "2026-12-23 08:26:39": what the user pastes to Claude or a friend (user 2026-12-23).
-  const stampOf = id => /^\d{8}-\d{6}/.test(id || "") ? `${id.slice(0, 4)}-${id.slice(4, 6)}-${id.slice(6, 8)} ${id.slice(9, 11)}:${id.slice(11, 13)}:${id.slice(13, 15)}` : "";
-  const copyIdBtn = stamp => stamp ? `<button type="button" class="action-btn mh-id" data-copy-id="${esc(stamp)}" title="คัดลอกรหัสเกม">📋 ${esc(stamp)}</button>` : "";
+  // Match id = the record id "20261223-082639-123-abc" (server-made, unique across players): what the user pastes to Claude or a friend.
+  const copyIdBtn = id => id ? `<button type="button" class="action-btn mh-id" data-copy-id="${esc(id)}" title="${esc(id)}">📋 รหัสเกม</button>` : "";
   document.addEventListener("click", async e => {
     const b = e.target.closest?.("[data-copy-id]");
     if (!b) return;
     const text = b.dataset.copyId;
     try { await navigator.clipboard.writeText(text); }
     catch { const t = document.createElement("textarea"); t.value = text; document.body.append(t); t.select(); document.execCommand("copy"); t.remove(); }
-    b.textContent = "คัดลอกแล้ว ✓"; setTimeout(() => { b.textContent = `📋 ${text}`; }, 1500);
+    b.textContent = "คัดลอกแล้ว ✓"; setTimeout(() => { b.textContent = "📋 รหัสเกม"; }, 1500);
     track("copy_match_id", text);
   });
 
@@ -153,7 +152,7 @@
     if (!again || !lastRecord || again.parentElement.querySelector(".mh-result")) return;
     const box = document.createElement("div");
     box.className = "mh-result";
-    box.innerHTML = `<button class="action-btn" type="button" data-mh="rematch">REMATCH สู้ซ้ำ</button>${lastRecord.id ? `<button class="action-btn" type="button" data-mh="report">BATTLE REPORT</button>${copyIdBtn(stampOf(lastRecord.id))}` : ""}`;
+    box.innerHTML = `<button class="action-btn" type="button" data-mh="rematch">REMATCH สู้ซ้ำ</button>${lastRecord.id ? `<button class="action-btn" type="button" data-mh="report">BATTLE REPORT</button>${copyIdBtn(lastRecord.id)}` : ""}`;
     again.after(box);
     const rec = lastRecord;
     box.querySelector('[data-mh="rematch"]').onclick = () => { again.click(); whenTitle(() => rematch(rec)); };
@@ -239,7 +238,7 @@
     dialog.querySelector("p").replaceWith(box);
     const render = () => {
       const q = filter.q.trim().toLowerCase();
-      const shown = list.filter(g => (!filter.mine || g.mine) && (!q || String(g.playerName || "").toLowerCase().includes(q) || String(g.saved).includes(q.replace(/[^\d:\- ]/g, "").trim() || "\0"))
+      const shown = list.filter(g => (!filter.mine || g.mine) && (!q || String(g.playerName || "").toLowerCase().includes(q) || String(g.id).toLowerCase().includes(q.replace(/[^\da-f-]/g, "") || "\0") || String(g.saved).includes(q.replace(/[^\d:\- ]/g, "").trim() || "\0"))
         && (filter.kind === "all" || (filter.kind === "training") === !!g.training));
       box.innerHTML = shown.length ? `<ul class="mh-list">${shown.map(g => { const by = g.mine ? "คุณ" : g.playerName || "ไม่ทราบชื่อ", h = humanSides(g);
       const noScore = g.recovered && (g.vp?.fed == null || g.vp?.zeon == null);
@@ -247,7 +246,7 @@
       return `<li><button type="button" data-game="${esc(g.id)}">
       <small>${esc(g.saved)} · <b class="mh-by">${esc(by)}</b> · ${esc(MODES[g.mode] || g.mode)}${g.training ? " · <b class=mh-train>TRAINING</b>" : ""}${g.recovered ? " · <b class=mh-train>กู้คืน</b>" : ""}${g.model ? ` · ${esc(g.model)}` : ""} · ${esc(g.scenarioName || "")}${g.tokens ? ` · <b class="mh-cost">${esc(usageText(g.tokens, g.cost))}</b>` : ""}</small>
       <span class="${g.winner === "fed" ? "mh-win" : ""}">${esc(g.sides.fed.name)} <i>${who(g.sides.fed.player, g)}</i> ${score("fed")}</span>
-      <span class="${g.winner === "zeon" ? "mh-win" : ""}">${score("zeon")} ${esc(g.sides.zeon.name)} <i>${who(g.sides.zeon.player, g)}</i></span></button>${copyIdBtn(g.saved)}
+      <span class="${g.winner === "zeon" ? "mh-win" : ""}">${score("zeon")} ${esc(g.sides.zeon.name)} <i>${who(g.sides.zeon.player, g)}</i></span></button>${copyIdBtn(g.id)}
       ${h.length && !g.legacy ? `<div class="mh-copy"><select aria-label="ช่องทีม">${slotOptions()}</select>${h.map(s => `<button type="button" data-copy-game="${esc(g.id)}" data-side="${s}">คัดลอกทีม ${esc(g.sides[s].name)}</button>`).join("")}<small class="mh-msg" aria-live="polite"></small></div>` : ""}</li>`; }).join("")}</ul>`
         : `<p>${list.length ? "ไม่พบเกมที่ตรงกับตัวกรอง" : "ยังไม่มีเกมที่จบ"}</p>`;
       box.querySelectorAll("[data-game]").forEach(b => b.onclick = () => showGame(b.dataset.game));
@@ -321,9 +320,9 @@
         <div class="mh-copy"><select aria-label="ช่องทีม">${slotOptions()}</select><button type="button" class="action-btn" data-copy="${s}">คัดลอกทีมนี้</button><small class="mh-msg" aria-live="polite"></small></div></section>`;
     };
     const legacy = g.result || {};
-    dialog.innerHTML = `<header><button type="button" data-mh="back">‹ ประวัติ</button><h2>${esc(g.saved)} · ${esc(MODES[g.mode] || g.mode)}${g.training ? " · TRAINING" : ""} · ${esc(g.scenarioName || legacy.map || "")}</h2><span class="mh-head-actions">${copyIdBtn(g.saved)}${g.replay ? `<button type="button" class="action-btn" data-replay>▶ REPLAY</button>` : (g.log||[]).length ? `<button type="button" class="action-btn" data-replay>▶ LOG REPLAY</button>` : ""}</span><button type="button" data-mh="close" aria-label="ปิด">×</button></header>
+    dialog.innerHTML = `<header><button type="button" data-mh="back">‹ ประวัติ</button><h2>${esc(g.saved)} · ${esc(MODES[g.mode] || g.mode)}${g.training ? " · TRAINING" : ""} · ${esc(g.scenarioName || legacy.map || "")}</h2><span class="mh-head-actions">${g.replay ? `<button type="button" class="action-btn" data-replay>▶ REPLAY</button>` : (g.log||[]).length ? `<button type="button" class="action-btn" data-replay>▶ LOG REPLAY</button>` : ""}</span><button type="button" data-mh="close" aria-label="ปิด">×</button></header>
       ${g.usage?.total ? `<p class="mh-usage">AI: ${esc(g.model || "")} · ${esc(usageText(g.usage.total, g.usage.cost))} · ${g.usage.calls || 0} calls (input ${fmtTok(g.usage.input || 0)}, cache ${fmtTok((g.usage.cacheRead || 0) + (g.usage.cacheWrite || 0))}, output ${fmtTok(g.usage.output || 0)})</p>` : ""}
-      ${full ? `<div class="mh-actions"><button type="button" class="primary-btn" data-mh="rematch">${g.mode === "cc" ? "REMATCH สู้ซ้ำ (เลือกด่าน + ทีมจาก pool ใหม่)" : "REMATCH สู้ซ้ำ (ทีมเดิม แผนที่เดิม)"}</button><a class="action-btn" href="/api/history/${esc(g.id)}" target="_blank" rel="noopener">JSON</a></div>
+      ${full ? `<div class="mh-actions"><button type="button" class="primary-btn" data-mh="rematch">${g.mode === "cc" ? "REMATCH สู้ซ้ำ (เลือกด่าน + ทีมจาก pool ใหม่)" : "REMATCH สู้ซ้ำ (ทีมเดิม แผนที่เดิม)"}</button><a class="action-btn" href="/api/history/${esc(g.id)}" target="_blank" rel="noopener">JSON</a>${copyIdBtn(g.id)}</div>
         <div class="mh-sides">${side("fed")}${side("zeon")}</div>`
         : `<p>เกมเก่า (เก็บก่อนมีระบบนี้): คุณ ${esc(legacy.humanSquad)} ${legacy.humanVP} VP · AI ${esc(legacy.claudeSquad)} ${legacy.claudeVP} VP</p>`}
       <details open><summary>Battle report (${(g.log || []).length})</summary><ol class="mh-log">${(g.log || []).map(l => `<li>${esc(l)}</li>`).join("")}</ol></details>
