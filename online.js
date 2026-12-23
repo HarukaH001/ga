@@ -293,7 +293,8 @@
   setInterval(() => {
     const next = started && queue.get(count + 1);
     if (!next || !G().ready() || G().busy() || $("#game-modal.show[data-local]")) { waitSince = 0; return; }
-    const el = next.a ? find(next) : null;
+    let el = next.a ? find(next) : null;
+    if (!el && (next.a === "command-menu" || next.a === "unit-status")) { G().showMenu(next.s); el = find(next); }
     if (next.a && !el) {
       waitSince ||= Date.now();
       if (Date.now() - waitSince < 10000) return;

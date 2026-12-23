@@ -7223,6 +7223,8 @@
     ready(){return !!state&&!document.body.classList.contains("title-active")&&!$("#title-screen.leaving");},
     resync(body,rng){if(!online)return;online.rng=rng;restoreGame(body);},
     hex(q,r){handleHexClick(q,r);},
+    // Whether the command menu is open is each browser's own view (a resync or rejoin closes it): put it where the click was made.
+    showMenu(selector=""){menuOpen=true;menuView=/weapon-|"back"/.test(selector)?"weapons":/confirm-energize/.test(selector)?"energize":"main";renderActions();},
     card(id){handleTactic(id);},
     cardImage(id){const c=online&&getTactic(id,online.seat);return c&&(globalThis.GA_I18N?.cardPath(c.card)||c.card);},
   });
