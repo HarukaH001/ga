@@ -6548,14 +6548,17 @@
       const ask=problem=>claudeAsk("turn",aiTurnPayload(unit,list,halted,problem),answer=>{
         if(!live())return;
         if(!answer)return bot("โมเดลไม่ตอบ");
-        const again=why=>{
+        // Second illegal answer: play the model's own legal first steps, then ask again from there with the reason; else the engine's R1.
+        const again=(why,steps=[])=>{
           if(!problem)return ask(why);
-          addLog("AI · ส่งคำสั่งที่เล่นไม่ได้ 2 ครั้ง ใช้เส้นทางแรกที่ engine เตรียมไว้");play({do:[...list.routes[0].cmds]},list.routes[0].no);
+          const fall=()=>{addLog("AI · ส่งคำสั่งที่เล่นไม่ได้ 2 ครั้ง ใช้เส้นทางแรกที่ engine เตรียมไว้");play({do:[...list.routes[0].cmds]},list.routes[0].no);};
+          const cut=k=>{if(k<1)return fall();sim("check",{do:[...steps.slice(0,k),`halt ${String(why).slice(0,300)}`],then:[]}).then(r=>{if(!live())return;if(r.error)return cut(k-1);addLog(`AI · ส่งคำสั่งที่เล่นไม่ได้ 2 ครั้ง เล่นเฉพาะส่วนที่ถูกกติกา (${steps.slice(0,k).join(" ; ")})`);play(r.tree,r.no);}).catch(failed);};
+          cut(steps.length-1);
         };
         aiPlanChange(state.aiMind,answer.gameplan);
         const tree=aiReadAnswer(answer,list);
         if(tree.error)return again(tree.error);
-        sim("check",tree).then(r=>{if(!live())return;if(r.dropped?.length)console.warn("AI plan, steps dropped:",r.dropped);if(r.error)again(r.error);else play(r.tree,r.no);}).catch(failed);
+        sim("check",tree).then(r=>{if(!live())return;if(r.dropped?.length)console.warn("AI plan, steps dropped:",r.dropped);if(r.error)again(r.error,tree.do||[]);else play(r.tree,r.no);}).catch(failed);
       });
       ask();
     }).catch(failed);

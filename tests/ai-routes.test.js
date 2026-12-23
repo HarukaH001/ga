@@ -94,4 +94,10 @@ test('Game plan facts: who reaches what, and the pair that makes a kill (Wing Ze
   const plain=r.bursts.find(l=>/Twin Buster/.test(l)),pair=r.burstsWith2Strength.find(l=>/Twin Buster/.test(l));
   assert.match(pair,/full-power.*psycho-frame-synchrony/);const kill=l=>Math.max(...[...l.matchAll(/dies [<>]?(\d+)%/g)].map(m=>+m[1]));assert(kill(pair)>70&&kill(pair)>kill(plain)+20,`${plain}\n${pair}`);
 });
+test('Just deployed with nothing in reach: the list still offers the way toward a flag, not only standing on the Base',()=>{
+  const b=JSON.parse(board(ctx,{fed:['dx-gundam','aerial','unicorn-gundam'],zeon:['red-comet-zaku','gundam-vidar','pa-guntank'],active:'dx-gundam',place:{},map:'azure-fang'}));
+  const base=ctx.GA_ENGINE.teamBases('fed')[0],dx=b.state.units.find(u=>u.id===b.state.activeUnitId);Object.assign(dx,{zone:'board',q:base.q,r:base.r,hasDeployed:true});
+  S.load(JSON.stringify(b),'fed');const list=routes();
+  assert(list.some(r=>/toward obj-/.test(r.text)),list.map(r=>r.text.slice(0,90)).join('\n'));
+});
 console.log(`${n} AI route checks passed`);
