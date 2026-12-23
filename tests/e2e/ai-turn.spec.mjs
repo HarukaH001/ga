@@ -28,6 +28,7 @@ test("an AI model plays whole activations from ids", async ({ page }) => {
       let ans = { route: `R${(attack < 0 ? turn % routes.length : attack) + 1}`, then: [{ if: "killed", do: follow ? [follow] : ["end"] }, { if: "hp<=2", do: ["halt"] }, { if: "else", do: ["end"] }], note: "stub", plan: "stub" };
       if (turn === 1) ans = { route: "R1" };                                     // plainest answer
       if (turn === 2 && !p.problem) ans = { do: ["mv:99,99"] };                     // unplayable: asked again with the reason
+      if (turn === 3 && p.problem) ans = { do: [...routes[0], "mv:99,99"] };     // unplayable again: its legal first steps are kept
       if (turn === 2) entry.sent = "bad";
       if (turn > 3 && turn % 5 === 4 && routes[0]) ans = { do: routes[0], then: [{ if: "else", do: ["halt"] }] };
       entry.ans = JSON.stringify(ans);
@@ -65,6 +66,7 @@ test("an AI model plays whole activations from ids", async ({ page }) => {
   const turns = r.asks.filter(a => a.kind === "turn");
   expect(turns.filter(a => !a.problem && !a.halted).length, JSON.stringify(r.asks.slice(-5))).toBeGreaterThanOrEqual(r.status === "playing" ? TURNS : 1);
   expect(turns.some(a => /mv:99,99/.test(a.problem || "")), "an unplayable id is asked again with the reason").toBe(true);
+  expect(r.log.some(l => /เล่นเฉพาะส่วนที่ถูกกติกา/.test(l)), "a second unplayable answer keeps its legal steps").toBe(true);
   const plan = r.asks[0];
   expect(plan.kind, "the team game plan is written before the first activation").toBe("gameplan");
   expect(plan.facts[0] > 3 && plan.facts[1] > 3, "with the engine's facts").toBe(true);

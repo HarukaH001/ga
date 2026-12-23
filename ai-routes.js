@@ -181,6 +181,13 @@
     dashes.filter(d => d.flag || token(d) > 0).slice(0, 8).forEach(d => { d.risk = risk(d.state); });
     const run = top(dashes.filter(d => d.risk?.flags.length), calm); if (run) add(run.cmds, `Dash to contest ${run.risk.flags.join(", ")}`);
     const grab = top(dashes.filter(d => d.risk && token(d) > 0), calm); if (grab) add(grab.cmds, "Dash to a token");
+    // Nothing in reach yet (just deployed, far side): still offer the way in, or the only quiet line left is standing on the Base.
+    if (!flagsSeen.size && !brings.size && !run) {
+      const goal = n => { const u = me(n.state), o = s.objectives.filter(o => !o.carrierId && o.owner !== S.team).sort((a, b) => E.distance(u, a) - E.distance(u, b))[0]; return o ? `${o.id} (${E.distance(u, o)} hexes left)` : ""; };
+      const go = top(quiet.filter(n => n.moved), n => -goalGap(n) * 100 + calm(n)), far = top(dashes, d => -goalGap(d));
+      if (go && goalGap(go) < goalGap(start)) energize(go, `Advance toward ${goal(go)}`);
+      if (far && goalGap(far) < Math.min(goalGap(start), go ? goalGap(go) : 99)) add(far.cmds, `Advance + Dash toward ${goal(far)}`);
+    }
 
     // Play the chosen ones out.
     const done = [];
