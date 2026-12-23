@@ -387,6 +387,8 @@ func (c *Chain) Ask(ctx context.Context, d Decision) (map[string]any, error) {
 			own := eff
 			if u, lf := uses[i], d.LastFB; lf != nil && lf.Effort != "" && u.Provider == lf.Provider && u.Model == lf.Model && (u.Provider != d.CurrentPick.Provider || u.Model != d.CurrentPick.Model) {
 				own = lf.Effort
+			} else if u.Provider == "tokenme" && effortRank[own] > effortRank["medium"] && (auto || u.Provider != d.CurrentPick.Provider || u.Model != d.CurrentPick.Model) {
+				own = "medium" // its gateway cuts a call at ~125 s: Qwen at high got 524 on 2 of 3 boards, medium answered 3 of 3 in under 50 s
 			}
 			uses[i].Effort = c.capEffort(uses[i].Provider, uses[i].Model, own)
 		}
