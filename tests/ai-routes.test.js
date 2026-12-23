@@ -39,7 +39,7 @@ test("Vidar: Hunter's Edge into a collision (3 damage) is offered, and Epyon's P
   // The usual turn, with or without Energy: hit, then the free Advance to leave.
   for(const energy of [0,1]){
     open({fed:['gundam-vidar','aerial','unicorn-gundam'],zeon:['gundam-epyon','red-comet-zaku','pa-guntank'],active:'gundam-vidar',unit:{energy},place:{'gundam-vidar':[5,5],aerial:[5,7],'z:gundam-epyon':[5,4],'z:red-comet-zaku':[8,4]}});
-    const l=routes();assert(l.some(r=>/^energize cmd:hunters-edge\S+ mv:/.test(r.cmds.join(' '))),l.map(r=>r.cmds.join(' ; ')).join('\n'));}
+    const l=routes();assert(l.some(r=>/^energize cmd:hunters-edge\S+ mv:/.test(r.cmds.join(' '))&&/TL2 attack without a weapon/.test(r.text)),l.map(r=>r.cmds.join(' ; ')).join('\n'));}
   open({fed:['gundam-epyon','aerial','unicorn-gundam'],zeon:['red-comet-zaku','gundam-vidar','pa-guntank'],active:'gundam-epyon',unit:{energy:0},place:{'gundam-epyon':[7,8],aerial:[5,10],'unicorn-gundam':[6,9],'z:red-comet-zaku':[5,4],'z:gundam-vidar':[8,6,{hp:9}]}});
   const pulls=new Set(routes().flatMap(r=>/^atk:epyon-heat-rod\/gundam-vidar-zeon-2\/(.+)$/.exec(r.cmds.at(-1))?.[1]||[]));assert(pulls.size>=2,[...pulls].join());
 });
