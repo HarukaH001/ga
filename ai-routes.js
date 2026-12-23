@@ -163,16 +163,30 @@
     const energize = (n, why) => n && add([...n.cmds, "energize"], why);
     energize(top(quiet, calm), "safest hex");
     if (!leave) energize(start, "stand still");
-    // Energize pays for a Command in the same activation (Vidar: Energize, then Hunter's Edge): the Commands that were too dear before it.
-    const funded = [];
+    // Energize and a Command that hurts in one activation (how people play Vidar's Hunter's Edge nearly every turn):
+    // Energize first, so a Command that was too dear counts too (one that only moves is listed for that alone), and the free Advance last to leave.
+    const funded = [], hurts = st => st.vp[S.team] > s.vp[S.team] || foes(st).length < foes(s).length || foes(st).some(u => u.hp < unitOf(s, u.id).hp);
+    const fund = (id, cmds, res, dear) => { const st = likely(res).state; if (alive(me(st)) && (dear || hurts(st))) funded.push({ id, cmds, st, res, bare: worth(s, res) }); };
     for (const n of all) {
       if (late(.7)) break;
-      const had = legal(n) && alive(me(n.state)) && S.at(n.state, u => S.commands(u)), paid = had && attempt(() => S.command(n.state, "energize")); if (!paid) continue;
-      const st = likely(paid).state;
-      for (const id of S.at(st, u => S.commands(u))) if (!had.includes(id)) for (const x of complete(st, `cmd:${id}`, { cover: .9 })) if (x.res.leaves.some(l => useful(st, l.state)))
-        funded.push({ id, cmds: [...n.cmds, "energize", x.cmd], v: worth(s, x.res, alive(me(likely(x.res).state)) ? risk(likely(x.res).state) : null) });
+      const paid = legal(n) && alive(me(n.state)) && attempt(() => S.command(n.state, "energize")); if (!paid) continue;
+      const st = likely(paid).state, had = S.at(n.state, u => S.commands(u));
+      for (const id of S.at(st, u => S.commands(u))) for (const x of complete(st, `cmd:${id}`, { cover: .9 })) if (x.res.leaves.some(l => useful(st, l.state))) fund(id, [...n.cmds, "energize", x.cmd], x.res, !had.includes(id));
     }
-    for (const id of new Set(funded.map(f => f.id))) funded.filter(f => f.id === id).sort((a, b) => b.v - a.v || a.cmds.length - b.cmds.length).slice(0, 2).forEach(f => add(f.cmds, "Energize pays for the Command after it"));
+    const best2 = (list, by, n) => [...list].sort((a, b) => b[by] - a[by] || a.cmds.length - b.cmds.length).slice(0, n);
+    for (const id of new Set(funded.map(f => f.id))) {
+      const mine = funded.filter(f => f.id === id), exits = [], near = best2(mine, "bare", 8);
+      near.forEach(f => { f.v = worth(s, f.res, risk(f.st)); });
+      best2(near, "v", 2).forEach(f => add(f.cmds, "Energize and a Command"));
+      // Ways out of the best one: hexes on a flag and the ones farthest from the enemy; the danger of every hex costs seconds.
+      const free = best2(mine.filter(f => !f.st.activation.advanced), "bare", 1)[0];
+      if (free) {
+        const far = m => { const u = me(likely(m.res).state); return Math.min(...foes(free.st).map(e => E.distance(u, e)), 99); }, onFlag = m => { const u = me(likely(m.res).state); return s.objectives.some(o => !o.carrierId && E.distance(u, o) <= (E.supplyScenario(s) ? 0 : 1)); };
+        const out = moves(free.st).sort((a, b) => far(b) - far(a));
+        for (const m of new Set([...out.filter(onFlag).slice(0, 6), ...out.slice(0, 6)])) exits.push({ cmds: [...free.cmds, m.cmd], v: worth(s, m.res, risk(likely(m.res).state)) });
+      }
+      best2(exits, "v", 1).forEach(f => add(f.cmds, "Energize and a Command, then the free Advance"));
+    }
     const flagsSeen = new Set();
     for (const n of [...quiet].sort((a, b) => calm(b) - calm(a))) for (const f of n.risk.flags) if (!flagsSeen.has(f)) { flagsSeen.add(f); energize(n, `contest ${f} from its safest hex`); }
     // Hexes that build the next activation: one that brings each other Objective into reach, and the best next shot at a unit.
