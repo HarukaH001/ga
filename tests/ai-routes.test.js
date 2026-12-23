@@ -29,6 +29,12 @@ test('Char: Checkmate + Crimson Execution (Dash, Char Kick, free Heat Hawk) + Ba
   assert(combo,list.map(r=>r.cmds.join(' ; ')).join('\n'));
   assert(list.some(r=>r.picks?.some(p=>/Dash/.test(p.on)&&p.options.length>1)),'the free Dash after the Bazooka is offered');
 });
+test('Char far from Wing Zero: Advance + Crimson Execution + Bazooka is listed although a plain Bazooka also reaches it (online game 83-39)',()=>{
+  open({fed:['red-comet-zaku','pa-gundam','gundam-vidar'],zeon:['wing-zero-ew','unicorn-gundam','dx-gundam'],map:'sleeping-leviathan',active:'red-comet-zaku',hand:['crimson-execution'],unit:{energy:1,hp:7},
+    place:{'red-comet-zaku':[6,6],'pa-gundam':[5,5],'gundam-vidar':[10,7],'z:wing-zero-ew':[2,3],'z:unicorn-gundam':[7,3],'z:dx-gundam':[6,4]}});
+  const l=routes(),r=l.find(r=>/card:crimson-execution\S+wing-zero-ew-zeon-1.* atk:red-comet-bazooka\/wing-zero/.test(r.cmds.join(' ')));
+  assert(r&&+/wing-zero-ew-zeon-1 HP12\/VP9: dies (\d+)%/.exec(r.text)[1]>=80,r?.text||l.map(r=>r.cmds.join(' ; ')).join('\n'));
+});
 test("Vidar: Hunter's Edge into a collision (3 damage) is offered, and Epyon's Pull is offered per direction",()=>{
   open({fed:['gundam-vidar','aerial','unicorn-gundam'],zeon:['gundam-epyon','red-comet-zaku','pa-guntank'],active:'gundam-vidar',unit:{energy:2},place:{'gundam-vidar':[5,5],aerial:[5,7],'z:gundam-epyon':[5,4],'z:red-comet-zaku':[8,4]}});
   const hit=S.command(S.base(),'cmd:hunters-edge/5,3').leaves;assert.equal(hit.length,1);assert.equal(alive(hit[0].state,EPY).hp,12);
