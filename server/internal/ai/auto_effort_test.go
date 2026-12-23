@@ -66,6 +66,28 @@ func TestAutoEffortReachesTheModel(t *testing.T) {
 	if got := ask(pb, glm, true, hard); got != "high" {
 		t.Fatalf("AUTO on: a guest is routed, whatever effort their pick holds; got %q", got)
 	}
+	// TokenMe's gateway cuts long thinking: a routed or handed-down "high" stops at medium there, the owner's own lock on it does not
+	for _, tc := range []struct {
+		pick Use
+		want string
+	}{
+		{Use{Provider: "tokenme", Model: "qwen"}, "medium"},
+		{Use{Provider: "tokenme", Model: "qwen", Effort: "high"}, "high"},
+		{Use{Provider: "anthropic", Model: "claude-sonnet-5-5", Effort: "high"}, "medium"},
+	} {
+		pt := stub()
+		ct := newStubChain(t, testFiles(t), map[string]Provider{"anthropic": &stubProvider{err: context.DeadlineExceeded}, "tokenme": pt})
+		_ = ct.SaveToken("anthropic", "k-ant-0000000000000000")
+		_ = ct.SaveToken("tokenme", "k-tm-0000000000000000000")
+		d := moveDecision(tc.pick, nil)
+		d.Stakes, d.LastFB = hard, &Use{Provider: "tokenme", Model: "qwen"}
+		if _, err := ct.Ask(context.Background(), d); err != nil {
+			t.Fatalf("tokenme ask: %v", err)
+		}
+		if got := pt.attempts[len(pt.attempts)-1].Effort; got != tc.want {
+			t.Fatalf("tokenme after pick %+v: effort %q, want %q", tc.pick, got, tc.want)
+		}
+	}
 	// every model before it fails: the final fallback answers at the effort set for it
 	fail := &stubProvider{err: context.DeadlineExceeded}
 	pb2 := stub()
