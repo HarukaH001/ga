@@ -253,6 +253,7 @@
         if (weapon.critical === "damage2") incoming += 2;
         incoming+=engine.upgradeCriticalDamage(unit,weapon);
         if (weapon.critical === "damage1") incoming += 1;
+        if (weapon.critical === "damage5") incoming += 5;
         if (weapon.critical === "criticalDamageUpTo4") incoming += Math.min(4, criticals);
         if (weapon.critical === "rescuedGarrisonDamage") incoming += rescuedBonus;
       }
@@ -278,6 +279,18 @@
     return attackOutcomeStats(state, unit, target, weapon, engine).expectedIncoming;
   }
 
+  // DX Gundam's Last Shooting (open deck, not yet used): when it is defeated by an attacker, it fires a Beam Rifle
+  // (TL0, Range 4, Strength 5, Critical Damage +5) back. Unicorn's Newtype Destroyer bans that Response.
+  const LAST_SHOOTING_RIFLE = { id: "last-shooting-rifle", timeline: 0, range: 4, strength: 5, critical: "damage5" };
+  function lastShootingRisk(state, unit, target, killChance, engine) {
+    if (!killChance || (target.originalId || target.id) !== "dx-gundam" || engine.distance(target, unit) > 4) return 0;
+    if (state.usedTactics?.has?.(`${target.team}:last-shooting`) || engine.responsesBlocked(unit, [target], target.team)) return 0;
+    if (!engine.tacticCardIds(state.factions?.[target.team] || target.team).includes("last-shooting")) return 0;
+    const back = attackOutcomeStats(state, target, unit, LAST_SHOOTING_RIFLE, engine);
+    // shortcut: the hidden hand holds the card about half the time; use the real draw odds if the bot ever tracks them.
+    return 0.5 * killChance * (back.usefulDamage * 10 + back.killChance * (unit.vp || 0) * 24);
+  }
+
   function attackScore(state, unit, target, weapon, engine, isGarrison = false) {
     const stats = attackOutcomeStats(state, unit, target, weapon, engine);
     const vp = isGarrison ? 2 : (target.vp || 0);
@@ -288,6 +301,7 @@
     if (isGarrison) score += 24;
     if(engine.carriedObjective(state,target))score+=stats.killChance*100+(["push2","push1Slow"].includes(weapon.critical)?stats.criticalChance*65:0)+(weapon.preAttack==="pull1"?40:0);
     if (stats.killChance >= 0.5) score += 8;
+    if (!isGarrison) score -= lastShootingRisk(state, unit, target, stats.killChance, engine);
     if (target.statuses?.fracture && stats.expectedTaken >= 3) score += 18;
     if (weapon.effect === "destroyUpgrade" && sumUpgrades(target)) score += 10 + sumUpgrades(target) * 2;
     if (weapon.effect === "shieldBreak" && target.upgrades?.shield) score += 8;

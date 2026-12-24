@@ -1065,7 +1065,7 @@
       exChoose(unit.team,allies,ability.name,ally=>{
         const started=startMoveFor(ally,2,0,ability.name,moved=>{spend();afterUnitMove(ally,"ability",()=>back(),moved);},{returnMenu:"main"});
         if(started&&ai)scheduleAiResolveMode();
-      },()=>back(),u=>`${u.name} · Move 2`,u=>u.vp||0);
+      },()=>back(),u=>`${u.name} · Move 2`,u=>ai?aiFederationIconGain(unit,u):u.vp||0);
       return;
     }
     if(ability.id==="long-range-assault"){
@@ -6132,12 +6132,23 @@
     if((unit?.originalId||unit?.id)==="gquuuuuux")return A.attacksFrom(state,unit,D,E).length?{slot:1,score:58}:null;
     if((unit?.originalId||unit?.id)==="gfred")return A.attacksFrom(state,unit,D,E).length?{slot:1,score:57}:null;
     if((unit?.originalId||unit?.id)==="mechazawa")return aiMotorcycleChoice(unit)?{slot:1,score:40}:null;
+    if(exUnitId(unit)==="dx-gundam"){const best=aiFederationIconAlly(unit);return best?{slot:1,score:40+Math.min(20,best.gain)}:null;}
     if(exUnitId(unit)==="dx-guntank"){const w=unit.weapons.find(x=>x.id==="dx-120mm");return w&&!w.dxBase&&!state.activation.actionUsed&&E.legalWeaponTargets(state,unit,{...w,range:w.range+3,ignoreLos:true}).length>E.legalWeaponTargets(state,unit,w).length?{slot:1,score:50}:null;}
     if(exUnitId(unit)==="dx-ball")return (state.rescuedGarrisons?.[unit.team]||0)>0&&state.units.some(u=>u!==unit&&u.team===unit.team&&u.zone==="board"&&u.maxHp-u.hp>=2&&uniInRange(unit,u,3))?{slot:1,score:45}:null;
     if(exUnitId(unit)==="dx-zaku-minelayer")return dxMineSupply(unit)>0&&E.livingEnemies(state,unit).some(t=>E.distance(unit,t)<=5)&&dxMineCells(unit).length?{slot:1,score:42}:null;
     return null;
   }
 
+  // Federation Icon (free): the ally whose Move 2 gains the most position (a flag, a firing hex, cover), when it gains enough.
+  function aiFederationIconGain(unit,ally){
+    const best=A.chooseMove(state,ally,E.reachable(state,ally,2).keys(),D,E,false);
+    return best?best.score-A.positionScore(state,ally,ally.q,ally.r,D,E):-Infinity;
+  }
+  function aiFederationIconAlly(unit){
+    if(!canUseCommandAbility(unit,unit.command)||unit.command?.id!=="federation-icon")return null;
+    const best=dxAllies(unit.team,unit).filter(u=>dxEF(u)&&E.distance(unit,u)<=4&&E.reachable(state,u,2).size).map(ally=>({ally,gain:aiFederationIconGain(unit,ally)})).sort((a,b)=>b.gain-a.gain)[0];
+    return best&&best.gain>=6?best:null;
+  }
   function aiAbilityScore(unit) { return aiAbilityChoice(unit)?.score??-Infinity; }
 
   function aiUseAbility(unit,onComplete,chainDepth=0) {
