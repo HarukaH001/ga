@@ -658,8 +658,8 @@ found('Beta15.3 Claiming Vengeance cannot acquire a second crate and AI values e
 found('Beta15.3 AI prefers exact unclaimed crate tile, weights Leviathan 8 VP objectives',()=>{
  const c=azureHarness(),u=c.unit('wing-zero-ew',0,0);assert.equal(AI.objectiveOpportunityAt(c.state,u,0,0,D,E).score,0);assert.equal(AI.objectiveOpportunityAt(c.state,u,0,1,D,E).action,'capture');assert(AI.positionScore(c.state,u,0,1,D,E)>AI.positionScore(c.state,u,0,0,D,E));c.state.scenarioId='sleeping-leviathan';const o=c.state.objectives[0];o.vp=5;const low=AI.objectiveOpportunityAt(c.state,u,0,1,D,E).score;o.vp=8;assert(AI.objectiveOpportunityAt(c.state,u,0,1,D,E).score>low);
 });
-found('Beta15.3 card ZIP dynamically includes 86 public Thai cards only',()=>{
- const Z=require(base+'card-download.js'),paths=Z.cardPaths(D);assert.equal(paths.length,86);assert.equal(paths.filter(p=>p.includes('/units/')).length,21);assert.equal(paths.filter(p=>p.includes('/tactics/')).length,62);assert.equal(paths.filter(p=>p.includes('/rws/')).length,3);assert(paths.every(p=>fs.existsSync(base+p)&&!p.includes('/secret/')&&!p.includes('/gqx/')));assert.equal(Z.crc32(new TextEncoder().encode('123456789')),0xcbf43926);
+found('Beta15.3 card ZIP dynamically includes 126 public Thai cards only (DX01 included)',()=>{
+ const Z=require(base+'card-download.js'),paths=Z.cardPaths(D);assert.equal(paths.length,126);assert.equal(paths.filter(p=>p.includes('/units/')).length,31);assert.equal(paths.filter(p=>p.includes('/tactics/')).length,92);assert.equal(paths.filter(p=>p.includes('/rws/')).length,3);assert(paths.every(p=>fs.existsSync(base+p)&&!p.includes('/secret/')&&!p.includes('/gqx/')));assert.equal(Z.crc32(new TextEncoder().encode('123456789')),0xcbf43926);
 });
 
 // AI tuning: reproduce the flat long-range movement scores and resource waste.

@@ -900,7 +900,7 @@
   units.push(...[
     {
       id: "dx-gundam", team: "dx01", name: "Gundam [Committed to the End]", model: "RX-78-2", role: "Committed to the End",
-      hp: 12, vp: 8, tl: 4, card: "assets/cards/en/units/dx01/dx01-u01.webp", icon: "assets/icons/gundam.png", portrait: "right",
+      hp: 12, vp: 8, tl: 4, card: "assets/cards/units/dx01/dx01-u01-th.webp", icon: "assets/icons/gundam.png", portrait: "right",
       weapons: [
         { id: "dx-gundam-beam-rifle", name: "Beam Rifle", timeline: 2, range: 3, strength: 4, textEn: "Critical: [After Combat Damage] [Fracture] the target.", critical: "fracture", criticalTiming: "afterCombatDamage" },
         { id: "dx-hyper-bazooka", name: "Hyper Bazooka", timeline: 4, range: 4, strength: 7, textEn: "[Strength +3] while targeting enemies worth 9 or more VP. Critical: [Damage +1] for each [Crit] rolled (max. +4).", effect: "strengthVsHighVp", critical: "criticalDamageUpTo4" }
@@ -910,7 +910,7 @@
     },
     {
       id: "dx-guncannon", team: "dx01", name: "Guncannon [Bastion of Fire]", model: "RX-77-2", role: "Bastion of Fire",
-      hp: 14, vp: 8, tl: 2, card: "assets/cards/en/units/dx01/dx01-u02.webp", icon: "assets/icons/guncannon.png", portrait: "right",
+      hp: 14, vp: 8, tl: 2, card: "assets/cards/units/dx01/dx01-u02-th.webp", icon: "assets/icons/guncannon.png", portrait: "right",
       weapons: [
         { id: "dx-240mm", name: "240mm Low-Recoil Cannon", timeline: 2, range: 3, strength: 3, textEn: "Critical: [Disarm] the target.", critical: "disarm" },
         { id: "dx-guncannon-beam-rifle", name: "Beam Rifle", timeline: 3, range: 3, strength: 4, textEn: "[After Attack Roll] Push 2 the target. Critical: Gain [Energy 1].", effect: "afterRollPush2", critical: "gainEnergy" }
@@ -920,7 +920,7 @@
     },
     {
       id: "dx-guntank", team: "dx01", name: "Guntank [Long-Range Support]", model: "RX-75", role: "Long-Range Support",
-      hp: 11, vp: 7, tl: 3, card: "assets/cards/en/units/dx01/dx01-u03.webp", icon: "assets/icons/guntank.png", portrait: "right",
+      hp: 11, vp: 7, tl: 3, card: "assets/cards/units/dx01/dx01-u03-th.webp", icon: "assets/icons/guntank.png", portrait: "right",
       weapons: [
         { id: "dx-bop-missile", name: "Quadruple Bop Missile", timeline: 2, range: "SP", strength: 3, textEn: "AoE (7 hexes). Critical: [Damage +1].", aoe: "bopMissile", critical: "damage1" },
         { id: "dx-120mm", name: "120mm Low-Recoil Cannons", timeline: 4, range: 4, strength: 7, textEn: "Critical: [Disarm] the target.", critical: "disarm" }
@@ -931,7 +931,7 @@
     },
     {
       id: "dx-gm", team: "dx01", name: "GM", model: "RGM-79", role: "Federation Backbone",
-      hp: 10, vp: 6, tl: 1, challenge: true, basicModel: true, card: "assets/cards/en/units/dx01/dx01-u04.webp", icon: "assets/icons/dx-gm.png", portrait: "right",
+      hp: 10, vp: 6, tl: 1, challenge: true, basicModel: true, card: "assets/cards/units/dx01/dx01-u04-th.webp", icon: "assets/icons/dx-gm.png", portrait: "right",
       weapons: [
         { id: "dx-beam-spray-gun", name: "Beam Spray Gun", timeline: 2, range: 3, strength: 2, textEn: "[Accuracy +1]. Critical: Push 1 the target.", accuracyBonus: 1, critical: "push1" },
         { id: "dx-gm-beam-saber", name: "Beam Saber", timeline: 3, range: 1, strength: 6, textEn: "Critical: Destroy 1 Upgrade on the target.", critical: "destroyUpgrade" }
@@ -942,7 +942,7 @@
     },
     {
       id: "dx-ball", team: "dx01", name: "Ball", model: "RB-79", role: "Tactical Pod",
-      hp: 10, vp: 5, tl: 2, hover: true, card: "assets/cards/en/units/dx01/dx01-u05.webp", icon: "assets/icons/dx-ball.png", portrait: "right",
+      hp: 10, vp: 5, tl: 2, hover: true, card: "assets/cards/units/dx01/dx01-u05-th.webp", icon: "assets/icons/dx-ball.png", portrait: "right",
       weapons: [
         { id: "dx-180mm", name: "180mm Cannon", timeline: 2, range: 3, strength: 3, textEn: "Critical: Gain [Energy 1].", critical: "gainEnergy" }
       ],
@@ -952,7 +952,7 @@
     },
     {
       id: "dx-zaku-i", team: "dx01", name: "Zaku I", model: "MS-05B", role: "Early Prototype",
-      hp: 9, vp: 5, tl: 1, basicModel: true, card: "assets/cards/en/units/dx01/dx01-u07.webp", icon: "assets/icons/zaku-heat-hawk.png", portrait: "right",
+      hp: 9, vp: 5, tl: 1, basicModel: true, card: "assets/cards/units/dx01/dx01-u07-th.webp", icon: "assets/icons/zaku-heat-hawk.png", portrait: "right",
       weapons: [
         { id: "dx-knuckle-shield", name: "Knuckle Shield", timeline: 2, range: 1, strength: 3, textEn: "Critical: Push 2 the target.", critical: "push2" },
         { id: "dx-zaku-i-bazooka", name: "Zaku Bazooka", timeline: 3, range: 3, strength: 5, textEn: "Critical: [Damage +1].", critical: "damage1" }
@@ -962,7 +962,7 @@
     },
     {
       id: "dx-rick-dom", team: "dx01", name: "Rick Dom", model: "MS-09R", role: "Charging Bulwark",
-      hp: 12, vp: 6, tl: 3, hover: true, card: "assets/cards/en/units/dx01/dx01-u08.webp", icon: "assets/icons/dx-rick-dom.png", portrait: "right",
+      hp: 12, vp: 6, tl: 3, hover: true, card: "assets/cards/units/dx01/dx01-u08-th.webp", icon: "assets/icons/dx-rick-dom.png", portrait: "right",
       weapons: [
         { id: "dx-heat-saber", name: "Heat Saber", timeline: 2, range: 1, strength: 4, textEn: "Critical: [Slow] the target.", critical: "slow" },
         { id: "dx-giant-bazooka", name: "Giant Bazooka", timeline: 4, range: 4, strength: 7, textEn: "[After Attack Roll] Destroy 1 Upgrade on the target. Critical: [Damage +1].", effect: "destroyUpgrade", critical: "damage1" }
@@ -972,7 +972,7 @@
     },
     {
       id: "dx-zeong", team: "dx01", name: "Zeong", model: "MSN-02", role: "Zeon's Final Weapon",
-      hp: 13, vp: 9, tl: 3, hover: true, card: "assets/cards/en/units/dx01/dx01-u09.webp", icon: "assets/icons/dx-zeong.png", portrait: "right",
+      hp: 13, vp: 9, tl: 3, hover: true, card: "assets/cards/units/dx01/dx01-u09-th.webp", icon: "assets/icons/dx-zeong.png", portrait: "right",
       weapons: [
         { id: "dx-waist-mega", name: "Waist Mega Particle Cannon", timeline: 2, range: 2, strength: 4, textEn: "Critical: [Slow] the target.", critical: "slow" },
         { id: "dx-arm-mega", name: "Arm Mega Particle Cannon", timeline: 4, range: "SP", strength: 6, textEn: "AoE (7 hexes). [Before Attack Roll] Once per attack, this unit may spend up to [Energy 1] to gain [Strength +2] this attack. Critical: [Damage +1].", aoe: "bopMissile", effect: "energyStrength2", critical: "damage1" }
@@ -983,7 +983,7 @@
     },
     {
       id: "dx-zaku-minelayer", team: "dx01", name: "Zaku Minelayer", model: "MS-06F", role: "Minefield Architect",
-      hp: 12, vp: 7, tl: 2, card: "assets/cards/en/units/dx01/dx01-u10.webp", icon: "assets/icons/zaku-bazooka.png", portrait: "right",
+      hp: 12, vp: 7, tl: 2, card: "assets/cards/units/dx01/dx01-u10-th.webp", icon: "assets/icons/zaku-bazooka.png", portrait: "right",
       weapons: [
         { id: "dx-minelayer-heat-hawk", name: "Heat Hawk", timeline: 2, range: 1, strength: 3, textEn: "Critical: [Disarm] the target.", critical: "disarm" },
         { id: "dx-minelayer-machine-gun", name: "Machine Gun", timeline: 3, range: 3, strength: 5, textEn: "Critical: Push 2 the target.", critical: "push2" }
@@ -994,7 +994,7 @@
     },
     {
       id: "dx-oggo", team: "dx01", name: "Oggo", model: "MP-02A", role: "Last Reserves",
-      hp: 8, vp: 5, tl: 2, hover: true, card: "assets/cards/en/units/dx01/dx01-u11.webp", icon: "assets/icons/dx-oggo.png", portrait: "right",
+      hp: 8, vp: 5, tl: 2, hover: true, card: "assets/cards/units/dx01/dx01-u11-th.webp", icon: "assets/icons/dx-oggo.png", portrait: "right",
       weapons: [
         { id: "dx-oggo-120mm", name: "120mm Machine Gun", timeline: 2, range: 3, strength: 3, textEn: "Critical: [Disarm] the target.", critical: "disarm" }
       ],
@@ -1005,47 +1005,47 @@
   ]);
   // Zeong Head (DX01-U09A) is not in a squad: Zeong Transforms into it (FAQ Q.42).
   const zeongHead = {
-    id: "dx-zeong-head", name: "Zeong Head", hp: 3, vp: 9, card: "assets/cards/en/units/dx01/dx01-u09a.webp",
+    id: "dx-zeong-head", name: "Zeong Head", hp: 3, vp: 9, card: "assets/cards/units/dx01/dx01-u09a-th.webp",
     weapons: [{ id: "dx-head-mega", name: "Head Mega Particle Cannon", timeline: 2, range: 3, strength: 4, textEn: "[Accuracy +1]. Critical: [Damage +2].", accuracyBonus: 1, critical: "damage2" }],
     response: { id: "vengeful-echo", name: "Vengeful Echo", energy: 0, text: "หลังยูนิตนี้ถูกทำลาย: Transform กลับเป็น Zeong (Zeong กลับเข้า Reserve)", textEn: "After this unit is defeated: It Transforms into Zeong (return Zeong to your Reserve)." },
     ongoing: judgementOfZeon, ongoing2: hoverAbility
   };
   // Reinforcement versions (DX01-U05A, DX01-U11A): added by Ball / Oggo Reinforcements, removed from the game when defeated.
   const reinforcements = {
-    "dx-ball": { hp: 5, card: "assets/cards/en/units/dx01/dx01-u05a.webp" },
-    "dx-oggo": { hp: 4, card: "assets/cards/en/units/dx01/dx01-u11a.webp" }
+    "dx-ball": { hp: 5, card: "assets/cards/units/dx01/dx01-u05a-th.webp" },
+    "dx-oggo": { hp: 4, card: "assets/cards/units/dx01/dx01-u11a-th.webp" }
   };
   tactics.push(...[
-    { id: "last-shooting", team: "dx01", name: "Last Shooting", timing: "RESPONSE", trigger: "When Defeated", unitOnly: "dx-gundam", card: "assets/cards/en/tactics/dx01/dx01-t01.webp", text: "Beam Rifle (TL0 · R4 · S5): เมื่อ Gundam จะถูกผู้โจมตีทำลาย ก่อนกลับเข้า Reserve ให้โจมตีนี้ Critical: Damage +5", textEn: "Beam Rifle (Timeline 0 | Range 4 | Strength 5): When Gundam would be defeated by an attacker, before returning it to your Reserve, make this attack. Critical: [Damage +5]." },
-    { id: "cowardly-reflex", team: "dx01", name: "Cowardly Reflex", timing: "RESPONSE", trigger: "After Enemy Movement", unitOnly: "dx-guncannon", card: "assets/cards/en/tactics/dx01/dx01-t02.webp", text: "หลังศัตรูจบการเคลื่อนที่ภายใน Range 3 ของ Guncannon: Guncannon Move 3", textEn: "After an enemy ends its movement within [Range 3] of Guncannon: Guncannon Moves 3." },
-    { id: "dig-in", team: "dx01", name: "Dig In", timing: "COMMAND", unitOnly: "dx-guntank", card: "assets/cards/en/tactics/dx01/dx01-t03.webp", text: "Guntank ยึด Objective ที่อยู่บนหรือติดกัน แล้วโจมตีด้วย Quadruple Bop Missile เพิ่มที่ Timeline 1", textEn: "Guntank captures an Objective it is on or adjacent to. Then, it makes an additional Quadruple Bop Missile attack at [Timeline 1]." },
-    { id: "bold-stand", team: "dx01", name: "Bold Stand", timing: "RESPONSE", trigger: "Before Attack Roll", unitOnly: "dx-gm", card: "assets/cards/en/tactics/dx01/dx01-t04.webp", text: "ก่อน Attack Roll: GM ใช้ Challenge กับยูนิตภายใน Range 4 ได้ในการโจมตีนี้ และ GM รับ Damage -2 ในการโจมตีนี้", textEn: "[Before Attack Roll] GM may use Challenge on units within [Range 4] this attack. GM is dealt [Damage -2] this attack." },
-    { id: "ball-reinforcements", team: "dx01", name: "Ball Reinforcements", timing: "COMMAND", unitOnly: "dx-ball", card: "assets/cards/en/tactics/dx01/dx01-t05.webp", text: "เพิ่ม Ball Reinforcement เข้า Reserve แล้ววาง Timeline token ท้ายรอบถัดไป เมื่อถูกทำลายให้นำทั้งยูนิตและ Timeline token ออกจากเกม", textEn: "Add a Ball Reinforcement to your Reserve and place its [Timeline] token at the end of the next round. After it is defeated, remove both the unit and its [Timeline] token from the game." },
-    { id: "federation-advance", team: "dx01", name: "Federation Advance", timing: "COMMAND", card: "assets/cards/en/tactics/dx01/dx01-t06.webp", text: "ยูนิต Earth Federation ฝ่ายเราทุกตัว Move 1 โดยไม่สนใจ Engagement และ terrain การโจมตีครั้งถัดไปของยูนิตที่ทำงานอยู่ใน Activation นี้ได้ Strength +2", textEn: "Each allied Earth Federation unit Moves 1, ignoring Engagement and terrain penalties. Your active unit's next attack this activation gains [Strength +2]." },
-    { id: "pin-down", team: "dx01", name: "Pin Down", timing: "COMMAND", card: "assets/cards/en/tactics/dx01/dx01-t07.webp", text: "ยูนิตที่ทำงานอยู่ทำให้ Unit ศัตรูภายใน Range 2 ติด Slow แล้วยูนิตที่ทำงานอยู่และพันธมิตรตัวอื่นภายใน Range 2 ของยูนิตนั้นได้ Energy 1", textEn: "Your active unit applies [Slow] to an enemy unit within [Range 2]. Then, your active unit and each other allied unit within [Range 2] of that unit gains [Energy 1]." },
-    { id: "three-man-team", team: "dx01", name: "Three Man Team", timing: "COMMAND", card: "assets/cards/en/tactics/dx01/dx01-t08.webp", text: "Gundam (RX-78-2), Guncannon (RX-77-2) และ Guntank (RX-75) ฝ่ายเรา แต่ละตัวโจมตีด้วยอาวุธ Timeline 2 เพิ่มได้ 1 ครั้งที่ Timeline 1", textEn: "Your allied (RX-78-2) Gundam, (RX-77-2) Guncannon, and (RX-75) Guntank may each make an additional [Timeline 2] attack at [Timeline 1]." },
-    { id: "white-base-support", team: "dx01", name: "White Base Support", timing: "COMMAND", card: "assets/cards/en/tactics/dx01/dx01-t09.webp", text: "Garrison ฝ่ายเรา Move 2 แล้วถ้าติดกับยูนิตฝ่ายเรา ยูนิตนั้น Rescue มัน ถ้าฝ่ายเรา Rescue Garrison ครบ 3 แล้ว จั่วการ์ด 1 ใบ", textEn: "An allied Garrison Moves 2. Then, if it is adjacent to an allied unit, that unit Rescues it. If you've Rescued 3 or more Garrisons, draw 1 card." },
-    { id: "federation-fire", team: "dx01", name: "Federation Fire", timing: "RESPONSE", trigger: "Before Attack Roll", card: "assets/cards/en/tactics/dx01/dx01-t10.webp", text: "ก่อน Attack Roll: ยูนิต Earth Federation ที่กำลังโจมตีได้ Strength +4 ในการโจมตีนี้", textEn: "[Before Attack Roll] The attacking Earth Federation unit gains [Strength +4] this attack." },
-    { id: "dx-federation-shield", team: "dx01", name: "Federation Shield", timing: "RESPONSE", trigger: "After Attack Roll", card: "assets/cards/en/tactics/dx01/dx01-t11.webp", text: "หลัง Attack Roll: ฝ่ายป้องกัน Earth Federation ของเรารับ Damage -2 ในการโจมตีนี้ และได้ Shield Upgrade 1", textEn: "[After Attack Roll] An allied Earth Federation defender is dealt [Damage -2] this attack and gains 1 [Shield] Upgrade." },
-    { id: "formation-defense", team: "dx01", name: "Formation Defense", timing: "RESPONSE", trigger: "After Attack Roll", card: "assets/cards/en/tactics/dx01/dx01-t12.webp", text: "หลัง Attack Roll: ฝ่ายป้องกันทุกตัวรับ Damage -3 ในการโจมตีนี้", textEn: "[After Attack Roll] Each defender is dealt [Damage -3] this attack." },
-    { id: "contest-ground", team: "dx01", name: "Contest Ground", timing: "COMMAND", card: "assets/cards/en/tactics/dx01/dx01-t13.webp", text: "ยูนิตที่ทำงานอยู่ contest Objective ที่อยู่บนหรือติดกัน", textEn: "Your active unit contests an Objective it is on or adjacent to." },
-    { id: "patch-system", team: "dx01", name: "Patch System", timing: "COMMAND", card: "assets/cards/en/tactics/dx01/dx01-t14.webp", text: "ยูนิตที่ทำงานอยู่ Repair Damage 2 และล้าง status ทั้งหมด", textEn: "Your active unit Repairs [Damage 2] and removes all status effects." },
-    { id: "defensive-matrix", team: "dx01", name: "Defensive Matrix", timing: "RESPONSE", trigger: "After Attack Roll", card: "assets/cards/en/tactics/dx01/dx01-t15.webp", text: "หลัง Attack Roll: ถ้าการโจมตีนี้ใช้ Timeline 3 หรือน้อยกว่า Damage -4", textEn: "[After Attack Roll] If this attack is [Timeline 3] or less, it deals [Damage -4]." },
-    { id: "veteran-swing", team: "dx01", name: "Veteran Swing", timing: "RESPONSE", trigger: "After Attack Roll", unitOnly: "dx-zaku-i", card: "assets/cards/en/tactics/dx01/dx01-t16.webp", text: "หลัง Attack Roll: ถ้า Zaku I เป็นผู้โจมตี เปลี่ยนเต๋า 1 ลูกเป็น Crit และ collision Damage ที่มันทำใน Activation นี้ +1", textEn: "[After Attack Roll] If Zaku I is attacking, set 1 die to a [Crit]. Increase collision [Damage] dealt by it this activation by 1." },
-    { id: "three-pronged-assault", team: "dx01", name: "Three-Pronged Assault", timing: "ATTACK", unitOnly: "dx-rick-dom", card: "assets/cards/en/tactics/dx01/dx01-t17.webp", weapon: { id: "three-pronged-bazooka", name: "Three-Pronged Assault · Bazooka", timeline: 2, range: 3, strength: 5, critical: "damage2", effect: "threePronged" }, text: "Bazooka (TL2 · R3 · S5): หลัง Combat Damage พันธมิตรตัวอื่นภายใน Range 3 ของยูนิตนี้ Move 2 เข้าหาเป้าหมาย แล้วโจมตีเป้าหมายได้ Critical: Damage +2", textEn: "Bazooka (Timeline 2 | Range 3 | Strength 5): [After Combat Damage] Each other allied unit within [Range 3] of this unit Moves 2 towards the target, then may make an attack against the target. Critical: [Damage +2]." },
-    { id: "dominion-of-zeong", team: "dx01", name: "Dominion of Zeong", timing: "COMMAND", unitOnly: "dx-zeong", card: "assets/cards/en/tactics/dx01/dx01-t18.webp", text: "Zeong ทำ Damage 1 ใส่ศัตรูทุกตัวภายใน Range 3", textEn: "Zeong deals [Damage 1] to each enemy within [Range 3]." },
-    { id: "minefield-cascade", team: "dx01", name: "Minefield Cascade", timing: "COMMAND", unitOnly: "dx-zaku-minelayer", card: "assets/cards/en/tactics/dx01/dx01-t19.webp", text: "Space Mines ฝ่ายเราสูงสุด 2 อัน Move 1 โดยไม่สนใจ terrain แล้วจุดระเบิด Space Mines ฝ่ายเรากี่อันก็ได้", textEn: "Up to two allied Space Mines Move 1 ignoring terrain penalties. Then, Detonate any number of allied Space Mines." },
-    { id: "oggo-reinforcements", team: "dx01", name: "Oggo Reinforcements", timing: "COMMAND", unitOnly: "dx-oggo", card: "assets/cards/en/tactics/dx01/dx01-t20.webp", text: "เพิ่ม Oggo Reinforcement เข้า Reserve แล้ววาง Timeline token ท้ายรอบถัดไป เมื่อถูกทำลายให้นำทั้งยูนิตและ Timeline token ออกจากเกม", textEn: "Add an Oggo Reinforcement to your Reserve and place its [Timeline] token at the end of the next round. After it is defeated, remove both the unit and its [Timeline] token from the game." },
-    { id: "clean-shot", team: "dx01", name: "Clean Shot", timing: "COMMAND", card: "assets/cards/en/tactics/dx01/dx01-t21.webp", text: "ยูนิตที่ทำงานอยู่ทำ Damage 1 ใส่ Unit ศัตรูภายใน Range 3 ถ้าทำลายได้ จั่วการ์ด 1 ใบ", textEn: "Your active unit deals [Damage 1] to an enemy unit within [Range 3]. If this defeats it, draw 1 card." },
-    { id: "guerrilla-tactics", team: "dx01", name: "Guerrilla Tactics", timing: "COMMAND", card: "assets/cards/en/tactics/dx01/dx01-t22.webp", text: "Garrison ฝ่ายเรา Move 2 แล้วทำ Damage 2 ใส่ศัตรูที่อยู่ติดกัน", textEn: "An allied Garrison Moves 2. Then, it deals [Damage 2] to an adjacent enemy." },
-    { id: "through-the-debris", team: "dx01", name: "Through the Debris", timing: "COMMAND", card: "assets/cards/en/tactics/dx01/dx01-t23.webp", text: "การโจมตีครั้งถัดไปของยูนิต Zeon ที่ทำงานอยู่ใน Activation นี้ได้ Strength +2 และไม่ต้องใช้ Line of Sight", textEn: "Your active Zeon unit's next attack this activation gains [Strength +2] and ignores Line of Sight." },
-    { id: "zeonic-devotion", team: "dx01", name: "Zeonic Devotion", timing: "COMMAND", card: "assets/cards/en/tactics/dx01/dx01-t24.webp", text: "ยูนิต Zeon ฝ่ายเราแต่ละตัวทำ Damage 1 ใส่ศัตรูภายใน Range 2", textEn: "Each allied Zeon unit deals [Damage 1] to an enemy within [Range 2]." },
-    { id: "colony-suppression", team: "dx01", name: "Colony Suppression", timing: "RESPONSE", trigger: "After Non-Combat Damage", card: "assets/cards/en/tactics/dx01/dx01-t25.webp", text: "หลัง Unit ศัตรูได้รับ Damage ที่ไม่ใช่ combat: ให้ติด Fracture และ Slow", textEn: "After an enemy unit is dealt non-combat [Damage]: [Fracture] and [Slow] it." },
-    { id: "zaku-ambush-tactics", team: "dx01", name: "Zaku Ambush Tactics", timing: "RESPONSE", trigger: "After Enemy Movement", card: "assets/cards/en/tactics/dx01/dx01-t26.webp", text: "หลังศัตรูจบการเคลื่อนที่ภายใน Range 3 ของยูนิต Zeon ฝ่ายเรา: ยูนิตนั้นโจมตีศัตรูนั้น", textEn: "After an enemy ends its movement within [Range 3] of an allied Zeon unit: That allied unit makes an attack against that enemy." },
-    { id: "zeon-fortification", team: "dx01", name: "Zeon Fortification", timing: "RESPONSE", trigger: "After Attack Roll", card: "assets/cards/en/tactics/dx01/dx01-t27.webp", text: "หลัง Attack Roll: ฝ่ายป้องกัน 1 ตัวรับ Damage -2 ในการโจมตีนี้ แล้วถ้ารอดจากการโจมตีนี้ ทำ Damage 2 ใส่ผู้โจมตี", textEn: "[After Attack Roll] A defender is dealt [Damage -2] this attack. Then, if it survives this attack, it deals [Damage 2] to the attacker." },
-    { id: "focus", team: "dx01", name: "Focus", timing: "COMMAND", card: "assets/cards/en/tactics/dx01/dx01-t28.webp", text: "ยูนิตที่ทำงานอยู่ได้ Energy 1", textEn: "Your active unit gains [Energy 1]." },
-    { id: "dx-shoulder-bash", team: "dx01", name: "Shoulder Bash", timing: "COMMAND", card: "assets/cards/en/tactics/dx01/dx01-t29.webp", text: "ยูนิตที่ทำงานอยู่ Push 2 ศัตรูที่อยู่ติดกัน", textEn: "Your active unit Pushes 2 an adjacent enemy." },
-    { id: "underdog-strike", team: "dx01", name: "Underdog Strike", timing: "RESPONSE", trigger: "Before Attack Roll", card: "assets/cards/en/tactics/dx01/dx01-t30.webp", text: "ก่อน Attack Roll: ผู้โจมตีได้ Strength +4 ในการโจมตีนี้ ถ้ามี VP น้อยกว่าฝ่ายป้องกันตัวใดตัวหนึ่ง", textEn: "[Before Attack Roll] The attacker gains [Strength +4] this attack if it is worth fewer VP than any defenders." }
+    { id: "last-shooting", team: "dx01", name: "Last Shooting", timing: "RESPONSE", trigger: "When Defeated", unitOnly: "dx-gundam", card: "assets/cards/tactics/dx01/dx01-t01-th.webp", text: "Beam Rifle (TL0 · R4 · S5): เมื่อ Gundam จะถูกผู้โจมตีทำลาย ก่อนกลับเข้า Reserve ให้โจมตีนี้ Critical: Damage +5", textEn: "Beam Rifle (Timeline 0 | Range 4 | Strength 5): When Gundam would be defeated by an attacker, before returning it to your Reserve, make this attack. Critical: [Damage +5]." },
+    { id: "cowardly-reflex", team: "dx01", name: "Cowardly Reflex", timing: "RESPONSE", trigger: "After Enemy Movement", unitOnly: "dx-guncannon", card: "assets/cards/tactics/dx01/dx01-t02-th.webp", text: "หลังศัตรูจบการเคลื่อนที่ภายใน Range 3 ของ Guncannon: Guncannon Move 3", textEn: "After an enemy ends its movement within [Range 3] of Guncannon: Guncannon Moves 3." },
+    { id: "dig-in", team: "dx01", name: "Dig In", timing: "COMMAND", unitOnly: "dx-guntank", card: "assets/cards/tactics/dx01/dx01-t03-th.webp", text: "Guntank ยึด Objective ที่อยู่บนหรือติดกัน แล้วโจมตีด้วย Quadruple Bop Missile เพิ่มที่ Timeline 1", textEn: "Guntank captures an Objective it is on or adjacent to. Then, it makes an additional Quadruple Bop Missile attack at [Timeline 1]." },
+    { id: "bold-stand", team: "dx01", name: "Bold Stand", timing: "RESPONSE", trigger: "Before Attack Roll", unitOnly: "dx-gm", card: "assets/cards/tactics/dx01/dx01-t04-th.webp", text: "ก่อน Attack Roll: GM ใช้ Challenge กับยูนิตภายใน Range 4 ได้ในการโจมตีนี้ และ GM รับ Damage -2 ในการโจมตีนี้", textEn: "[Before Attack Roll] GM may use Challenge on units within [Range 4] this attack. GM is dealt [Damage -2] this attack." },
+    { id: "ball-reinforcements", team: "dx01", name: "Ball Reinforcements", timing: "COMMAND", unitOnly: "dx-ball", card: "assets/cards/tactics/dx01/dx01-t05-th.webp", text: "เพิ่ม Ball Reinforcement เข้า Reserve แล้ววาง Timeline token ท้ายรอบถัดไป เมื่อถูกทำลายให้นำทั้งยูนิตและ Timeline token ออกจากเกม", textEn: "Add a Ball Reinforcement to your Reserve and place its [Timeline] token at the end of the next round. After it is defeated, remove both the unit and its [Timeline] token from the game." },
+    { id: "federation-advance", team: "dx01", name: "Federation Advance", timing: "COMMAND", card: "assets/cards/tactics/dx01/dx01-t06-th.webp", text: "ยูนิต Earth Federation ฝ่ายเราทุกตัว Move 1 โดยไม่สนใจ Engagement และ terrain การโจมตีครั้งถัดไปของยูนิตที่ทำงานอยู่ใน Activation นี้ได้ Strength +2", textEn: "Each allied Earth Federation unit Moves 1, ignoring Engagement and terrain penalties. Your active unit's next attack this activation gains [Strength +2]." },
+    { id: "pin-down", team: "dx01", name: "Pin Down", timing: "COMMAND", card: "assets/cards/tactics/dx01/dx01-t07-th.webp", text: "ยูนิตที่ทำงานอยู่ทำให้ Unit ศัตรูภายใน Range 2 ติด Slow แล้วยูนิตที่ทำงานอยู่และพันธมิตรตัวอื่นภายใน Range 2 ของยูนิตนั้นได้ Energy 1", textEn: "Your active unit applies [Slow] to an enemy unit within [Range 2]. Then, your active unit and each other allied unit within [Range 2] of that unit gains [Energy 1]." },
+    { id: "three-man-team", team: "dx01", name: "Three Man Team", timing: "COMMAND", card: "assets/cards/tactics/dx01/dx01-t08-th.webp", text: "Gundam (RX-78-2), Guncannon (RX-77-2) และ Guntank (RX-75) ฝ่ายเรา แต่ละตัวโจมตีด้วยอาวุธ Timeline 2 เพิ่มได้ 1 ครั้งที่ Timeline 1", textEn: "Your allied (RX-78-2) Gundam, (RX-77-2) Guncannon, and (RX-75) Guntank may each make an additional [Timeline 2] attack at [Timeline 1]." },
+    { id: "white-base-support", team: "dx01", name: "White Base Support", timing: "COMMAND", card: "assets/cards/tactics/dx01/dx01-t09-th.webp", text: "Garrison ฝ่ายเรา Move 2 แล้วถ้าติดกับยูนิตฝ่ายเรา ยูนิตนั้น Rescue มัน ถ้าฝ่ายเรา Rescue Garrison ครบ 3 แล้ว จั่วการ์ด 1 ใบ", textEn: "An allied Garrison Moves 2. Then, if it is adjacent to an allied unit, that unit Rescues it. If you've Rescued 3 or more Garrisons, draw 1 card." },
+    { id: "federation-fire", team: "dx01", name: "Federation Fire", timing: "RESPONSE", trigger: "Before Attack Roll", card: "assets/cards/tactics/dx01/dx01-t10-th.webp", text: "ก่อน Attack Roll: ยูนิต Earth Federation ที่กำลังโจมตีได้ Strength +4 ในการโจมตีนี้", textEn: "[Before Attack Roll] The attacking Earth Federation unit gains [Strength +4] this attack." },
+    { id: "dx-federation-shield", team: "dx01", name: "Federation Shield", timing: "RESPONSE", trigger: "After Attack Roll", card: "assets/cards/tactics/dx01/dx01-t11-th.webp", text: "หลัง Attack Roll: ฝ่ายป้องกัน Earth Federation ของเรารับ Damage -2 ในการโจมตีนี้ และได้ Shield Upgrade 1", textEn: "[After Attack Roll] An allied Earth Federation defender is dealt [Damage -2] this attack and gains 1 [Shield] Upgrade." },
+    { id: "formation-defense", team: "dx01", name: "Formation Defense", timing: "RESPONSE", trigger: "After Attack Roll", card: "assets/cards/tactics/dx01/dx01-t12-th.webp", text: "หลัง Attack Roll: ฝ่ายป้องกันทุกตัวรับ Damage -3 ในการโจมตีนี้", textEn: "[After Attack Roll] Each defender is dealt [Damage -3] this attack." },
+    { id: "contest-ground", team: "dx01", name: "Contest Ground", timing: "COMMAND", card: "assets/cards/tactics/dx01/dx01-t13-th.webp", text: "ยูนิตที่ทำงานอยู่ contest Objective ที่อยู่บนหรือติดกัน", textEn: "Your active unit contests an Objective it is on or adjacent to." },
+    { id: "patch-system", team: "dx01", name: "Patch System", timing: "COMMAND", card: "assets/cards/tactics/dx01/dx01-t14-th.webp", text: "ยูนิตที่ทำงานอยู่ Repair Damage 2 และล้าง status ทั้งหมด", textEn: "Your active unit Repairs [Damage 2] and removes all status effects." },
+    { id: "defensive-matrix", team: "dx01", name: "Defensive Matrix", timing: "RESPONSE", trigger: "After Attack Roll", card: "assets/cards/tactics/dx01/dx01-t15-th.webp", text: "หลัง Attack Roll: ถ้าการโจมตีนี้ใช้ Timeline 3 หรือน้อยกว่า Damage -4", textEn: "[After Attack Roll] If this attack is [Timeline 3] or less, it deals [Damage -4]." },
+    { id: "veteran-swing", team: "dx01", name: "Veteran Swing", timing: "RESPONSE", trigger: "After Attack Roll", unitOnly: "dx-zaku-i", card: "assets/cards/tactics/dx01/dx01-t16-th.webp", text: "หลัง Attack Roll: ถ้า Zaku I เป็นผู้โจมตี เปลี่ยนเต๋า 1 ลูกเป็น Crit และ collision Damage ที่มันทำใน Activation นี้ +1", textEn: "[After Attack Roll] If Zaku I is attacking, set 1 die to a [Crit]. Increase collision [Damage] dealt by it this activation by 1." },
+    { id: "three-pronged-assault", team: "dx01", name: "Three-Pronged Assault", timing: "ATTACK", unitOnly: "dx-rick-dom", card: "assets/cards/tactics/dx01/dx01-t17-th.webp", weapon: { id: "three-pronged-bazooka", name: "Three-Pronged Assault · Bazooka", timeline: 2, range: 3, strength: 5, critical: "damage2", effect: "threePronged" }, text: "Bazooka (TL2 · R3 · S5): หลัง Combat Damage พันธมิตรตัวอื่นภายใน Range 3 ของยูนิตนี้ Move 2 เข้าหาเป้าหมาย แล้วโจมตีเป้าหมายได้ Critical: Damage +2", textEn: "Bazooka (Timeline 2 | Range 3 | Strength 5): [After Combat Damage] Each other allied unit within [Range 3] of this unit Moves 2 towards the target, then may make an attack against the target. Critical: [Damage +2]." },
+    { id: "dominion-of-zeong", team: "dx01", name: "Dominion of Zeong", timing: "COMMAND", unitOnly: "dx-zeong", card: "assets/cards/tactics/dx01/dx01-t18-th.webp", text: "Zeong ทำ Damage 1 ใส่ศัตรูทุกตัวภายใน Range 3", textEn: "Zeong deals [Damage 1] to each enemy within [Range 3]." },
+    { id: "minefield-cascade", team: "dx01", name: "Minefield Cascade", timing: "COMMAND", unitOnly: "dx-zaku-minelayer", card: "assets/cards/tactics/dx01/dx01-t19-th.webp", text: "Space Mines ฝ่ายเราสูงสุด 2 อัน Move 1 โดยไม่สนใจ terrain แล้วจุดระเบิด Space Mines ฝ่ายเรากี่อันก็ได้", textEn: "Up to two allied Space Mines Move 1 ignoring terrain penalties. Then, Detonate any number of allied Space Mines." },
+    { id: "oggo-reinforcements", team: "dx01", name: "Oggo Reinforcements", timing: "COMMAND", unitOnly: "dx-oggo", card: "assets/cards/tactics/dx01/dx01-t20-th.webp", text: "เพิ่ม Oggo Reinforcement เข้า Reserve แล้ววาง Timeline token ท้ายรอบถัดไป เมื่อถูกทำลายให้นำทั้งยูนิตและ Timeline token ออกจากเกม", textEn: "Add an Oggo Reinforcement to your Reserve and place its [Timeline] token at the end of the next round. After it is defeated, remove both the unit and its [Timeline] token from the game." },
+    { id: "clean-shot", team: "dx01", name: "Clean Shot", timing: "COMMAND", card: "assets/cards/tactics/dx01/dx01-t21-th.webp", text: "ยูนิตที่ทำงานอยู่ทำ Damage 1 ใส่ Unit ศัตรูภายใน Range 3 ถ้าทำลายได้ จั่วการ์ด 1 ใบ", textEn: "Your active unit deals [Damage 1] to an enemy unit within [Range 3]. If this defeats it, draw 1 card." },
+    { id: "guerrilla-tactics", team: "dx01", name: "Guerrilla Tactics", timing: "COMMAND", card: "assets/cards/tactics/dx01/dx01-t22-th.webp", text: "Garrison ฝ่ายเรา Move 2 แล้วทำ Damage 2 ใส่ศัตรูที่อยู่ติดกัน", textEn: "An allied Garrison Moves 2. Then, it deals [Damage 2] to an adjacent enemy." },
+    { id: "through-the-debris", team: "dx01", name: "Through the Debris", timing: "COMMAND", card: "assets/cards/tactics/dx01/dx01-t23-th.webp", text: "การโจมตีครั้งถัดไปของยูนิต Zeon ที่ทำงานอยู่ใน Activation นี้ได้ Strength +2 และไม่ต้องใช้ Line of Sight", textEn: "Your active Zeon unit's next attack this activation gains [Strength +2] and ignores Line of Sight." },
+    { id: "zeonic-devotion", team: "dx01", name: "Zeonic Devotion", timing: "COMMAND", card: "assets/cards/tactics/dx01/dx01-t24-th.webp", text: "ยูนิต Zeon ฝ่ายเราแต่ละตัวทำ Damage 1 ใส่ศัตรูภายใน Range 2", textEn: "Each allied Zeon unit deals [Damage 1] to an enemy within [Range 2]." },
+    { id: "colony-suppression", team: "dx01", name: "Colony Suppression", timing: "RESPONSE", trigger: "After Non-Combat Damage", card: "assets/cards/tactics/dx01/dx01-t25-th.webp", text: "หลัง Unit ศัตรูได้รับ Damage ที่ไม่ใช่ combat: ให้ติด Fracture และ Slow", textEn: "After an enemy unit is dealt non-combat [Damage]: [Fracture] and [Slow] it." },
+    { id: "zaku-ambush-tactics", team: "dx01", name: "Zaku Ambush Tactics", timing: "RESPONSE", trigger: "After Enemy Movement", card: "assets/cards/tactics/dx01/dx01-t26-th.webp", text: "หลังศัตรูจบการเคลื่อนที่ภายใน Range 3 ของยูนิต Zeon ฝ่ายเรา: ยูนิตนั้นโจมตีศัตรูนั้น", textEn: "After an enemy ends its movement within [Range 3] of an allied Zeon unit: That allied unit makes an attack against that enemy." },
+    { id: "zeon-fortification", team: "dx01", name: "Zeon Fortification", timing: "RESPONSE", trigger: "After Attack Roll", card: "assets/cards/tactics/dx01/dx01-t27-th.webp", text: "หลัง Attack Roll: ฝ่ายป้องกัน 1 ตัวรับ Damage -2 ในการโจมตีนี้ แล้วถ้ารอดจากการโจมตีนี้ ทำ Damage 2 ใส่ผู้โจมตี", textEn: "[After Attack Roll] A defender is dealt [Damage -2] this attack. Then, if it survives this attack, it deals [Damage 2] to the attacker." },
+    { id: "focus", team: "dx01", name: "Focus", timing: "COMMAND", card: "assets/cards/tactics/dx01/dx01-t28-th.webp", text: "ยูนิตที่ทำงานอยู่ได้ Energy 1", textEn: "Your active unit gains [Energy 1]." },
+    { id: "dx-shoulder-bash", team: "dx01", name: "Shoulder Bash", timing: "COMMAND", card: "assets/cards/tactics/dx01/dx01-t29-th.webp", text: "ยูนิตที่ทำงานอยู่ Push 2 ศัตรูที่อยู่ติดกัน", textEn: "Your active unit Pushes 2 an adjacent enemy." },
+    { id: "underdog-strike", team: "dx01", name: "Underdog Strike", timing: "RESPONSE", trigger: "Before Attack Roll", card: "assets/cards/tactics/dx01/dx01-t30-th.webp", text: "ก่อน Attack Roll: ผู้โจมตีได้ Strength +4 ในการโจมตีนี้ ถ้ามี VP น้อยกว่าฝ่ายป้องกันตัวใดตัวหนึ่ง", textEn: "[Before Attack Roll] The attacker gains [Strength +4] this attack if it is worth fewer VP than any defenders." }
   ]);
   const featureCoordinates = {
     bases: [{ q: 7, r: 0, team: "zeon" }, { q: 7, r: 12, team: "fed" }],
@@ -1242,6 +1242,13 @@
     maps,
     map: sleepingLeviathan,
     mysteryPool: ["shield","shield","shield","shield","shield","speed","speed","speed","speed","speed","strength","strength","strength","strength","strength"]
+  };
+
+  // Other cards a unit plays with (RWS, Zeong Head, Reinforcement version, Space Mines), shown under its unit card.
+  data.otherCards = unit => {
+    const id = unit?.originalId || unit?.id, r = reinforcements[id];
+    return [unit?.rwsType && rwsTypes[unit.rwsType], id === "dx-zeong" && zeongHead, r && { name: `${unit.name} Reinforcement`, card: r.card },
+      id === "dx-zaku-minelayer" && { name: "Space Mines", card: "assets/cards/units/dx01/dx01-u10a-th.webp" }].filter(c => c && c.card !== unit.card);
   };
 
   root.GA_DATA = data;

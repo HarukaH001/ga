@@ -5,7 +5,7 @@ const jobs=JSON.parse(fs.readFileSync(jobsFile,'utf8'));fs.mkdirSync(outDir,{rec
 const url=p=>'file://'+path.resolve(p);
 const font=w=>`@font-face{font-family:T;font-weight:${w};src:url(${url(fontDir+`/noto-sans-thai-looped-thai-${w}-normal.woff2`)})}@font-face{font-family:T;font-weight:${w};src:url(${url(fontDir+`/noto-sans-thai-looped-latin-${w}-normal.woff2`)});unicode-range:U+0000-00FF,U+2000-206F}`;
 (async()=>{
-  const b=await chromium.launch();const pg=await b.newPage();
+  const b=await chromium.launch({executablePath:process.env.CHROME||undefined});const pg=await b.newPage();
   for(const j of jobs){
     await pg.setViewportSize({width:j.W,height:j.H});
     const esc=s=>s.replace(/&/g,'&amp;').replace(/</g,'&lt;');
