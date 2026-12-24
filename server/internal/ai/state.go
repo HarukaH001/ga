@@ -289,9 +289,13 @@ func (c *Chain) GameUsage() map[string]any {
 // Snapshot: the per-game facts saved with a finished match record — Python writes the CURRENT
 // pick as "<model> <effort>" (remote_server.py:1801), the decisions list and the usage totals.
 func (c *Chain) Snapshot() map[string]any {
-	cur := settings().GetSettings()
+	model, _ := c.player.Game["model"].(string)
+	if model == "" { // no answer in this game yet
+		cur := settings().GetSettings()
+		model = strings.TrimSpace(cur.Model + " " + cur.Effort)
+	}
 	return map[string]any{
-		"model":     strings.TrimSpace(cur.Model + " " + cur.Effort),
+		"model":     model,
 		"decisions": c.player.Decisions,
 		"usage":     c.player.Game,
 	}

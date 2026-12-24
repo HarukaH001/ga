@@ -553,6 +553,11 @@ func TestSnapshotAfterAsk(t *testing.T) {
 	if _, ok := snap["usage"]; !ok {
 		t.Fatalf("snapshot shape = %v", snap)
 	}
+	// The owner picks another model while a guest's game runs: the record still names who answered.
+	wireSettings(t, c, &memSettings{cur: Use{Provider: "claude-code", Model: "opus"}})
+	if got := c.Snapshot()["model"]; got != "claude-sonnet-5-5 high" {
+		t.Fatalf("snapshot model after the owner's change = %v", got)
+	}
 }
 
 func unmarshal(t *testing.T, s string) map[string]any {

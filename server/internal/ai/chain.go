@@ -15,6 +15,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -577,6 +578,21 @@ func (c *Chain) Ask(ctx context.Context, d Decision) (map[string]any, error) {
 	}
 	c.player.Last = last
 	c.player.Decisions = append(c.player.Decisions, last)
+	// who really answered: the match history names it (the owner's pick is not a guest's, and a fallback may have stepped in)
+	name := used.Model
+	if !auto {
+		name = strings.TrimSpace(name + " " + used.Effort)
+	}
+	if c.player.Game == nil {
+		c.player.Game = map[string]any{}
+	}
+	if names, _ := c.player.Game["model"].(string); d.Kind == "squad" || d.Kind == "pool" {
+		// a helper model may build the squad; it does not play
+	} else if names == "" {
+		c.player.Game["model"] = name
+	} else if !slices.Contains(strings.Split(names, ", "), name) {
+		c.player.Game["model"] = names + ", " + name
+	}
 	c.savePlayer()
 	c.mu.Unlock()
 	c.appendLog(c.Files.DecisionLog, time.Now().Format("2006-01-02 15:04:05")+" "+last)
