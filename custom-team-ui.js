@@ -195,7 +195,9 @@ function preview(t,isTactic=false,pool=[t]){
  function renderPreview(){
   const card=cards[index];
   p.setAttribute('aria-label',card.name);
-  stage.innerHTML=previewArt(card,isTactic);
+  const others=isTactic?[]:D.otherCards(card);
+  stage.classList.toggle('has-other',others.length>0);
+  stage.innerHTML=previewArt(card,isTactic)+others.map(c=>`<img class="ct-preview-other" loading="lazy" src="${img(c)}" alt="${esc(c.name)}">`).join('');
   counter.textContent=`${index+1}/${cards.length}`;
   prev.disabled=next.disabled=cards.length<=1;
  }

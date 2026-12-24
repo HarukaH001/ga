@@ -4,7 +4,7 @@
   const encoder=new TextEncoder();
   const table=Uint32Array.from({length:256},(_,n)=>{for(let k=0;k<8;k++)n=(n&1)?0xedb88320^(n>>>1):n>>>1;return n>>>0;});
   function crc32(bytes){let crc=0xffffffff;for(const byte of bytes)crc=table[(crc^byte)&255]^(crc>>>8);return (crc^0xffffffff)>>>0;}
-  function cardPaths(data){return [...new Set([...data.units,...data.tactics,...Object.values(data.rwsTypes)].map(x=>x.card).filter(x=>typeof x==="string"&&/^assets\/cards\/(?:rws\/|(?:units|tactics)\/(?:classic|st01|ex01|ex02|pa01)\/)/.test(x)))].sort();}
+  function cardPaths(data){return [...new Set([...data.units,...data.tactics,...Object.values(data.rwsTypes)].map(x=>x.card).filter(x=>typeof x==="string"&&/^assets\/cards\/(?:rws\/|(?:units|tactics)\/(?:classic|st01|ex01|ex02|pa01|dx01)\/)/.test(x)))].sort();}
   function archiveName(path){const parts=path.split('/');const folders={units:'Unit Cards',tactics:'Tactic Cards',rws:'RWS Cards',classic:'Classic',st01:'ST-01',ex01:'EX-01',ex02:'EX-02',pa01:'PA-01'};return parts.slice(2).map(p=>folders[p]||p).join('/');}
   function buildZip(entries){
     let offset=0,centralLength=0;const chunks=[],central=[];
