@@ -28,11 +28,10 @@
   function inviteDialog() {
     const d = document.createElement("dialog");
     d.className = "claude-token-dialog ga-invite-dialog";
-    d.innerHTML = `<form method="dialog"><h2>Invite friend · คำขอบทวิเคราะห์</h2>
+    d.innerHTML = `<form method="dialog"><h2>Invite friend</h2>
       <p>ลิงก์ใช้ได้ครั้งเดียว ภายใน 7 วัน เพื่อนเปิดแล้วใส่ชื่อ จากนั้นเข้าเล่นได้ตลอด</p>
       <div class="ga-invite-models"><b>VS AI</b> <small>current enabled models</small><ul></ul></div>
       <div class="ga-invite-row"><input readonly placeholder="กด สร้างลิงก์"><button type="button" class="action-btn" data-copy disabled>Copy</button></div>
-      <h3>คำขอบทวิเคราะห์</h3><ul class="ga-analysis-req"></ul>
       <h3>Players</h3><ul class="ga-users"></ul>
       <menu><button value="close">Close</button><button type="button" class="primary-btn" data-new>สร้างลิงก์</button></menu></form>`;
     const input = d.querySelector("input"), copy = d.querySelector("[data-copy]");
@@ -57,25 +56,10 @@
       const id = e.target.dataset?.rm;
       if (id && confirm("Remove this player? Their browser is logged out.")) { await api("/api/access/revoke", { id }); users(); }
     });
-    // Match-analysis requests from players (match-history.js): approve runs the AI in the background.
-    const reqBox = d.querySelector(".ga-analysis-req");
-    const requests = async () => {
-      const list = await api("/api/analysis/pending");
-      reqBox.innerHTML = Array.isArray(list) && list.length ? list.map(a => `<li>${esc(a.byName || "ผู้เล่น")} <small>เกม ${esc(a.saved)} · ${esc(a.scenarioName)}${a.playerName ? " · ผู้เล่น " + esc(a.playerName) : ""}</small> <span class="ga-req-btns"><button type="button" class="action-btn" data-open="${esc(a.id)}">ดูเกม</button><button type="button" class="action-btn" data-act="approve" data-id="${esc(a.id)}">อนุมัติ</button><button type="button" class="action-btn" data-act="reject" data-id="${esc(a.id)}">ไม่อนุมัติ</button></span></li>`).join("") : "<li><small>ไม่มีคำขอ</small></li>";
-    };
-    reqBox.addEventListener("click", async e => {
-      const b = e.target.closest("button");
-      if (b?.dataset.open) { d.close(); return globalThis.GA_HISTORY?.openHistory(b.dataset.open); }
-      if (!b?.dataset.act) return;
-      b.disabled = true;
-      await api("/api/analysis", { id: b.dataset.id, action: b.dataset.act });
-      requests();
-    });
     d.addEventListener("close", () => d.remove());
     document.body.appendChild(d);
     d.showModal();
     users();
-    requests();
     // Same list guests pick from (guest default first, from SETTING > Agent setup).
     api("/api/claude/status").then(st => {
       const P = globalThis.GA_CLAUDE?.PROVIDERS || {}, g = st?.guestDefault || {};
@@ -218,7 +202,7 @@
       b.addEventListener("click", fn);
       box.appendChild(b);
     };
-    if (me.role === "owner") add("Invite friend · คำขอ", inviteDialog, "ga-admin-btn"); // match-history.js adds the pending-request count
+    if (me.role === "owner") add("Invite friend", inviteDialog);
     add("Add device", () => linkDialog("Add device"));
     if (me.googleClientId && !isGoogleLinked) {
       add("Link Google", () => googleDialog(me.googleClientId, () => { isGoogleLinked = true; }), "ga-link-google");
@@ -234,10 +218,8 @@
   style.textContent = `
     .ga-invite-row{display:flex;gap:6px}.ga-invite-row input{flex:1;margin:0}
     .ga-users{list-style:none;padding:0;margin:4px 0;max-height:30dvh;overflow:auto}.ga-users li{padding:3px 0}.ga-users small{color:#8fa9bf}
-    .ga-analysis-req{list-style:none;padding:0;margin:4px 0;max-height:30dvh;overflow:auto}.ga-analysis-req li{padding:3px 0}.ga-analysis-req small{color:#8fa9bf}.ga-req-btns{display:flex;flex-wrap:wrap;gap:6px;margin-top:3px}
     .ga-invite-dialog h3{margin:10px 0 2px;font-size:.9rem;color:#d9b76a}`;
   document.head.appendChild(style);
-  globalThis.GA_ACCESS = { admin: inviteDialog };
   const staleStyle = document.createElement("style");
   staleStyle.textContent = `#ga-stale{position:fixed;top:10px;left:50%;transform:translateX(-50%);z-index:10001;padding:8px 14px;border-radius:12px;background:#e0b030;color:#111;font:700 13px system-ui;border:0;cursor:pointer}`;
   document.head.appendChild(staleStyle);
