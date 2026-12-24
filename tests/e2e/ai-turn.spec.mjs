@@ -51,7 +51,7 @@ test("an AI model plays whole activations from ids", async ({ page }) => {
       const u = B.activeUnit?.(); if (!u || u.team === B.aiTeam()) return;
       const hexes = [...document.querySelectorAll(".hex.reachable,.hex.targetable,.hex.attackable,.hex.valid-target")], menu = [...document.querySelectorAll("#command-menu .command-item")].filter(show);
       const key = `${menu.length}${hexes.length}${st.currentTick}`; same = key === last ? same + 1 : 0; last = key;
-      const act = n => menu.find(b => b.dataset.menuAction === n), go = act("confirm-advance") || act("confirm-dash") || act("confirm-energize");
+      const act = n => menu.find(b => b.dataset.menuAction === n), go = menu.find(b => b.id === "confirm-pick" || /^confirm-/.test(b.dataset.menuAction || ""));
       if (go) return go.click();
       if (hexes.length && same < 12) return pick(hexes).dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
       if (!menu.length && same % 10 !== 5) return; // a tap opens the menu, two quick ones do something else

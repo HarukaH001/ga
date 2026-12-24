@@ -484,7 +484,7 @@ found('Clicking a LOS-blocked target only displays a warning; it does not declar
  c.handleHexClick(d.q,d.r);assert.equal(c.mode.losWarningKey,E.key(d.q,d.r));assert.equal(c.mode.type,'attack');assert.equal(declared,0);assert.equal(JSON.stringify(c.state.activation),before);assert.equal(a.nextAt,tl);assert.equal(d.hp,hp);assert.match(c.attackLosWarningMarker(50,50),/LOS BLOCKED/);
 });
 found('A legal target remains attackable alongside a blocked target',()=>{
- const {c,a,d,w}=losAttackHarness();const other=c.unit('aerial',4,5);let attacked=0;c.SFX.unlock=()=>{};c.resolveAttack=(u,t,weapon)=>{assert.equal(t.id,other.id);attacked++;};assert(c.beginAttackFor(a,w));assert(c.mode.targets.has(E.key(other.q,other.r)));assert(c.mode.losBlockedTargets.has(E.key(d.q,d.r)));c.handleHexClick(d.q,d.r);c.handleHexClick(other.q,other.r);assert.equal(attacked,1);assert.equal(c.mode,null);
+ const {c,a,d,w}=losAttackHarness();const other=c.unit('aerial',4,5);let attacked=0;c.SFX.unlock=()=>{};c.resolveAttack=(u,t,weapon)=>{assert.equal(t.id,other.id);attacked++;};assert(c.beginAttackFor(a,w));assert(c.mode.targets.has(E.key(other.q,other.r)));assert(c.mode.losBlockedTargets.has(E.key(d.q,d.r)));c.handleHexClick(d.q,d.r);c.handleHexClick(other.q,other.r);assert.equal(attacked,0);assert.equal(c.mode.pendingKey,E.key(other.q,other.r));c.handleHexClick(other.q,other.r);assert.equal(attacked,1);assert.equal(c.mode,null);
 });
 found('Ignore LOS weapons do not flag blocked targets and out-of-range targets are not flagged',()=>{
  const {c,a,d,w}=losAttackHarness();assert(c.beginAttackFor(a,{...w,ignoreLos:true}));assert(c.mode.targets.has(E.key(d.q,d.r)));assert.equal(c.mode.losBlockedTargets.size,0);c.mode=null;assert(!c.beginAttackFor(a,{...w,range:1}));assert.equal(c.mode,null);
@@ -959,7 +959,7 @@ found('Char Kick paid and free Dash select each enemy RWS on the board, award 2 
   const c=harness({fed:faction,zeon:'witch'}),s=c.state,a=c.unit(id,5,5),r=s.rws.find(x=>x.rwsType===type);c.load('adjacentCharKickTargets','offerCharKickDraft','resolveCharKickGarrisonTarget','resolveCharKickTarget','commitMovementDraft','afterUnitMove','damageGarrison','handleHexClick');
   const hex=E.neighbors(5,5)[0];Object.assign(r,{zone:'board',q:hex[0],r:hex[1],hp:1});s.activeUnitId=a.id;s.objectives=[];const before=a.nextAt,vp=s.vp.fed,events=[];
   c.modeUnit=()=>a;c.attackTargetingBusy=false;c.aiPerforming=false;c.movementDraft={unitId:a.id,origin:{q:5,r:4,zone:'board'},cost,label:cost?'Dash':'Bazooka Critical Dash',movementType:'dash',primaryAction:!!cost,charDash:true,afterEffects:()=>events.push('finish')};
-  c.resolveMovementResponses=(u,t,cb)=>{assert.equal(r.zone,'supply');events.push('response');cb();};assert(c.offerCharKickDraft(a));assert(c.mode.targets.has(E.key(r.q,r.r)));c.handleHexClick(r.q,r.r);
+  c.resolveMovementResponses=(u,t,cb)=>{assert.equal(r.zone,'supply');events.push('response');cb();};assert(c.offerCharKickDraft(a));assert(c.mode.targets.has(E.key(r.q,r.r)));c.renderBoard=c.renderActions=()=>{};c.handleHexClick(r.q,r.r);assert.equal(r.zone,'board','first tap only marks the target');c.handleHexClick(r.q,r.r);
   assert.equal(r.zone,'supply');assert.equal(s.vp.fed,vp+2);assert.equal(a.nextAt,before+cost);assert.equal(s.activation.actionUsed,!!cost);assert.deepEqual(events,['response','finish']);assert(!c.resolveCharKickGarrisonTarget(a,r));assert.equal(s.vp.fed,vp+2);
  }
 });
