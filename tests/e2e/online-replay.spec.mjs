@@ -95,6 +95,10 @@ for (const code of GAMES) {
           try { await expect.poll(() => room.inputs.length, { timeout: 1000 }).toBeGreaterThan(sent); played = true; } catch { /* blocked: busy */ }
         } else await actor.waitForTimeout(300);
       }
+      // Recordings predate the confirm step: a hex pick or a one-tap action now waits for "ยืนยัน", so confirm it.
+      if (played && await actor.evaluate(() => { const el = document.querySelector('#confirm-pick,#command-menu [data-menu-action="confirm-ability"],#command-menu [data-menu-action="confirm-ability2"],#command-menu [data-menu-action="confirm-rescue"],#command-menu [data-menu-action="confirm-fusion-charges"],#command-menu [data-menu-action="confirm-end"]'); el?.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true })); return !!el; })) {
+        await expect.poll(() => room.inputs.length, { timeout: 3000 }).toBeGreaterThan(sent + 1);
+      }
       if (!played) { unplayable.push(index + 1); if (unplayable.length > 30) break; continue; }
       used++;
       if (CHAOS && used % CHAOS === 0) {  // a player reloads: the screen rebuilds from the host's snapshot

@@ -2404,7 +2404,7 @@
       if(modal){[...modal.querySelectorAll(".primary-btn,button")].find(b=>b.offsetParent)?.click();return;}
       if(mode?.type==="move"){
         const cmd=CMD.cmds[CMD.ci];
-        if(cmd&&cmd.t==="move"&&cmd.label===mode.label){CMD.ci++;handleHexClick(cmd.to[0],cmd.to[1]);return;}
+        if(cmd&&cmd.t==="move"&&cmd.label===mode.label){CMD.ci++;handleHexClick(cmd.to[0],cmd.to[1],null,true);return;}
         CMD.replay=false;CMD.stopped="movement mismatch at "+mode.label;clearInterval(cmdReplayTimer);cmdReplayTimer=null;
       }
     },250);
@@ -2933,6 +2933,7 @@
       if(humanAttack&&mode.losBlockedTargets?.has(E.key(q,r)))cls.push("attack-los-blocked");
       if (isTargetable(q,r)) cls.push("targetable");
       if (mode?.type === "char-kick" && isTargetable(q,r)) cls.push("char-kick-target");
+      if (mode?.pendingKey===E.key(q,r)) cls.push("pending-target");
       if (active?.q===q && active?.r===r) cls.push("selected");
       const f=featureAt(q,r);
       const groundObjectives=state.objectives.filter(o=>!o.carrierId&&o.q===q&&o.r===r);
@@ -3110,6 +3111,13 @@
     panel.querySelector(".status-close").onclick=()=>{menuOpen=false;menuView="main";renderActions();};
   }
 
+  function pendingTargetName(unit,k) {
+    const [q,r]=E.fromKey(k);
+    const what=E.unitAt(state,q,r)||E.rwsAt(state,q,r)||state.garrisons.find(g=>g.q===q&&g.r===r);
+    const name=what?(what.weapons||what.entityType==="rws"?what.name:`${teamMeta(what.team).short} Garrison`):`HEX ${q},${r}`;
+    return mode?.type==="attack"?`${mode.weapon.name} → ${name}`:`${mode?.label||mode?.type?.toUpperCase()||""} · ${name}`;
+  }
+
   function renderActions() {
     const unit=modeUnit(); const menu=$("#command-menu");
     $("#command-dock")?.scrollTo?.(0,0);
@@ -3147,11 +3155,13 @@
       const aoeConfirm=mode.type==="aoe-confirm";
       const backText=draftKick?"‹ Back · เปลี่ยนจุด Dash":mode.adjustableMovement&&movementDraft?.charDash?"Cancel Dash":aoeConfirm?"‹ Back · เปลี่ยนทิศ":"‹ Back";
       const backSub=draftKick?"SELECT DASH HEX AGAIN":mode.adjustableMovement&&movementDraft?.charDash?"RETURN TO START":aoeConfirm?"SELECT DIRECTION AGAIN":"CANCEL";
-      const cancelButton=mode.required||(mode.type==="char-kick"&&!draftKick)?"":`<button class="command-item command-nav" id="cancel-mode"><span>${backText}</span><small>${backSub}</small></button>`;
+      const pending=mode.pendingKey?pendingTargetName(unit,mode.pendingKey):null;
+      const cancelButton=pending!==null?`<button class="command-item command-nav" id="cancel-mode"><span>‹ Back</span><small>SELECT AGAIN</small></button>`:mode.required||(mode.type==="char-kick"&&!draftKick)?"":`<button class="command-item command-nav" id="cancel-mode"><span>${backText}</span><small>${backSub}</small></button>`;
+      const confirmPick=pending!==null?`<button class="command-item confirm-move" id="confirm-pick"><span>ยืนยัน</span><small>${pending}</small></button>`:"";
       const stopPushButton=mode.type==="push-direction"&&mode.canStop?`<button class="command-item" id="stop-push"><span>หยุด Push</span><small>ยืนยันระยะปัจจุบัน</small></button>`:"";
       const stopPullButton=mode.type==="pull-target"&&mode.canStop?`<button class="command-item" id="stop-pull"><span>Pull 0</span><small>ไม่เคลื่อนที่ · การโจมตียังดำเนินต่อ</small></button>`:"";
       const twinDirectionButtons=mode.type==="aoe-direction"?(mode.directionChoices||[]).map(choice=>`<button class="command-item" data-aoe-rotation="${choice.rotation}"><span>แนวยิง ${choice.rotation+1}</span><small>${choice.legal?`${choice.targets.length} TARGET${choice.targets.length===1?"":"S"}`:"PREVIEW"}</small></button>`).join(""):"";
-      menu.innerHTML=`<div class="command-caption"><span>${mode.type==="ex-hex"?mode.hint:mode.type.toUpperCase()}</span><span>${draftKick?"DASH DECISION":"SELECTING"}</span></div><div class="command-list">${cancelButton}${dropWarning}${charKickAlert}${pushAlert}${pullAlert}${attackAlert}${kickButtons}${skipKickButton}${twinDirectionButtons}${uniCanPlanBlitz(unit,mode)?'<button class="command-item" id="uni-plan-route"><span>Choose Route</span><small>OPTIONAL · BLITZING SLASH</small></button>':""}${mode.type==="move"&&mode.allowStay?`<button class="command-item" id="stay-in-place"><span>อยู่ช่องเดิม</span><small>0 HEX</small></button>`:""}${stopPushButton}${stopPullButton}</div>`;
+      menu.innerHTML=`<div class="command-caption"><span>${mode.type==="ex-hex"?mode.hint:mode.type.toUpperCase()}</span><span>${draftKick?"DASH DECISION":"SELECTING"}</span></div><div class="command-list">${cancelButton}${confirmPick}${dropWarning}${charKickAlert}${pushAlert}${pullAlert}${attackAlert}${kickButtons}${skipKickButton}${twinDirectionButtons}${uniCanPlanBlitz(unit,mode)?'<button class="command-item" id="uni-plan-route"><span>Choose Route</span><small>OPTIONAL · BLITZING SLASH</small></button>':""}${mode.type==="move"&&mode.allowStay?`<button class="command-item" id="stay-in-place"><span>อยู่ช่องเดิม</span><small>0 HEX</small></button>`:""}${stopPushButton}${stopPullButton}</div>`;
       menu.querySelector("#skip-char-kick")?.addEventListener("click",()=>skipCharKick(unit));
       menu.querySelectorAll("[data-char-kick-unit]").forEach(button=>button.addEventListener("click",()=>{
         const target=state.units.find(candidate=>candidate.id===button.dataset.charKickUnit);
@@ -3168,7 +3178,8 @@
       menu.querySelector("#stay-in-place")?.addEventListener("click",()=>completeMove(unit.q,unit.r));
       menu.querySelector("#stop-push")?.addEventListener("click",()=>mode?.stopCallback?.());
       menu.querySelector("#stop-pull")?.addEventListener("click",()=>mode?.stopCallback?.());
-      menu.querySelector("#cancel-mode")?.addEventListener("click",()=>{if(!mode||mode.required)return;if(mode.type==="char-kick"&&mode.fromDashDraft){backCharKickDraft(unit);return;}const back=mode.returnMenu||"main";const onCancel=mode.onCancel;mode=null;menuOpen=true;menuView=back;if(onCancel)onCancel();renderAll();});
+      menu.querySelector("#confirm-pick")?.addEventListener("click",()=>{if(mode?.pendingKey){const [q,r]=E.fromKey(mode.pendingKey);handleHexClick(q,r,null,true);}});
+      menu.querySelector("#cancel-mode")?.addEventListener("click",()=>{if(mode?.pendingKey){mode.pendingKey=null;renderBoard();renderActions();return;}if(!mode||mode.required)return;if(mode.type==="char-kick"&&mode.fromDashDraft){backCharKickDraft(unit);return;}const back=mode.returnMenu||"main";const onCancel=mode.onCancel;mode=null;menuOpen=true;menuView=back;if(onCancel)onCancel();renderAll();});
       positionCommandMenu(unit);
       return;
     }
@@ -3218,9 +3229,11 @@
       item("Wait",deploying?"LEAVE BASE FIRST":a.actionUsed?"END":"PRIMARY ACTION REQUIRED","end",deploying||!a.actionUsed,"danger")
     ]).join("");
     const weapons=item("‹ Back","COMMAND","back",false,"command-nav")+unit.weapons.map((weapon,index)=>item(weapon.name,`R${weapon.range}${weapon.ignoreLos?" · IGNORE LOS":""} · S${weapon.strength} · TL${weapon.timeline}`,`weapon-${index}`,a.actionUsed)).join("");
-    const energizeMenu=item("‹ Back","COMMAND","back",false,"command-nav")+item("Confirm Energize","+1 ENERGY · TL2","confirm-energize");
-    const menuLabel=menuView==="weapons"?"WEAPON":menuView==="energize"?"ENERGIZE":"COMMAND";
-    const menuItems=menuView==="weapons"?weapons:menuView==="energize"?energizeMenu:main;
+    const confirming=menuView.startsWith("confirm-")?menuView.slice(8):null;
+    const confirmText={energize:["Energize","+1 ENERGY · TL2"],rescue:["Rescue","GARRISON · TL2"],ability:[unit.command?.name,"COMMAND"],ability2:[unit.command2?.name,"COMMAND"],"fusion-charges":["Fusion Charges","COMMAND"],end:["Wait","END ACTIVATION"]}[confirming]||[];
+    const confirmMenu=item("‹ Back","COMMAND","back",false,"command-nav")+item(`ยืนยัน ${confirmText[0]||""}`,confirmText[1]||"",`confirm-${confirming}`);
+    const menuLabel=menuView==="weapons"?"WEAPON":confirming?"CONFIRM":"COMMAND";
+    const menuItems=menuView==="weapons"?weapons:confirming?confirmMenu:main;
     menu.innerHTML=`<div class="command-caption"><span>${menuLabel}</span><span>${unit.weaponBadge||unit.model}</span></div><div class="command-list">${menuItems}</div>`;
     menu.querySelectorAll("[data-menu-action]").forEach(btn=>btn.addEventListener("click",()=>{
       if(isAiTeam(unit.team))return;
@@ -3229,8 +3242,8 @@
       if(action==="confirm-advance"){if(movementDraft)commitMovementDraft(()=>{menuOpen=true;menuView="main";renderActions();});return;}
       if(action==="cancel-advance"){if(movementDraft?.movementType==="advance")cancelMovementDraft();return;}
       if(action==="attack-menu"){menuView="weapons";renderActions();return;}
-      if(action==="energize"){menuView="energize";renderActions();return;}
-      if(action==="confirm-energize"){menuOpen=false;menuView="main";handleAction("energize");return;}
+      if(["energize","rescue","ability","ability2","fusion-charges","end"].includes(action)){menuView=`confirm-${action}`;renderActions();return;}
+      const confirmedAction=action.startsWith("confirm-")?action.slice(8):action;
       if(action==="back"){menuView="main";renderActions();return;}
       if(action.startsWith("weapon-")){
         const weapon=unit.weapons[Number(action.split("-")[1])];
@@ -3241,8 +3254,8 @@
       }
       if(action==="info"){showUnitCard(unit);return;}
       if(action==="tactics"){menuOpen=false;renderActions();$("#tactics-panel")?.scrollIntoView({behavior:"smooth",block:"nearest"});return;}
-      if(action==="end"){endActivation();return;}
-      menuOpen=false;menuView="main";handleAction(action);
+      if(confirmedAction==="end"){menuView="main";endActivation();return;}
+      menuOpen=false;menuView="main";handleAction(confirmedAction);
     }));
     positionCommandMenu(unit);
   }
@@ -3856,7 +3869,9 @@
     menuOpen=true;renderAll();return true;
   }
 
-  function handleHexClick(q,r,event=null) {
+  // Hex picks that resolve on click: a human taps once to mark the hex, then confirms (tap again or Confirm).
+  // Adjustable Move/Dash and AoE already preview first; uni-path has its own route confirm.
+  function handleHexClick(q,r,event=null,confirmed=false) {
     if(event?.currentTarget?.classList?.contains("unit-node"))event.stopPropagation();
     if(attackTargetingBusy)return;
     const controllingUnit=modeUnit();
@@ -3884,6 +3899,10 @@
     }
     if (!mode.targets?.has(k)) return;
     const unit=modeUnit();
+    if(!confirmed&&!aiPerforming&&!isAiTeam(unit?.team)&&["move","attack","select-unit","select-garrison","select-objective","char-kick","push-direction","pull-target","ex-hex"].includes(mode.type)&&!mode.adjustableMovement&&!mode.previewRws&&mode.pendingKey!==k){
+      mode.pendingKey=k;renderBoard();renderActions();return;
+    }
+    if(mode.pendingKey)mode.pendingKey=null;
     if(mode.type==="uni-path"){uniPathClick(q,r);}
     else if (mode.type==="ex-hex") {exPickHex(q,r);
     } else if (mode.type==="move") {
@@ -5239,7 +5258,7 @@
       spend();unit.tempAccuracy=2;unit.destroyUpgradeAfterAttack=true;addLog("Checkmate: Accuracy +2 และทำลาย Upgrade 1 ชิ้นบนเป้าหมายหลัง Attack Roll");
     }
     else if((unit?.originalId||unit?.id)==="gundam-epyon"){
-      const started=selectEnemy(unit,2,"No Escape: เลือก Unit ศัตรูภายใน Range 2 และ Line of Sight",target=>{spend();applyDebuff(target,"slow");addLog(`${target.name} ติด Slow`);renderAll();},()=>true,{required:true});
+      const started=selectEnemy(unit,2,"No Escape: เลือก Unit ศัตรูภายใน Range 2 และ Line of Sight",target=>{spend();applyDebuff(target,"slow");addLog(`${target.name} ติด Slow`);renderAll();},()=>true);
       if(!started){menuOpen=true;renderAll();return;}
     }
     else if((unit?.originalId||unit?.id)==="eva-01"){
@@ -5301,7 +5320,7 @@
           if(target.zone!=="board"){renderAll();return;}
           damageUnitResolved(unit,target,1,"Hunter’s Edge","direct",()=>renderAll());
         },"Hunter’s Edge");
-      },enemy=>adjacent.includes(enemy),{required:true,includeNonUnits:true,ignoreLos:true});
+      },enemy=>adjacent.includes(enemy),{includeNonUnits:true,ignoreLos:true});
     }
     else if((unit?.originalId||unit?.id)==="barbatos-lupus-rex"&&slot===2){
       const legalMove=E.reachable(state,unit,2);
@@ -5861,7 +5880,7 @@
 
   function aiClickHex(q,r) {
     aiPerforming=true;
-    try{handleHexClick(q,r);}finally{aiPerforming=false;}
+    try{handleHexClick(q,r,null,true);}finally{aiPerforming=false;}
   }
 
   function scheduleAiResolveMode(delay=AI_PACE.target) { scheduleAiCallback(()=>aiResolveMode(),delay); }
@@ -7231,6 +7250,7 @@
       const actor=modeUnit();
       if(actor&&isAiTeam(actor.team))return;
       const currentMode=mode;
+      if(currentMode.pendingKey){currentMode.pendingKey=null;renderAll();return;}
       if(currentMode.required)return;
       const back=currentMode.returnMenu||"main";
       mode=null;menuOpen=true;menuView=back;
@@ -7249,7 +7269,7 @@
     resync(body,rng){if(!online)return;online.rng=rng;restoreGame(body);},
     hex(q,r){handleHexClick(q,r);},
     // Whether the command menu is open is each browser's own view (a resync or rejoin closes it): put it where the click was made.
-    showMenu(selector=""){menuOpen=true;menuView=/weapon-|"back"/.test(selector)?"weapons":/confirm-energize/.test(selector)?"energize":"main";renderActions();},
+    showMenu(selector=""){menuOpen=true;menuView=/weapon-|"back"/.test(selector)?"weapons":/"confirm-[\w-]+"/.test(selector)?"confirm-"+selector.match(/"confirm-([\w-]+)"/)[1]:"main";renderActions();},
     card(id){handleTactic(id);},
     cardImage(id){const c=online&&getTactic(id,online.seat);return c&&(globalThis.GA_I18N?.cardPath(c.card)||c.card);},
   });
