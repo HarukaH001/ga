@@ -60,7 +60,7 @@ func (s *Server) agentAPI(w http.ResponseWriter, r *http.Request, path string) {
 	q := r.URL.Query()
 	switch {
 	case path == "/api/agent" || path == "/api/agent/status":
-		writeJSON(w, map[string]any{"pod": s.Pod, "remix": s.Remix, "client": s.ClientHash, "api": s.APIVer,
+		writeJSON(w, map[string]any{"pod": s.Pod, "remix": s.Remix, "client": s.ClientHash, "api": s.APIVer, "deprecatedLastUsed": s.deprecatedLastUsed(),
 			"routes": []string{"/api/agent/history?n=", "/api/agent/history/<id>", "/api/agent/events?game=<id>&n=", "/api/agent/audit?n=&full=<idx>", "/api/agent/decisions?n="}}, 200)
 	case path == "/api/agent/history":
 		writeJSON(w, s.History.Listing(qInt(r, "n", 50, 1, 1000), ""), 200)

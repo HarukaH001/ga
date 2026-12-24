@@ -35,6 +35,13 @@ test('Char far from Wing Zero: Advance + Crimson Execution + Bazooka is listed a
   const l=routes(),r=l.find(r=>/card:crimson-execution\S+wing-zero-ew-zeon-1.* atk:red-comet-bazooka\/wing-zero/.test(r.cmds.join(' ')));
   assert(r&&+/wing-zero-ew-zeon-1 HP12\/VP9: dies (\d+)%/.exec(r.text)[1]>=80,r?.text||l.map(r=>r.cmds.join(' ; ')).join('\n'));
 });
+test('Barbatos at 2 HP: a Command that costs its last HP (Exertion, Damage 3) does not break the list (AI game 48-67)',()=>{
+  for(const activation of [{},{actionUsed:true}]){
+    open({fed:['barbatos-lupus-rex','aerial','hero-gundam'],zeon:['gundam-vidar','unicorn-gundam','dx-gundam'],map:'sleeping-leviathan',active:'barbatos-lupus-rex',hand:['annihilate'],unit:{energy:2,hp:2},activation,
+      place:{'barbatos-lupus-rex':[2,2],aerial:[4,4],'hero-gundam':[1,5],'z:gundam-vidar':[5,4],'z:unicorn-gundam':[11,6]}});
+    assert(routes().length);
+  }
+});
 test("Vidar: Hunter's Edge into a collision (3 damage) is offered, and Epyon's Pull is offered per direction",()=>{
   open({fed:['gundam-vidar','aerial','unicorn-gundam'],zeon:['gundam-epyon','red-comet-zaku','pa-guntank'],active:'gundam-vidar',unit:{energy:2},place:{'gundam-vidar':[5,5],aerial:[5,7],'z:gundam-epyon':[5,4],'z:red-comet-zaku':[8,4]}});
   const hit=S.command(S.base(),'cmd:hunters-edge/5,3').leaves;assert.equal(hit.length,1);assert.equal(alive(hit[0].state,EPY).hp,12);

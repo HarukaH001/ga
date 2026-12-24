@@ -165,7 +165,7 @@
       const pick = keys => { const named = keys.filter(k => k === t.id), at = keys.filter(hex); return named.length ? named : at.length ? at.sort((a, b) => gap(hex(a)) - gap(hex(b))).slice(0, 3) : keys; };
       const far = [];
       for (const n of [start, ...places].filter(n => legal(n) && alive(me(n.state)) && gap(me(n.state)) <= 5).sort((a, b) => gap(me(a.state)) - gap(me(b.state))).slice(0, 4)) {
-        const ready = [n, ...S.at(n.state, u => S.commands(u)).flatMap(id => { const res = attempt(() => S.command(n.state, `cmd:${id}`, { cover: .9 })); return res ? [{ state: likely(res).state, cmds: [...n.cmds, `cmd:${id}`] }] : []; })];
+        const ready = [n, ...S.at(n.state, u => S.commands(u)).flatMap(id => { const res = attempt(() => S.command(n.state, `cmd:${id}`, { cover: .9 })); return res ? [{ state: likely(res).state, cmds: [...n.cmds, `cmd:${id}`] }] : []; })].filter(r => alive(me(r.state))); // a Command may cost its own user the last HP (Alaya-Vijnana, Exertion)
         for (const r of ready) for (const id of S.at(r.state, u => S.cards(u))) {
           if (late(.6)) break;
           for (const x of complete(r.state, `card:${id}`, { cover: .9, pick })) {
@@ -338,7 +338,7 @@
     }
     // Of each card / Command the two ways to use it that do the most, and only when they do something by themselves here.
     const f0 = facts(s), base = f0.flags.length * 2.5 - f0.kill * ((u.vp || 0) + 3) - f0.dmg / u.maxHp * 2, by = new Map();
-    for (const x of extras(s)) { const l = likely(x.res), f = alive(me(l.state)) ? facts(l.state) : null, gain = worth(s, x.res, f) - base, id = x.cmd.split("/")[0]; if (gain > .2) (by.get(id) || by.set(id, []).get(id)).push({ x, f, gain }); }
+    for (const x of extras(s)) { const l = likely(x.res), f = alive(me(l.state)) ? facts(l.state) : null, gain = worth(s, x.res, f) - base, id = x.cmd.split("/")[0]; if (f && gain > .2) (by.get(id) || by.set(id, []).get(id)).push({ x, f, gain }); }
     for (const list of by.values()) for (const { x, f } of list.sort((a, b) => b.gain - a.gain).slice(0, 2)) { const v = me(likely(x.res).state); out.push({ do: x.cmd, why: "card/Command", text: [...results(s, x.res), v.q !== u.q || v.r !== u.r ? `you end at ${at(f)}` : ""].filter(Boolean).join(" · ") }); }
     if (!s.activation.actionUsed) for (const a of attacks(s).filter(a => a.kill > 0 || a.dmg >= .5).slice(0, 2)) { const p = attempt(() => play(s, [a.cmd], { cover: .9 })); if (p) out.push({ do: a.cmd, why: "attack", text: results(s, p).join(" · ") }); }
     return out;
