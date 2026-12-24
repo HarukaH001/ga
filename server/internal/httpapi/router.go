@@ -243,6 +243,8 @@ func (s *Server) routeAPI(w http.ResponseWriter, r *http.Request, user access.Se
 		s.Access.Logout(user.Token)
 		s.setSessionCookie(w, r, "-", -1) // -1 = delete: MaxAge 0 is omitted by Go and clears nothing
 		writeJSON(w, map[string]any{"ok": true}, 200)
+	case path == "/api/dice" && r.Method == http.MethodGet:
+		diceAPI(w, r)
 	case path == "/api/claude/pubkey":
 		writeJSON(w, map[string]any{"spki": s.E2EE.PublicSPKI()}, 200)
 	case path == "/api/claude/status":
