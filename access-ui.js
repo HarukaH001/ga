@@ -218,7 +218,7 @@
       b.addEventListener("click", fn);
       box.appendChild(b);
     };
-    if (me.role === "owner") add("Invite friend · คำขอ", inviteDialog);
+    if (me.role === "owner") add("Invite friend · คำขอ", inviteDialog, "ga-admin-btn"); // match-history.js adds the pending-request count
     add("Add device", () => linkDialog("Add device"));
     if (me.googleClientId && !isGoogleLinked) {
       add("Link Google", () => googleDialog(me.googleClientId, () => { isGoogleLinked = true; }), "ga-link-google");

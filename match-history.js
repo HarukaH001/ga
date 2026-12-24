@@ -221,7 +221,7 @@
   // AI usage of one game (record.usage from the server: total tokens, USD cost; 0 cost = provider gave none)
   const fmtTok = n => n >= 1e6 ? (n / 1e6).toFixed(2) + "M" : n >= 1e3 ? (n / 1e3).toFixed(1) + "k" : String(n);
   const usageText = (tokens, cost) => tokens ? `${fmtTok(tokens)} tokens${cost ? ` · $${cost < 0.01 ? cost.toFixed(4) : cost.toFixed(2)}` : ""}` : "";
-  const filter = { mine: false, q: "", kind: "match" };  // training games hidden by default: the filter shows them
+  const filter = { mine: false, q: "", kind: "all" };  // user 2026-12-24: every game by default, TRAINING included
   let lastList = [];
   const humanSides = g => SIDES.filter(s => g.sides[s].player === "human");
   const slotOptions = () => [0, 1, 2, 3, 4].map(i => `<option value="${i}">SLOT 0${i + 1} · ${esc(C().loadSlot(i)?.name || "ว่าง")}</option>`).join("");
@@ -371,6 +371,8 @@
       if (typeof r.pending === "number") {
         if (pending !== null && r.pending > pending) toast(`มีคำขอบทวิเคราะห์รออนุมัติ ${r.pending} รายการ`, "ดู", () => globalThis.GA_ACCESS?.admin());
         pending = r.pending;
+        const btn = $("#ga-admin-btn");
+        if (btn) btn.textContent = `Invite friend · คำขอ${pending ? ` (${pending})` : ""}`;
       }
     };
     run.soon = () => { clearTimeout(timer); timer = setTimeout(run, 5000); };
