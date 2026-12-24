@@ -1108,3 +1108,11 @@ found('DX01 Formation Defense reduces every defender; Defensive Matrix only for 
  assert.match(fn,/card\.timing==="RESPONSE"\)return/,'Response cards are refused as Command Tactics');
  assert(!src.includes('beginAttack(weapon,{free:true'),'repeat attacks must not reuse the boosted weapon copy');
  assert.equal((src.match(/beginAttack\(attacker\.weapons\.find\(w=>w\.id===weapon\.id\)\|\|weapon,\{free:true/g)||[]).length,2);}
+found('Bot DX Gundam uses Federation Icon to move the ally that gains most, and only that Command',()=>{
+ const c=harness({fed:'dx01',zeon:'zeon'});c.A=AI;c.GA_CUSTOM=require(base+'custom-teams.js');c.load('exUnitId','dxTraits','dxEF','dxAllies','aiFederationIconGain','aiFederationIconAlly');
+ const dx=c.unit('dx-gundam',6,6),gc=c.unit('dx-guncannon',6,9);c.unit('zaku-line',6,2);
+ const best=c.aiFederationIconAlly(dx);
+ assert(best&&best.ally===gc&&best.gain>=6,'Guncannon walks up toward the fight');
+ gc.q=dx.q;gc.r=dx.r+1;const stay=c.aiFederationIconGain(dx,gc);assert(Number.isFinite(stay),'gain is priced');
+ dx.command={...dx.command,id:'other'};assert.equal(c.aiFederationIconAlly(dx),null,'only Federation Icon');
+});

@@ -72,7 +72,11 @@ const SQUADS = [
   { id: "gjallarhorn-dom", name: "Gjallarhorn Dominion", style: "Zeon/MS hover flank",
     synergy: "Vidar and Epyon bring responsive midrange, Rick Dom hovers across cover and triggers Tri-Star Assault; Zeon control cards and universal responses make a durable flanking squad.",
     units: ["gundam-vidar", "gundam-epyon", "dx-rick-dom"],
-    deck: ["claiming-vengeance", "war-edge", "three-pronged-assault", "through-the-debris", "zeonic-devotion", "zeon-fortification", "limiter-release", "breaking-blow", "quick-block"] }
+    deck: ["claiming-vengeance", "war-edge", "three-pronged-assault", "through-the-debris", "zeonic-devotion", "zeon-fortification", "limiter-release", "breaking-blow", "quick-block"] },
+  { id: "rx78-trio", name: "Triple RX-78-2 Response Wall", style: "low-TL zone control + Response shell",
+    synergy: "Three RX-78-2 cards (PA, Hero, DX) share the Earth Federation trait, so all eight Federation Response cards fit. DX Gundam is the key man: Federation Icon moves an ally 2 hexes into position for free, Hyper Bazooka gets Strength +3 against 9+ VP targets, and Last Shooting fires Strength 5 (Critical Damage +5) back when it is defeated. Low Timeline weapons keep the whole squad acting often. Unicorn's Newtype Destroyer is its hard counter: no Response works against it.",
+    units: ["pa-gundam", "hero-gundam", "dx-gundam"],
+    deck: ["return-fire", "shield-recovery", "federation-shield", "saylas-encouragement", "formative-strength", "federation-fire", "dx-federation-shield", "formation-defense", "last-shooting"] },
 ];
 
 const POOLS = [
