@@ -230,13 +230,14 @@
     if (!dialog.open) dialog.showModal();
     if (id) return showGame(id);
     dialog.innerHTML = `<header><h2>ประวัติการเล่น</h2><button type="button" data-mh="close" aria-label="ปิด">×</button></header>
-      <div class="mh-filter"><input type="search" placeholder="ค้นชื่อผู้เล่น หรือวางรหัสเกม" aria-label="ค้นชื่อผู้เล่น หรือวางรหัสเกม" value="${esc(filter.q)}"><label><input type="checkbox" ${filter.mine ? "checked" : ""}> เฉพาะฉัน</label><select aria-label="ประเภทเกม" data-kind><option value="all"${filter.kind === "all" ? " selected" : ""}>ทุกเกม</option><option value="match"${filter.kind === "match" ? " selected" : ""}>เกมจริง</option><option value="training"${filter.kind === "training" ? " selected" : ""}>TRAINING</option></select></div><p>กำลังโหลด…</p>`;
+      <div class="mh-filter"><input type="search" placeholder="ค้นชื่อผู้เล่น หรือวางรหัสเกม" aria-label="ค้นชื่อผู้เล่น หรือวางรหัสเกม" value="${esc(filter.q)}"><label><input type="checkbox" ${filter.mine ? "checked" : ""}> เฉพาะฉัน</label><select aria-label="ประเภทเกม" data-kind><option value="all"${filter.kind === "all" ? " selected" : ""}>ทุกเกม</option><option value="match"${filter.kind === "match" ? " selected" : ""}>เกมจริง</option><option value="training"${filter.kind === "training" ? " selected" : ""}>TRAINING</option></select></div><p class="mh-loading">กำลังโหลด…</p>`;
     bindClose();
+    if (isOwner()) dialog.querySelector(".mh-filter").before(requestsBox());
     const list = await api("/api/history");
     if (Array.isArray(list)) lastList = list;
-    if (!Array.isArray(list)) { dialog.querySelector("p").textContent = "โหลดประวัติไม่ได้"; return; }
+    if (!Array.isArray(list)) { dialog.querySelector(".mh-loading").textContent = "โหลดประวัติไม่ได้"; return; }
     const box = document.createElement("div");
-    dialog.querySelector("p").replaceWith(box);
+    dialog.querySelector(".mh-loading").replaceWith(box);
     const render = () => {
       const q = filter.q.trim().toLowerCase();
       const shown = list.filter(g => (!filter.mine || g.mine) && (!q || String(g.playerName || "").toLowerCase().includes(q) || String(g.id).toLowerCase().includes(q.replace(/[^\da-f-]/g, "") || "\0") || String(g.saved).includes(q.replace(/[^\d:\- ]/g, "").trim() || "\0"))
@@ -333,6 +334,28 @@
       pollAnalysis.soon();
     };
   }
+  // Owner: players' analysis requests on top of the HISTORY list (user 2026-12-24: manage them here, not in SETTING).
+  function requestsBox() {
+    const box = document.createElement("details");
+    box.className = "mh-requests";
+    const load = async () => {
+      const list = await api("/api/analysis/pending");
+      const n = Array.isArray(list) ? list.length : 0;
+      box.open = n > 0;
+      box.innerHTML = `<summary>คำขอบทวิเคราะห์ (${n})</summary>${n ? `<ul>${list.map(a => `<li>${esc(a.byName || "ผู้เล่น")} <small>เกม ${esc(a.saved)} · ${esc(a.scenarioName)}${a.playerName ? " · ผู้เล่น " + esc(a.playerName) : ""}</small><span class="mh-actions"><button type="button" data-open="${esc(a.id)}">ดูเกม</button><button type="button" data-act="approve" data-id="${esc(a.id)}">อนุมัติ</button><button type="button" data-act="reject" data-id="${esc(a.id)}">ไม่อนุมัติ</button></span></li>`).join("")}</ul>` : "<p><small>ยังไม่มีคำขอ เมื่อผู้เล่นกดขอบทวิเคราะห์ จะขึ้นที่นี่</small></p>"}`;
+    };
+    box.onclick = async e => {
+      const b = e.target.closest("button");
+      if (b?.dataset.open) return showGame(b.dataset.open);
+      if (!b?.dataset.act) return;
+      b.disabled = true;
+      await api("/api/analysis", { id: b.dataset.id, action: b.dataset.act });
+      track("analysis_" + b.dataset.act, b.dataset.id);
+      load(); pollAnalysis.soon();
+    };
+    load();
+    return box;
+  }
   // A small toast for each analysis that finished, and for the owner each new request; polled while the tab is open.
   function toast(text, label, fn) {
     let host = $("#mh-toasts");
@@ -369,10 +392,10 @@
         else if (a.status === "rejected") toast(`คำขอบทวิเคราะห์เกม ${name} ไม่ได้รับอนุมัติ`);
       }
       if (typeof r.pending === "number") {
-        if (pending !== null && r.pending > pending) toast(`มีคำขอบทวิเคราะห์รออนุมัติ ${r.pending} รายการ`, "ดู", () => globalThis.GA_ACCESS?.admin());
+        if (pending !== null && r.pending > pending) toast(`มีคำขอบทวิเคราะห์รออนุมัติ ${r.pending} รายการ`, "ดู", () => openHistory());
         pending = r.pending;
-        const btn = $("#ga-admin-btn");
-        if (btn) btn.textContent = `Invite friend · คำขอ${pending ? ` (${pending})` : ""}`;
+        const btn = $(".mh-title-btn");
+        if (btn) btn.textContent = `HISTORY ประวัติ${pending ? ` · คำขอ ${pending}` : ""}`;
       }
     };
     run.soon = () => { clearTimeout(timer); timer = setTimeout(run, 5000); };
@@ -449,6 +472,7 @@
     .mh-msg{color:#ffd76a}.mh-log{font-size:.8rem;max-height:40dvh;overflow:auto;padding-left:2.4em}
     .mh-dialog summary{cursor:pointer;margin:8px 0 4px;color:#d9b76a}
     .mh-decisions li{margin:0 0 8px}.mh-why{color:#e6f2ff;margin-top:2px}.mh-plan{color:#8fa9bf;white-space:pre-line;margin-top:2px}.mh-hand-label{display:block;font-size:.72rem;color:#8fa9bf;margin:4px 0 2px}.mh-decisions b{overflow-wrap:anywhere}
+    .mh-requests{margin:4px 0 6px;border:1px solid #24506e;border-radius:6px;padding:2px 8px}.mh-requests ul{list-style:none;padding:0;margin:4px 0}.mh-requests li{padding:3px 0}.mh-requests small{color:#8fa9bf}.mh-requests .mh-actions{margin:3px 0 0;flex-wrap:wrap;gap:6px}
     .mh-analysis-box{margin:6px 0}.mh-analysis{white-space:pre-line;font-size:.9rem;line-height:1.5;background:#0a1520;border:1px solid #24506e;border-radius:6px;padding:8px 10px;margin:4px 0 6px}.mh-analysis-note{margin:4px 0;color:#9fd4ff}
     #mh-toasts{position:fixed;left:50%;bottom:16px;transform:translateX(-50%);z-index:10002;display:grid;gap:6px;width:min(420px,92vw)}
     .mh-toast{display:flex;align-items:center;gap:8px;background:#13283a;color:#e6f2ff;border:1px solid #d9b76a;border-radius:8px;padding:8px 10px;font:13px system-ui;box-shadow:0 4px 16px #0008}
