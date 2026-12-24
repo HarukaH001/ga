@@ -297,7 +297,7 @@
     return `<b>${esc(KINDS[kind] || kind || "AI")}</b>${rows.length ? " · " + rows.join(" · ") : ""}${ans.note ? `<div class="mh-why">💭 ${esc(ans.note)}</div>` : ""}${ans.plan ? `<div class="mh-plan">${esc(LABELS.plan)}: ${esc(typeof ans.plan === "string" ? ans.plan : JSON.stringify(ans.plan))}</div>` : ""}`;
   }
 
-  const cardImg = (c, used) => c ? `<figure class="${used ? "mh-used" : ""}"><img loading="lazy" src="${esc(globalThis.GA_I18N?.cardPath(c.card) || c.card)}" alt="${esc(c.name)}"><figcaption>${esc(c.name)}${used ? " · ใช้แล้ว" : ""}</figcaption></figure>` : "";
+  const cardImg = (c, used) => c ? `<figure class="${used ? "mh-used" : ""}" data-zoom="${esc(c.id)}"><img loading="lazy" src="${esc(globalThis.GA_I18N?.cardPath(c.card) || c.card)}" alt="${esc(c.name)}"><figcaption>${esc(c.name)}${used ? " · ใช้แล้ว" : ""}</figcaption></figure>` : "";
 
   async function showGame(id) {
     dialog.innerHTML = `<p>กำลังโหลด…</p>`;
@@ -333,6 +333,13 @@
     dialog.querySelector("[data-replay]")?.addEventListener("click", () => { dialog.close(); globalThis.GA_REPLAY_OPEN?.(g.replay, g.log); });
     dialog.querySelector('[data-mh="rematch"]')?.addEventListener("click", () => rematch(g));
     dialog.querySelectorAll("[data-copy]").forEach(b => b.onclick = () => copySquad(g.sides[b.dataset.copy], Number(b.previousElementSibling.value), b.nextElementSibling));
+    // tap a card to enlarge it (user 2026-12-24); swipe walks the cards of that row
+    dialog.querySelectorAll(".mh-cards").forEach(row => row.onclick = e => {
+      const f = e.target.closest("[data-zoom]"); if (!f) return;
+      const pool = [...row.querySelectorAll("[data-zoom]")].map(x => unitCard(x.dataset.zoom) || tacticCard(x.dataset.zoom));
+      const c = unitCard(f.dataset.zoom) || tacticCard(f.dataset.zoom);
+      globalThis.GA_CUSTOM_UI?.preview(c, !unitCard(f.dataset.zoom), pool);
+    });
     track("history_game", g.id);
   }
 
@@ -354,7 +361,7 @@
     .mh-sides{display:grid;grid-template-columns:1fr 1fr;gap:12px}@media (max-width:700px){.mh-sides{grid-template-columns:1fr}}
     .mh-side h3{margin:4px 0;font-size:.95rem}.mh-side h3 small{color:#8fa9bf;font-weight:400}
     .mh-cards{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin:6px 0}.mh-tactics{grid-template-columns:repeat(auto-fill,minmax(80px,1fr))}
-    .mh-cards figure{margin:0}.mh-cards img{width:100%;border-radius:4px;display:block}.mh-cards figcaption{font-size:.7rem;color:#c8d8e6}
+    .mh-cards figure{margin:0;cursor:zoom-in}.mh-cards img{width:100%;border-radius:4px;display:block}.mh-cards figcaption{font-size:.7rem;color:#c8d8e6}
     .mh-used img{outline:2px solid #ffd76a}.mh-used figcaption{color:#ffd76a}
     .mh-copy{display:flex;flex-wrap:wrap;gap:6px;align-items:center}.mh-copy select{background:#0d1a26;color:#e6f2ff;border:1px solid #3aa0d8;padding:4px}
     .mh-msg{color:#ffd76a}.mh-log{font-size:.8rem;max-height:40dvh;overflow:auto;padding-left:2.4em}
