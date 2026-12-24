@@ -1,0 +1,58 @@
+package httpapi
+
+import (
+	"net/http"
+	"testing"
+)
+
+// TestAnalysisRequestFlow: a guest asks once, the owner sees it pending and rejects it, the guest's
+// update poll reports it; a guest cannot approve; Opus games are spotted by mode + model.
+func TestAnalysisRequestFlow(t *testing.T) {
+	f := boot(t)
+	guest, _ := f.mintGuest("Hana")
+	code, _, body := f.do(http.MethodPost, "/api/history", map[string]any{"record": map[string]any{"mode": "ai", "scenarioName": "S", "winner": "fed"}}, ck(guest))
+	if code != 200 {
+		t.Fatalf("save: %d %s", code, body)
+	}
+	id, _ := jsonMap(t, body)["id"].(string)
+
+	if code, _, _ = f.do(http.MethodPost, "/api/analysis", map[string]any{"id": id, "action": "approve"}, ck(guest)); code != 400 {
+		t.Fatalf("guest approve: %d", code)
+	}
+	code, _, body = f.do(http.MethodPost, "/api/analysis", map[string]any{"id": id, "action": "request"}, ck(guest))
+	if code != 200 || jsonMap(t, body)["status"] != "requested" || jsonMap(t, body)["byName"] != "Hana" {
+		t.Fatalf("request: %d %s", code, body)
+	}
+	if code, _, _ = f.do(http.MethodPost, "/api/analysis", map[string]any{"id": "nope", "action": "request"}, ck(guest)); code != 404 {
+		t.Fatalf("unknown game: %d", code)
+	}
+	if code, _, _ = f.do(http.MethodGet, "/api/analysis/pending", nil, ck(guest)); code != 403 {
+		t.Fatalf("guest pending: %d", code)
+	}
+	code, _, body = f.do(http.MethodGet, "/api/analysis/pending", nil, ck(ownerToken))
+	if list := jsonArr(t, body); code != 200 || len(list) != 1 || list[0].(map[string]any)["id"] != id {
+		t.Fatalf("pending: %d %s", code, body)
+	}
+	code, _, body = f.do(http.MethodGet, "/api/history", nil, ck(guest))
+	if row := jsonArr(t, body)[0].(map[string]any); row["analysis"] != "requested" {
+		t.Fatalf("listed status: %v", row["analysis"])
+	}
+	if code, _, body = f.do(http.MethodPost, "/api/analysis", map[string]any{"id": id, "action": "reject"}, ck(ownerToken)); code != 200 || jsonMap(t, body)["status"] != "rejected" {
+		t.Fatalf("reject: %d %s", code, body)
+	}
+	code, _, body = f.do(http.MethodGet, "/api/analysis/updates?since=0", nil, ck(guest))
+	done, _ := jsonMap(t, body)["done"].([]any)
+	if code != 200 || len(done) != 1 || done[0].(map[string]any)["status"] != "rejected" {
+		t.Fatalf("updates: %d %s", code, body)
+	}
+	code, _, body = f.do(http.MethodGet, "/api/history/"+id, nil, ck(guest))
+	if a, _ := jsonMap(t, body)["analysis"].(map[string]any); a["status"] != "rejected" {
+		t.Fatalf("record analysis: %s", body)
+	}
+
+	for rec, want := range map[[2]string]bool{{"claude", "opus"}: true, {"cc", "claude-opus-5-5 high"}: true, {"claude", "haiku"}: false, {"ai", "opus"}: false} {
+		if got := isOpusGame(map[string]any{"mode": rec[0], "model": rec[1]}); got != want {
+			t.Fatalf("isOpusGame(%v) = %v", rec, got)
+		}
+	}
+}

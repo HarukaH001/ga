@@ -245,7 +245,7 @@
       const noScore = g.recovered && (g.vp?.fed == null || g.vp?.zeon == null);
       const score = s => noScore ? "—" : `<b>${g.vp[s] ?? "?"}</b>`;
       return `<li><button type="button" data-game="${esc(g.id)}">
-      <small>${esc(g.saved)} · <b class="mh-by">${esc(by)}</b> · ${esc(MODES[g.mode] || g.mode)}${g.training ? " · <b class=mh-train>TRAINING</b>" : ""}${g.recovered ? " · <b class=mh-train>กู้คืน</b>" : ""}${g.model ? ` · ${esc(g.model)}` : ""} · ${esc(g.scenarioName || "")}${g.tokens ? ` · <b class="mh-cost">${esc(usageText(g.tokens, g.cost))}</b>` : ""}</small>
+      <small>${esc(g.saved)} · <b class="mh-by">${esc(by)}</b> · ${esc(MODES[g.mode] || g.mode)}${g.training ? " · <b class=mh-train>TRAINING</b>" : ""}${g.recovered ? " · <b class=mh-train>กู้คืน</b>" : ""}${g.model ? ` · ${esc(g.model)}` : ""} · ${esc(g.scenarioName || "")}${ANALYSIS_BADGE[g.analysis] ? ` · ${ANALYSIS_BADGE[g.analysis]}` : ""}${g.tokens ? ` · <b class="mh-cost">${esc(usageText(g.tokens, g.cost))}</b>` : ""}</small>
       <span class="${g.winner === "fed" ? "mh-win" : ""}">${esc(g.sides.fed.name)} <i>${who(g.sides.fed.player, g)}</i> ${score("fed")}</span>
       <span class="${g.winner === "zeon" ? "mh-win" : ""}">${score("zeon")} ${esc(g.sides.zeon.name)} <i>${who(g.sides.zeon.player, g)}</i></span></button>${copyIdBtn(g.id)}
       ${h.length && !g.legacy ? `<div class="mh-copy"><select aria-label="ช่องทีม">${slotOptions()}</select>${h.map(s => `<button type="button" data-copy-game="${esc(g.id)}" data-side="${s}">คัดลอกทีม ${esc(g.sides[s].name)}</button>`).join("")}<small class="mh-msg" aria-live="polite"></small></div>` : ""}</li>`; }).join("")}</ul>`
@@ -299,6 +299,84 @@
 
   const cardImg = (c, used) => c ? `<figure class="${used ? "mh-used" : ""}" data-zoom="${esc(c.id)}"><img loading="lazy" src="${esc(globalThis.GA_I18N?.cardPath(c.card) || c.card)}" alt="${esc(c.name)}"><figcaption>${esc(c.name)}${used ? " · ใช้แล้ว" : ""}</figcaption></figure>` : "";
 
+  // ---------- match analysis (user 2026-12-24): auto after a VS Opus game, else asked for and approved by the owner ----------
+  const ANALYSIS_BADGE = { done: "📝 บทวิเคราะห์", running: "⏳ กำลังวิเคราะห์", requested: "⏳ รออนุมัติ" };
+  const isOwner = () => document.body.classList.contains("ga-owner");
+  const richText = t => esc(t).replace(/\*\*([^*\n]+)\*\*/g, "<b>$1</b>");
+  function analysisHtml(a) {
+    const st = a?.status || "", owner = isOwner();
+    const ask = label => `<button type="button" class="action-btn" data-analysis="request">📝 ${label}</button>`;
+    if (st === "done") return `<details open><summary>บทวิเคราะห์เกมนี้${a.model ? ` <small>(${esc(a.model)})</small>` : ""}</summary><div class="mh-analysis">${richText(a.text)}</div><div class="mh-actions"><button type="button" class="action-btn" data-analysis-copy>📋 คัดลอกบทวิเคราะห์</button>${owner ? ask("เขียนใหม่") : ""}</div></details>`;
+    if (st === "running") return `<p class="mh-analysis-note">⏳ AI กำลังเขียนบทวิเคราะห์เกมนี้ อาจใช้เวลาหลายนาที เสร็จแล้วจะมีแจ้งเตือนบนจอ</p>`;
+    if (st === "requested") return `<p class="mh-analysis-note">⏳ ขอบทวิเคราะห์แล้ว${a.byName ? ` (โดย ${esc(a.byName)})` : ""} รอผู้ดูแลอนุมัติ</p>${owner ? `<div class="mh-actions"><button type="button" class="action-btn" data-analysis="approve">อนุมัติ</button><button type="button" class="action-btn" data-analysis="reject">ไม่อนุมัติ</button></div>` : ""}`;
+    if (st === "rejected") return `<p class="mh-analysis-note">ผู้ดูแลไม่อนุมัติคำขอบทวิเคราะห์ของเกมนี้</p>${owner ? ask("สร้างบทวิเคราะห์") : ""}`;
+    if (st === "failed") return `<p class="mh-analysis-note">เขียนบทวิเคราะห์ไม่สำเร็จ</p>${ask(owner ? "ลองใหม่" : "ขอใหม่")}`;
+    return ask(owner ? "สร้างบทวิเคราะห์" : "ขอบทวิเคราะห์ (ผู้ดูแลต้องอนุมัติ)");
+  }
+  function bindAnalysis(id) {
+    const box = dialog.querySelector(".mh-analysis-box");
+    if (!box) return;
+    box.onclick = async e => {
+      const copy = e.target.closest("[data-analysis-copy]");
+      if (copy) {
+        const text = box.querySelector(".mh-analysis")?.innerText || "";
+        try { await navigator.clipboard.writeText(text); } catch { const t = document.createElement("textarea"); t.value = text; document.body.append(t); t.select(); document.execCommand("copy"); t.remove(); }
+        copy.textContent = "คัดลอกแล้ว ✓"; return;
+      }
+      const b = e.target.closest("[data-analysis]");
+      if (!b) return;
+      b.disabled = true;
+      const a = await api("/api/analysis", { id, action: b.dataset.analysis });
+      track("analysis_" + b.dataset.analysis, id);
+      if (!a || a.error) { b.disabled = false; b.textContent = a?.error === "already running or no such game" ? "กำลังเขียนอยู่แล้ว" : "ทำไม่ได้ ลองใหม่"; return; }
+      box.innerHTML = analysisHtml(a);
+      pollAnalysis.soon();
+    };
+  }
+  // A small toast for each analysis that finished, and for the owner each new request; polled while the tab is open.
+  function toast(text, label, fn) {
+    let host = $("#mh-toasts");
+    if (!host) { host = document.createElement("div"); host.id = "mh-toasts"; host.setAttribute("aria-live", "polite"); document.body.appendChild(host); }
+    const t = document.createElement("div");
+    t.className = "mh-toast";
+    t.innerHTML = `<span>${esc(text)}</span>${label ? `<button type="button">${esc(label)}</button>` : ""}<button type="button" aria-label="ปิด">×</button>`;
+    const [go, x] = t.querySelectorAll("button").length > 1 ? t.querySelectorAll("button") : [null, t.querySelector("button")];
+    if (go) go.onclick = () => { t.remove(); fn(); };
+    x.onclick = () => t.remove();
+    host.appendChild(t);
+    setTimeout(() => t.remove(), 20000);
+  }
+  const pollAnalysis = (() => {
+    const KEY = "ga-analysis-since";
+    let pending = null, timer = 0;
+    const shown = new Set(); // "now" lags 2 s so nothing written mid-poll is lost: repeats are skipped here
+    const run = async () => {
+      clearTimeout(timer);
+      timer = setTimeout(run, 30000);
+      timer?.unref?.(); // node tests load this file: a browser timer has no unref
+      if (document.hidden) return;
+      const ls = globalThis.localStorage, since = ls?.getItem(KEY);
+      const r = await api(`/api/analysis/updates?since=${encodeURIComponent(since || "0")}`);
+      if (!r?.now) return;
+      ls?.setItem(KEY, String(r.now));
+      if (since) for (const a of r.done || []) {
+        const key = `${a.id}:${a.status}:${a.updated}`;
+        if (shown.has(key)) continue;
+        shown.add(key);
+        const name = `${a.saved || ""}${a.scenarioName ? " · " + a.scenarioName : ""}`;
+        if (a.status === "done") toast(`📝 บทวิเคราะห์เกม ${name} เสร็จแล้ว`, "เปิดอ่าน", () => openHistory(a.id));
+        else if (a.status === "failed") toast(`เขียนบทวิเคราะห์เกม ${name} ไม่สำเร็จ`, "ดู", () => openHistory(a.id));
+        else if (a.status === "rejected") toast(`คำขอบทวิเคราะห์เกม ${name} ไม่ได้รับอนุมัติ`);
+      }
+      if (typeof r.pending === "number") {
+        if (pending !== null && r.pending > pending) toast(`มีคำขอบทวิเคราะห์รออนุมัติ ${r.pending} รายการ`, "ดู", () => globalThis.GA_ACCESS?.admin());
+        pending = r.pending;
+      }
+    };
+    run.soon = () => { clearTimeout(timer); timer = setTimeout(run, 5000); };
+    return run;
+  })();
+
   async function showGame(id) {
     dialog.innerHTML = `<p>กำลังโหลด…</p>`;
     const g = await api(`/api/history/${encodeURIComponent(id)}`);
@@ -323,6 +401,7 @@
     const legacy = g.result || {};
     dialog.innerHTML = `<header><button type="button" data-mh="back">‹ ประวัติ</button><h2>${esc(g.saved)} · ${esc(MODES[g.mode] || g.mode)}${g.training ? " · TRAINING" : ""} · ${esc(g.scenarioName || legacy.map || "")}</h2><span class="mh-head-actions">${g.replay ? `<button type="button" class="action-btn" data-replay>▶ REPLAY</button>` : (g.log||[]).length ? `<button type="button" class="action-btn" data-replay>▶ LOG REPLAY</button>` : ""}</span><button type="button" data-mh="close" aria-label="ปิด">×</button></header>
       ${g.usage?.total ? `<p class="mh-usage">AI: ${esc(g.model || "")} · ${esc(usageText(g.usage.total, g.usage.cost))} · ${g.usage.calls || 0} calls (input ${fmtTok(g.usage.input || 0)}, cache ${fmtTok((g.usage.cacheRead || 0) + (g.usage.cacheWrite || 0))}, output ${fmtTok(g.usage.output || 0)})</p>` : ""}
+      <section class="mh-analysis-box">${analysisHtml(g.analysis)}</section>
       ${full ? `<div class="mh-actions"><button type="button" class="primary-btn" data-mh="rematch">${g.mode === "cc" ? "REMATCH สู้ซ้ำ (เลือกด่าน + ทีมจาก pool ใหม่)" : "REMATCH สู้ซ้ำ (ทีมเดิม แผนที่เดิม)"}</button><a class="action-btn" href="/api/history/${esc(g.id)}" target="_blank" rel="noopener">JSON</a>${copyIdBtn(g.id)}</div>
         <div class="mh-sides">${side("fed")}${side("zeon")}</div>`
         : `<p>เกมเก่า (เก็บก่อนมีระบบนี้): คุณ ${esc(legacy.humanSquad)} ${legacy.humanVP} VP · AI ${esc(legacy.claudeSquad)} ${legacy.claudeVP} VP</p>`}
@@ -332,6 +411,7 @@
     dialog.querySelector('[data-mh="back"]').onclick = () => openHistory();
     dialog.querySelector("[data-replay]")?.addEventListener("click", () => { dialog.close(); globalThis.GA_REPLAY_OPEN?.(g.replay, g.log); });
     dialog.querySelector('[data-mh="rematch"]')?.addEventListener("click", () => rematch(g));
+    bindAnalysis(g.id);
     dialog.querySelectorAll("[data-copy]").forEach(b => b.onclick = () => copySquad(g.sides[b.dataset.copy], Number(b.previousElementSibling.value), b.nextElementSibling));
     // tap a card to enlarge it (user 2026-12-24); swipe walks the cards of that row
     dialog.querySelectorAll(".mh-cards").forEach(row => row.onclick = e => {
@@ -366,11 +446,16 @@
     .mh-copy{display:flex;flex-wrap:wrap;gap:6px;align-items:center}.mh-copy select{background:#0d1a26;color:#e6f2ff;border:1px solid #3aa0d8;padding:4px}
     .mh-msg{color:#ffd76a}.mh-log{font-size:.8rem;max-height:40dvh;overflow:auto;padding-left:2.4em}
     .mh-dialog summary{cursor:pointer;margin:8px 0 4px;color:#d9b76a}
-    .mh-decisions li{margin:0 0 8px}.mh-why{color:#e6f2ff;margin-top:2px}.mh-plan{color:#8fa9bf;white-space:pre-line;margin-top:2px}.mh-hand-label{display:block;font-size:.72rem;color:#8fa9bf;margin:4px 0 2px}.mh-decisions b{overflow-wrap:anywhere}`;
+    .mh-decisions li{margin:0 0 8px}.mh-why{color:#e6f2ff;margin-top:2px}.mh-plan{color:#8fa9bf;white-space:pre-line;margin-top:2px}.mh-hand-label{display:block;font-size:.72rem;color:#8fa9bf;margin:4px 0 2px}.mh-decisions b{overflow-wrap:anywhere}
+    .mh-analysis-box{margin:6px 0}.mh-analysis{white-space:pre-line;font-size:.9rem;line-height:1.5;background:#0a1520;border:1px solid #24506e;border-radius:6px;padding:8px 10px;margin:4px 0 6px}.mh-analysis-note{margin:4px 0;color:#9fd4ff}
+    #mh-toasts{position:fixed;left:50%;bottom:16px;transform:translateX(-50%);z-index:10002;display:grid;gap:6px;width:min(420px,92vw)}
+    .mh-toast{display:flex;align-items:center;gap:8px;background:#13283a;color:#e6f2ff;border:1px solid #d9b76a;border-radius:8px;padding:8px 10px;font:13px system-ui;box-shadow:0 4px 16px #0008}
+    .mh-toast span{flex:1}.mh-toast button{background:#0d1a26;color:#ffd76a;border:1px solid #d9b76a;border-radius:4px;padding:3px 8px;cursor:pointer}`;
 
   (async () => {
     if (!Array.isArray(await api("/api/history"))) return; // static host: no server, no history
     online = true;
+    pollAnalysis();
     document.head.appendChild(style);
     document.body.appendChild(dialog);
     const btn = document.createElement("button");

@@ -74,6 +74,9 @@ func (s *Server) agentAPI(w http.ResponseWriter, r *http.Request, path string) {
 			errJSON(w, "not found", 404)
 			return
 		}
+		if a := s.History.AnalysisGet(strings.TrimPrefix(path, "/api/agent/history/")); a != nil {
+			g["analysis"] = a
+		}
 		writeJSON(w, g, 200)
 	case path == "/api/agent/events":
 		evs, err := s.History.Events(q.Get("game"), q.Get("session"), qInt(r, "n", 500, 1, 5000))

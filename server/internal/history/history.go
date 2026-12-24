@@ -54,7 +54,7 @@ func New(gamesDir string) (*Store, error) {
 		return nil, err
 	}
 	s.db = db
-	if _, err := db.Exec(schema + roomSchema); err != nil {
+	if _, err := db.Exec(schema + roomSchema + analysisSchema); err != nil {
 		return nil, err
 	}
 	s.importLegacy()
@@ -138,6 +138,7 @@ type Row struct {
 	Training     bool   `json:"training"`
 	Mine         bool   `json:"mine"`
 	Recovered    bool   `json:"recovered,omitempty"`
+	Analysis     string `json:"analysis,omitempty"` // status of its match analysis (analysis.go)
 
 	fedVP, zeonVP         any
 	fedName, zeonName     string
@@ -154,7 +155,8 @@ func (s *Store) Listing(limit int, me string) []Row {
 	}
 	rows, err := s.db.Query(`SELECT id,saved,coalesce(mode,''),coalesce(ai_mode,''),coalesce(model,''),coalesce(scenario,''),coalesce(winner,''),coalesce(fed_name,''),coalesce(zeon_name,''),coalesce(fed_player,''),coalesce(zeon_player,''),fed_vp,zeon_vp,pid,coalesce(player_name,''),
 		json_extract(record,'$.usage.total'), json_extract(record,'$.usage.cost'), json_extract(record,'$.training'), json_extract(record,'$.recovered'),
-		json_extract(record,'$.sides.fed.units'), json_extract(record,'$.sides.zeon.units'), json_extract(record,'$.sides.fed.deck'), json_extract(record,'$.sides.zeon.deck') FROM games ORDER BY saved DESC LIMIT ?`, limit)
+		json_extract(record,'$.sides.fed.units'), json_extract(record,'$.sides.zeon.units'), json_extract(record,'$.sides.fed.deck'), json_extract(record,'$.sides.zeon.deck'),
+		(SELECT status FROM analyses WHERE game_id=games.id), (SELECT updated FROM analyses WHERE game_id=games.id) FROM games ORDER BY saved DESC LIMIT ?`, limit)
 	if err != nil {
 		return nil
 	}
@@ -164,14 +166,18 @@ func (s *Store) Listing(limit int, me string) []Row {
 		var r Row
 		var pid sql.NullString
 		var training, recovered sql.NullBool
-		var fedUnits, zeonUnits, fedDeck, zeonDeck sql.NullString
+		var fedUnits, zeonUnits, fedDeck, zeonDeck, aStatus sql.NullString
+		var aUpdated sql.NullInt64
 		if err := rows.Scan(&r.ID, &r.Saved, &r.Mode, &r.AIMode, &r.Model, &r.ScenarioName, &r.Winner, &r.fedName, &r.zeonName, &r.fedPlayer, &r.zeonPlayer,
-			&r.fedVP, &r.zeonVP, &pid, &r.PlayerName, &r.Tokens, &r.Cost, &training, &recovered, &fedUnits, &zeonUnits, &fedDeck, &zeonDeck); err != nil {
+			&r.fedVP, &r.zeonVP, &pid, &r.PlayerName, &r.Tokens, &r.Cost, &training, &recovered, &fedUnits, &zeonUnits, &fedDeck, &zeonDeck, &aStatus, &aUpdated); err != nil {
 			continue
 		}
 		r.Training = training.Valid && training.Bool
 		r.Recovered = recovered.Valid && recovered.Bool
 		r.Mine = me != "" && pid.Valid && pid.String == me
+		a := Analysis{Status: aStatus.String, Updated: aUpdated.Int64}
+		fixStale(&a)
+		r.Analysis = a.Status
 		r.VP = RowVP{Fed: r.fedVP, Zeon: r.zeonVP}
 		r.Sides = map[string]RowSide{
 			"fed":  {Name: r.fedName, Player: r.fedPlayer, Units: jsonList(fedUnits.String), Deck: jsonList(fedDeck.String)},
