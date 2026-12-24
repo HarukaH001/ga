@@ -249,7 +249,7 @@
   }
 
   // ---------- clicks: record mine, replay theirs ----------
-  const LOCAL = "#sound-btn,#exit-btn,#log-toggle,#peek-toggle,#peek-view";
+  const LOCAL = "#sound-btn,#exit-btn,#log-toggle,#peek-toggle,#peek-view,#zone-piles";
   const DATA = el => [...el.attributes].filter(a => a.name.startsWith("data-")).map(a => `[${a.name}="${CSS.escape(a.value)}"]`).join("");
   function locate(target) {
     const el = target.closest("button,a,input,summary,label,[role=button],[data-deck-item],[data-timeline-unit-id]") || target;

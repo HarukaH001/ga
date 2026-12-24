@@ -3362,7 +3362,24 @@
   }
 
   function renderHand() {
-    const unit=activeUnit(); if (!unit) return;
+    // Public zones (rulebook p14: discard piles are public); hand size is open info too.
+    function renderZones(first) {
+      const el=$("#zone-piles"); if(!el||!state.hands)return;
+      const sides=["fed","zeon"].sort((a,b)=>(b===first)-(a===first));
+      el.innerHTML=sides.map(side=>{const n=state.retiredTactics?.[side]?.length||0;return `<span class="zone-side"><b>${teamName(side)}</b> HAND ${state.hands[side]?.length||0} · <button type="button" data-discard="${side}"${n?"":" disabled"}>DISCARD ${n}</button></span>`;}).join("");
+      if(el._gaClick||!el.addEventListener)return;
+      el._gaClick=true;
+      el.addEventListener("click",e=>{
+        const side=e.target.closest("[data-discard]")?.dataset.discard; if(!side)return;
+        const d=document.createElement("dialog");d.className="cc-dialog discard-view";
+        d.innerHTML=`<h3>${teamName(side)} · DISCARD</h3><div>${(state.retiredTactics[side]||[]).map(id=>getTactic(id,side)).filter(Boolean).map(c=>`<img src="${globalThis.GA_I18N?.cardPath(c.card)||c.card}" alt="${c.name}">`).join("")}</div>`;
+        d.onclick=()=>d.close();d.onclose=()=>d.remove();
+        document.body.appendChild(d);d.showModal();
+      });
+    }
+    const unit=activeUnit();
+    renderZones(online?online.seat:matchMode==="ai"?humanTeam:unit?.team);
+    if (!unit) return;
     const handTeam=online?online.seat:matchMode==="ai"?humanTeam:unit.team;
     if(!handTeam)return;
     const deckSize=E.tacticDeckSize(factionForSide(handTeam));

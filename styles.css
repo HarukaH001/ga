@@ -3374,3 +3374,12 @@ body:has(#attack-declared:not(:empty)) .overlay.show { padding-top: calc(62px + 
 .modal-card-image.unit-sheet.other-card{margin-top:8px}
 /* A picked target waiting for "ยืนยัน" (second tap or the Confirm button). */
 .hex.pending-target polygon { fill: #d9a520; stroke: #fff3c4; stroke-width: 3; filter: drop-shadow(0 0 10px #ffd34d); }
+
+/* Hand counts + public discard piles (tactics panel) */
+.zone-piles{display:flex;flex-wrap:wrap;gap:4px 14px;margin-top:4px;font-size:.66rem;color:var(--muted);letter-spacing:.05em}
+.zone-side{white-space:nowrap}
+.zone-side b{color:#cfe8ff;font-weight:800}
+.zone-piles button{font:inherit;color:#61dbff;background:none;border:1px solid #2c6888;border-radius:4px;padding:1px 6px;cursor:pointer}
+.zone-piles button:disabled{opacity:.45;cursor:default}
+.discard-view div{display:flex;flex-wrap:wrap;gap:8px}
+.discard-view img{width:min(150px,28vw);aspect-ratio:5/7;object-fit:cover}
