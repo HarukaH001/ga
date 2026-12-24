@@ -3203,6 +3203,8 @@ body.peek-board #dice-roll-overlay.show { visibility:hidden !important; pointer-
   max-height:100%;
   object-fit:contain;
 }
+.ct-preview-unit .ct-preview-stage.has-other{aspect-ratio:auto;display:flex;flex-direction:column;gap:8px;max-height:var(--ct-preview-max-height);overflow-y:auto}
+.ct-preview-stage.has-other>img{height:auto;flex:none}
 .ct-preview-stage>.ct-preview-classic-en,
 .ct-preview-stage>.ct-preview-unit-en{width:100%;max-width:100%;min-width:0}
 

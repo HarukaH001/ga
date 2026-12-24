@@ -346,10 +346,8 @@
     openResponse([card],()=>{closeModal();if(isAiTeam(attacker.team)){apply(choices);return;}const selected=new Set(choices),modal=ensureModal();modal.dataset.owner=attacker.team;modal.innerHTML=`<div class="modal-card newtype-modal"><h2>Target Reacquisition</h2><p>เลือก Miss ที่ต้องการทอยใหม่</p><div class="reroll-picker">${choices.map(i=>`<button class="selected" data-reacq="${i}"><span class="die miss">${result.dice[i]}</span><small>Die ${i+1}</small></button>`).join("")}</div><div class="modal-actions"><button class="primary-btn" data-reacq-confirm>Confirm Reroll</button><button class="action-btn" data-reacq-cancel>Cancel</button></div></div>`;modal.classList.add("show");lockResolutionModal(modal);modal.querySelectorAll("[data-reacq]").forEach(b=>b.onclick=()=>{const i=Number(b.dataset.reacq);if(selected.has(i))selected.delete(i);else selected.add(i);b.classList.toggle("selected",selected.has(i));});modal.querySelector("[data-reacq-confirm]").onclick=()=>{closeModal();apply([...selected]);};modal.querySelector("[data-reacq-cancel]").onclick=()=>{closeModal();done();};},done,{attacker,defenders:targets,weapon,roll:result,misses:choices.length,damage:result.damage});
   }
   function exUnitId(unit){return unit?.originalId||unit?.id;}
-  // Other cards a unit plays with (RWS, Zeong Head, Reinforcement version, Space Mines), shown under its unit card.
-  function otherCardsHtml(unit){const id=exUnitId(unit),r=D.reinforcements?.[id];
-    const cards=[unit.rwsType&&D.rwsTypes[unit.rwsType],id==="dx-zeong"&&D.zeongHead,r&&{name:`${unit.name} Reinforcement`,card:r.card},id==="dx-zaku-minelayer"&&{name:"Space Mines",card:"assets/cards/en/units/dx01/dx01-u10a.webp"}].filter(c=>c&&c.card!==unit.card);
-    return cards.map(c=>`<img class="modal-card-image unit-sheet other-card" loading="lazy" src="${globalThis.GA_I18N?.cardPath(c.card)||c.card}" alt="${c.name}">`).join("");}
+  function otherCardsHtml(unit){
+    return D.otherCards(unit).map(c=>`<img class="modal-card-image unit-sheet other-card" loading="lazy" src="${globalThis.GA_I18N?.cardPath(c.card)||c.card}" alt="${c.name}">`).join("");}
   function exChoose(owner,options,label,onChoose,onSkip=null,format=x=>x.name||`${x.q},${x.r}`,score=x=>0,skipLabel="‹ Back / Skip"){
     if(!options.length){if(onSkip)onSkip();return false;}
     if(onSkip&&timedOut(owner)){onSkip();return false;} // OPRG 6.9.7: no discretionary decisions at 0:00
