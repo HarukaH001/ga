@@ -20,16 +20,32 @@
     let t=online.rng=(online.rng+0x6D2B79F5)>>>0;
     t=Math.imul(t^(t>>>15),t|1);t^=t+Math.imul(t^(t>>>7),t|61);return ((t^(t>>>14))>>>0)/4294967296;
   }
+  // Server dice (user 2026-12-25): numbers come from the server's OS random source (GET /api/dice), kept in a pool
+  // so a roll never waits; Math.random is only the fallback when the pool is empty (server unreachable).
+  const DICE_POOL=[];let dicePoolBusy=false,diceFallbacks=0;
+  function fillDicePool(){
+    if(dicePoolBusy||DICE_POOL.length>=128||HEADLESS||typeof fetch!=="function"||!/^https?:$/.test(globalThis.location?.protocol||""))return;
+    dicePoolBusy=true;
+    fetch("/api/dice?n=256",{cache:"no-store"}).then(r=>r.ok?r.json():null)
+      .then(j=>{if(Array.isArray(j?.r))DICE_POOL.push(...j.r.filter(v=>typeof v==="number"&&v>=0&&v<1));})
+      .catch(()=>{}).finally(()=>{dicePoolBusy=false;});
+  }
+  function serverRandom(){
+    const v=DICE_POOL.length?DICE_POOL.shift():(diceFallbacks++,Math.random());
+    if(DICE_POOL.length<128)fillDicePool();
+    return v;
+  }
+  fillDicePool();
   function RND() {
     if(SIM)return (simDie()-.5)/10;
     if(AIX)AIX.rolled=true;
     if(online)return seededRandom();
-    if (!CMD.on) return Math.random();
+    if (!CMD.on) return serverRandom();
     if (CMD.replay) {
-      if (CMD.ti >= CMD.tape.length) return Math.random(); // tape exhausted: degrade, never crash
+      if (CMD.ti >= CMD.tape.length) return serverRandom(); // tape exhausted: degrade, never crash
       return CMD.tape[CMD.ti++];
     }
-    const v = Math.random();
+    const v = serverRandom();
     CMD.tape.push(v);
     return v;
   }
@@ -2430,7 +2446,7 @@
     state = E.setupGame(RND,matchFactions);
     state.aiMode = matchMode==="ai"?matchAiMode:"normal";
     state.training=trainingNext;state.startedAt=Date.now();
-    if(!CMD.replay){ replayBuf=[]; CMD.on=true; CMD.replay=false; CMD.log=[]; CMD.tape=[]; CMD.ti=0; }
+    if(!CMD.replay){ replayBuf=[]; CMD.on=true; CMD.replay=false; CMD.log=[]; CMD.tape=[]; CMD.ti=0; diceFallbacks=0; }
     if(online){CMD.on=false;state.startedAt=online.startedAt;}
     undoStack=[];pins=[];
     lastDice = null;
@@ -3643,6 +3659,7 @@
     modal.querySelector("#skip-newtype").addEventListener("click",()=>{result.rerollEligible=false;closeModal();onComplete();});
   }
 
+  // Rulebook p36: Disarm resolves after the attacker's other abilities in that timeframe, so callers run it after their own After Attack Roll abilities.
   function resolveDisarmReroll(attacker,defender,weapon,result,onComplete=()=>{}) {
     if(!result?.disarmedPending){onComplete();return;}
     const before=result.dice.slice();
@@ -4347,7 +4364,7 @@
       lastDice=master;
       addLog(`${attacker.name} ใช้ ${weapon.name} ใส่เป้าหมาย ${targets.length} จุดด้วย Attack Roll ชุดเดียว`);
       renderAll();
-      showDiceRoll(master,weapon.name.toUpperCase(),()=>exPermet(attacker,surrogate,weapon,master,()=>uniReacquisition(attacker,surrogate,weapon,master,()=>resolveDisarmReroll(attacker,surrogate,weapon,master,()=>paInspiringPresence(attacker,surrogate,weapon,master,()=>dxAfterRoll(attacker,targets,weapon,master,()=>{
+      showDiceRoll(master,weapon.name.toUpperCase(),()=>exPermet(attacker,surrogate,weapon,master,()=>uniReacquisition(attacker,surrogate,weapon,master,()=>paInspiringPresence(attacker,surrogate,weapon,master,()=>resolveDisarmReroll(attacker,surrogate,weapon,master,()=>dxAfterRoll(attacker,targets,weapon,master,()=>{
         offerStrikethrough(attacker,targets,weapon,master,()=>{
           const results=targets.map(target=>{
             const targetSurrogate=target.weapons?target:{...target,upgrades:{shield:0,speed:0,strength:0},statuses:{slow:false,fracture:false,disarm:false}};
@@ -4744,7 +4761,7 @@
         pendingAttack={attacker,defender,weapon,result,reductions:{...(weapon.neutralizeReductionByTarget||{})},continuation:options.onComplete||null};
         addLog(`${attacker.name} ใช้ ${weapon.name}: ${result.hits} Hit · ${result.criticals} Critical`);
         renderAll();
-        showAttackDiceRoll(result,weapon,weapon.name,()=>offerAnotherTimeline(attacker,defender,weapon,result,()=>offerNewtypeReroll(attacker,defender,weapon,result,()=>offerWeaponAfterRollEffect(attacker,defender,weapon,()=>resolveDisarmReroll(attacker,defender,weapon,result,()=>offerCheckmateUpgrade(attacker,defender,()=>paTossAway(attacker,defender,()=>paInspiringPresence(attacker,defender,weapon,result,()=>{
+        showAttackDiceRoll(result,weapon,weapon.name,()=>offerAnotherTimeline(attacker,defender,weapon,result,()=>offerNewtypeReroll(attacker,defender,weapon,result,()=>offerWeaponAfterRollEffect(attacker,defender,weapon,()=>offerCheckmateUpgrade(attacker,defender,()=>paTossAway(attacker,defender,()=>paInspiringPresence(attacker,defender,weapon,result,()=>resolveDisarmReroll(attacker,defender,weapon,result,()=>{
           dxAfterRoll(attacker,[defender],weapon,result,()=>offerAfterAttackRollTactics(attacker,defender,weapon,result,pendingAttack.reductions,finishAttack));
         }))))))));
       });
@@ -7394,7 +7411,7 @@
   }
   // Read-only hooks for remote-seat.js (a remote player on a LAN server).
   globalThis.GA_REPLAY_OPEN=(text,logLines)=>replayOpen(text,logLines);  // match-history's battle-report button calls this
-globalThis.GA_BRIDGE={replayLog:()=>replayBuf,replaying:()=>replayMode,gzipText:(t,w)=>gzipText(t,w),replayOpen:(text,logLines)=>replayOpen(text,logLines),cmdDump:()=>({log:CMD.log.slice(),tape:CMD.tape.slice(),stopped:CMD.stopped}),cmdOn:on=>{CMD.on=!!on;if(!on){CMD.log=[];CMD.tape=[];CMD.ti=0;}},cmdReplay:record=>cmdReplayRun(record),volume:()=>({...volume}),setVolume:(kind,v)=>{volume[kind]=Math.max(0,Math.min(1,Number(v)||0));try{localStorage.setItem(VOLUME_KEY,JSON.stringify(volume));}catch(_){/* private mode */}SFX.applyVolume();BGM.applyVolume();TitleBGM.applyVolume();},state:()=>state,activeUnit,featureAt,getTactic,teamName,deckList,setClaudeMatch:on=>{claudeMatch=!!on;},setCcClock:(on,enforce)=>{ccClock=!!on;ccEnforce=!!on&&!!enforce;},setTraining:on=>{trainingNext=!!on;},claudeMatch:()=>claudeMatch,aiTeam:()=>aiTeam,matchInfo:()=>({mode:matchMode,aiMode:matchAiMode,ccClock,ccEnforce,humanTeam,aiTeam})};
+globalThis.GA_BRIDGE={replayLog:()=>replayBuf,replaying:()=>replayMode,gzipText:(t,w)=>gzipText(t,w),replayOpen:(text,logLines)=>replayOpen(text,logLines),cmdDump:()=>({log:CMD.log.slice(),tape:CMD.tape.slice(),stopped:CMD.stopped,diceFallbacks}),cmdOn:on=>{CMD.on=!!on;if(!on){CMD.log=[];CMD.tape=[];CMD.ti=0;}},cmdReplay:record=>cmdReplayRun(record),volume:()=>({...volume}),setVolume:(kind,v)=>{volume[kind]=Math.max(0,Math.min(1,Number(v)||0));try{localStorage.setItem(VOLUME_KEY,JSON.stringify(volume));}catch(_){/* private mode */}SFX.applyVolume();BGM.applyVolume();TitleBGM.applyVolume();},state:()=>state,activeUnit,featureAt,getTactic,teamName,deckList,setClaudeMatch:on=>{claudeMatch=!!on;},setCcClock:(on,enforce)=>{ccClock=!!on;ccEnforce=!!on&&!!enforce;},setTraining:on=>{trainingNext=!!on;},claudeMatch:()=>claudeMatch,aiTeam:()=>aiTeam,matchInfo:()=>({mode:matchMode,aiMode:matchAiMode,ccClock,ccEnforce,humanTeam,aiTeam})};
   // ai-routes.js (the list of activations offered to the AI) works on these; at(s,f) runs f with s as the current game.
   if(HEADLESS)globalThis.GA_BRIDGE.sim={D,E,A,load:simLoad,command:simCommand,base:()=>simBase,unseen:()=>simUnseen,
     at:(s,f)=>{const keep=state;state=s;try{return f(activeUnit());}finally{state=keep;}},

@@ -88,7 +88,8 @@
     const cmd = B().cmdDump?.();
     const commands = cmd?.log?.length ? cmd.log : undefined;
     const rand = cmd?.tape?.length ? cmd.tape : undefined;
-    return { ...rec, replay, commands, rand };
+    // rolls that fell back to Math.random because the server dice pool was empty (0 = every die came from the server)
+    return { ...rec, replay, commands, rand, diceFallbacks: rand ? cmd.diceFallbacks || 0 : undefined };
   }
 
   let lastState = null, lastStatus = "", lastActive = null, lastPhase = null, startedAt = Date.now(), lastRecord = null;

@@ -1028,7 +1028,7 @@ found('Real ST01 cards: Zaku Bazooka Dash is an Effect on every attack, Critical
 });
 found('Checkmate destroys the Upgrade at After Attack Roll, before damage, not after',()=>{
  const body=name=>{const s=src.indexOf('  function '+name+'(');return src.slice(s,src.indexOf('\n  function ',s+1));};
- assert(/resolveDisarmReroll\(attacker,defender,weapon,result,\(\)=>offerCheckmateUpgrade\(/.test(body('resolveAttack')));assert(!/offerCheckmateUpgrade/.test(body('finishAttack')));
+ assert(/offerWeaponAfterRollEffect\(attacker,defender,weapon,\(\)=>offerCheckmateUpgrade\(/.test(body('resolveAttack')));assert(!/offerCheckmateUpgrade/.test(body('finishAttack')));
 });
 found('PA01 SP footprints match the printed cards and Twin Buster is unchanged',()=>{
  const u={q:5,r:5},k=(w,rot=0)=>E.aoeRawPattern(u,rot,{aoe:w}).map(h=>E.key(h.q,h.r));
@@ -1115,4 +1115,10 @@ found('Bot DX Gundam uses Federation Icon to move the ally that gains most, and 
  assert(best&&best.ally===gc&&best.gain>=6,'Guncannon walks up toward the fight');
  gc.q=dx.q;gc.r=dx.r+1;const stay=c.aiFederationIconGain(dx,gc);assert(Number.isFinite(stay),'gain is priced');
  dx.command={...dx.command,id:'other'};assert.equal(c.aiFederationIconAlly(dx),null,'only Federation Icon');
+});
+found('Disarm rerolls after the attacker\'s own After Attack Roll abilities (rulebook p36)',()=>{
+ // A miss that Disarm makes must stay a miss: Inspiring Presence / Toss Away come first in both attack chains.
+ const chains=src.split('\n').filter(l=>l.includes('resolveDisarmReroll(')&&l.includes('paInspiringPresence('));
+ assert.equal(chains.length,2,'single-target and shared-roll chains');
+ for(const l of chains)assert(l.indexOf('paInspiringPresence(')<l.indexOf('resolveDisarmReroll('),l.slice(0,120));
 });
