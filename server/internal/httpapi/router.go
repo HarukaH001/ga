@@ -320,6 +320,12 @@ func (s *Server) routeAPI(w http.ResponseWriter, r *http.Request, user access.Se
 			errJSON(w, "not found", 404)
 			return
 		}
+		if a := s.History.AnalysisGet(strings.TrimPrefix(path, "/api/history/")); a != nil {
+			if !owner {
+				a.Err = "" // provider error text is for the owner
+			}
+			g["analysis"] = a
+		}
 		writeJSON(w, g, 200)
 	case path == "/api/history" && r.Method == http.MethodPost:
 		m := post()
@@ -336,7 +342,12 @@ func (s *Server) routeAPI(w http.ResponseWriter, r *http.Request, user access.Se
 			extra = s.Chain.Snapshot()
 		}
 		id := s.History.Save(rec, extra, map[string]string{"id": user.ID, "name": user.Name})
+		if isOpusGame(map[string]any{"mode": rec["mode"], "model": extra["model"]}) {
+			s.startAnalysis(id, "", "")
+		}
 		writeJSON(w, map[string]any{"id": id}, 200)
+	case path == "/api/analysis" || strings.HasPrefix(path, "/api/analysis/"):
+		s.analysisAPI(w, r, user, path)
 	case path == "/api/sync" && r.Method == http.MethodGet:
 		since, _ := strconv.Atoi(r.URL.Query().Get("since"))
 		writeJSON(w, s.History.KVGet(user.ID, since), 200)
