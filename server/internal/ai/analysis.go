@@ -23,6 +23,9 @@ Rules for judging a move (in sections 4 and 6), because a wrong tip is worse tha
 - Call it a mistake only when a better line was really available: check the positions table, the movement rules, weapon ranges and who acted next. "Retreat out of range" needs a hex outside every enemy's reach that the unit could reach; a unit that has just redeployed starts on its base and can only get as far as one Advance (+Dash); a low-HP unit that would die wherever it stood is not saved by moving.
 - If the better line is uncertain from the data, leave it out or ask it as a question ("ถ้า ... จะคุ้มกว่าไหม"). Never repeat the obvious ("ตัวเลือดน้อยควรถอย") without checking it was possible and better in VP.
 - The player may have had a plan the log does not state: read the sequence (who moved first, what the enemy did next) before judging.
+- No hindsight. Judge each decision as the player who made it, at that moment: only what the board, the open decks and the Timeline showed then, never the dice that came later or the moves the enemy made afterwards. A tip must hold if you sat down and played it yourself.
+- Before a "stay and hold" or "go in" tip, play the enemy's best answer to it: every enemy unit that acts before the Phase ends, its reach, its weapons and the cards still in play. A wounded high-VP unit left where they can kill it gives them its VP and usually the flag anyway; count that against the flag swing.
+- Credit the opponent: when a unit kept failing its job, check first whether the other side forced it (pushes, blocks, Tactics, contesting) before calling it that unit's own mistake.
 Reply with the analysis text only.`
 
 // Analyze writes the AnalysisPrompt review of a saved match: Opus first (the owner's pick when it is Opus,

@@ -915,6 +915,7 @@
     if(unit.entityType==="rws")return defeatRws(state,unit);
     const remote=ownRws(state,unit);if(remote&&remote.zone==="board"&&remote.hp>0)returnRws(remote);
     state.vp[byTeam] += unit.vp;
+    state.defeats=(state.defeats||0)+1;
     const faction=state.factions?.[byTeam]||byTeam;
     logEvent(state,`${unit.name} ถูกทำลาย — ${DATA.teams[faction].short} +${unit.vp} VP`);
     dropObjective(state,unit);

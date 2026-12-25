@@ -6598,9 +6598,11 @@
   // Only a "gameplan" field changes it, so notes and short-term plans cannot overwrite it. The engine does not enforce it.
   function aiGameplan(unit,next) {
     const mind=state.aiMind||={done:[]},epoch=gameEpoch,team=unit.team;
-    if(mind.phase===state.phase)return next();
-    const go=facts=>claudeAsk("gameplan",{step:"gameplan",phase:state.phase,scenario:claudeLookahead(unit).objectiveRule,...facts,yourDeck:deckList(team).filter(id=>!isUsed(id,team)).map(id=>getTactic(id,team)).filter(Boolean).map(c=>`${c.id}: ${c.name} [${c.timing}] ${c.textEn||c.text}`),enemyDeck:deckList(team==="fed"?"zeon":"fed").map(id=>getTactic(id,team==="fed"?"zeon":"fed")).filter(Boolean).map(c=>`${c.name} [${c.timing}] ${c.textEn||c.text}`),previousPlan:mind.gameplan},answer=>{
-      mind.phase=state.phase;aiPlanChange(mind,answer);next();
+    // A kill on either side mid-Phase rewrites the plan (at most twice a Phase): the user saw the AI follow a dead plan after its burst failed.
+    const kills=state.defeats||0,again=mind.phase===state.phase&&kills!==(mind.defeats||0)&&(mind.replans||0)<2;
+    if(mind.phase===state.phase&&!again)return next();
+    const go=facts=>claudeAsk("gameplan",{step:"gameplan",phase:state.phase,replanBecause:again?"a unit was defeated since your plan: rewrite it from what both squads still have now":undefined,sinceYourPlan:again?mind.done.slice(mind.planAt||0).map(d=>`${d.at} ${d.unit}: ${d.cmds.join(" ; ")}`):undefined,scenario:claudeLookahead(unit).objectiveRule,...facts,yourDeck:deckList(team).filter(id=>!isUsed(id,team)).map(id=>getTactic(id,team)).filter(Boolean).map(c=>`${c.id}: ${c.name} [${c.timing}] ${c.textEn||c.text}`),enemyDeck:deckList(team==="fed"?"zeon":"fed").map(id=>getTactic(id,team==="fed"?"zeon":"fed")).filter(Boolean).map(c=>`${c.name} [${c.timing}] ${c.textEn||c.text}`),previousPlan:mind.gameplan},answer=>{
+      mind.replans=again?(mind.replans||0)+1:0;mind.phase=state.phase;mind.defeats=kills;mind.planAt=mind.done.length;aiPlanChange(mind,answer);next();
     });
     aiThinking(true);
     aiSim("gameplan",packGame(),team,deckList(team).filter(id=>!isUsed(id,team))).catch(e=>{console.error("AI: game plan facts",e);return {};}).then(facts=>{aiThinking(false,epoch);if(epoch===gameEpoch&&state?.status==="playing")go(facts);});
