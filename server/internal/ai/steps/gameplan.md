@@ -7,8 +7,8 @@ The engine worked these out on the board as it is now:
 
 Be as concrete as a player who explains the squad to a teammate. Examples of the level wanted: "Unicorn takes the tokens at 3,10 and 0,7 first, then stays within 3 hexes of Wing Zero; from 2 Strength on, Wing Zero shoots Twin Buster with Full Power and Synchrony at whoever stands on 6,5"; "the TL1 unit touches obj-4 by its 2nd activation, then falls back next to Aerial"; "Aerial and Unicorn collect, close in, Synchrony on the Beam Sabers twice".
 - jobs: one per unit, in order: where it goes first and by which activation, which token or flag it takes, whom it stays with afterwards, what it must not waste time on.
-- burst: the decisive combination: who shoots whom, with which Commands and cards, what must be collected before, about when.
+- burst: the decisive combination: who shoots whom, with which Commands and cards, what must be collected before, its deadline (by which tick) and what gives it up (the target out of reach or shielded, a card that blocks it, a unit it needs lost).
 - mustDo: two or three things that are done in any case unless the board makes them impossible.
 - enemyPlan: what this opponent's squad wants to do here, and your answer.
-- backup: "if <event> then <change>", for the two likeliest events (a unit lost, a flag taken first).
+- backup: "if <event> then <change>", for the two likeliest events (a unit lost, a flag taken first) and for the burst failing or missing its deadline: which unit goes where instead, and which new target or flag the squad runs at. Never "try the same burst again".
 Reply with ONLY JSON: {"goal": "<one line: the flags and kills that win this Phase>", "jobs": {"<your unit id>": "<job>", ...}, "burst": "<...>", "mustDo": ["<...>"], "enemyPlan": "<one or two lines>", "backup": ["if ... then ..."]}
