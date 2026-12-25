@@ -7081,6 +7081,12 @@
   }
   // idle: a training point inside the human's turn (go on from it); otherwise the top of an activation (start it).
   // view: replay — draw the board only, never run it (snapshots are activation tops, so startActivation would play on).
+  // A save keeps copies of the unit cards: take the printed abilities from the current data, so a card fix
+  // (e.g. PA01-U02 Guncannon has no Challenge) also reaches a game in progress.
+  function syncCardAbilities(st){
+    for(const u of st.units||[]){const def=D.units.find(x=>x.id===(u.originalId||u.id));if(!def||u.zeongHead)continue;
+      for(const k of ["challenge","command","command2","ongoing","ongoing2","response","response2","response3"])if(def[k]===undefined)delete u[k];else u[k]=def[k];}
+  }
   function restoreGame(body,{fromTitle=false,idle=false,view=false}={}) {
     const snap=JSON.parse(body,unpackReviver);
     gameEpoch+=1;
@@ -7105,7 +7111,7 @@
     ({matchMode,matchAiMode,humanTeam,aiTeam,claudeMatch,ccClock,ccEnforce,matchFactions}=snap.match);
     AIX=null;
     if(!view&&claudeMatch&&snap.ai&&globalThis.GA_CLAUDE?.post){globalThis.GA_CLAUDE.memory=snap.ai;globalThis.GA_CLAUDE.post("/api/claude/memory",snap.ai);}
-    state=snap.state;
+    state=snap.state;syncCardAbilities(state);
     lastDice=null;mode=null;pendingAttack=null;movementDraft=null;advanceUndo=null;losInspection={enabled:false};menuOpen=false;menuView="main";contextAnchor=null;
     const go=()=>{
       $("#board")?.setAttribute("aria-label",`กระดาน Hex ${D.map.name}`);
