@@ -3,13 +3,14 @@ package httpapi
 import (
 	"net/http"
 	"testing"
+	"time"
 )
 
 // TestAnalysisRequestFlow: a guest asks once, the owner sees it pending and rejects it, the guest's
 // update poll reports it; a guest cannot approve; Opus games are spotted by mode + model.
 func TestAnalysisRequestFlow(t *testing.T) {
 	f := boot(t)
-	guest, _ := f.mintGuest("Hana")
+	guest, gpid := f.mintGuest("Hana")
 	code, _, body := f.do(http.MethodPost, "/api/history", map[string]any{"record": map[string]any{"mode": "ai", "scenarioName": "S", "winner": "fed"}}, ck(guest))
 	if code != 200 {
 		t.Fatalf("save: %d %s", code, body)
@@ -23,6 +24,13 @@ func TestAnalysisRequestFlow(t *testing.T) {
 	free, _ := jsonMap(t, body)["id"].(string)
 	if code, _, body = f.do(http.MethodPost, "/api/analysis", map[string]any{"id": free, "action": "request"}, ck(guest)); code != 200 || jsonMap(t, body)["status"] == "requested" {
 		t.Fatalf("free request: %d %s", code, body)
+	}
+	// No AI key here, so the free run fails and its grant comes back.
+	for i := 0; i < 50 && f.srv.History.AnalysisGet(free).Status == "running"; i++ {
+		time.Sleep(20 * time.Millisecond)
+	}
+	if !f.srv.History.AnalysisGrant(gpid, 1) { // refunded; this uses it up, so the next ask waits
+		t.Fatal("failed free run was not refunded")
 	}
 
 	if code, _, _ = f.do(http.MethodPost, "/api/analysis", map[string]any{"id": id, "action": "approve"}, ck(guest)); code != 400 {

@@ -122,3 +122,10 @@ func (s *Store) AnalysisGrant(pid string, perDay int) bool {
 	_, err := s.db.Exec(`INSERT INTO analysis_grants(pid,at) VALUES(?,?)`, pid, now.Unix())
 	return err == nil
 }
+
+// AnalysisRefund gives back the player's latest grant (their free run failed).
+func (s *Store) AnalysisRefund(pid string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	_, _ = s.db.Exec(`DELETE FROM analysis_grants WHERE rowid=(SELECT max(rowid) FROM analysis_grants WHERE pid=?)`, pid)
+}

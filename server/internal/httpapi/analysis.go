@@ -21,6 +21,8 @@ var GuestAnalysesPerDay = 3
 
 // startAnalysis runs one match analysis in the background (Opus can think for minutes).
 // shortcut: lives in this pod's memory; a deploy that stops the pod mid-run leaves it to StaleRunning, then a retry button.
+// byPID is set only for a guest's free run: a failure gives the day's grant back (user 2026-12-25).
+// shortcut: a run lost to a pod restart is not refunded; refund in fixStale if guests hit it.
 func (s *Server) startAnalysis(id, byPID, byName string) bool {
 	if ok, err := s.History.AnalysisClaim(id, byPID, byName); !ok || err != nil {
 		return false
@@ -29,11 +31,17 @@ func (s *Server) startAnalysis(id, byPID, byName string) bool {
 		rec, err := s.History.Get(id)
 		if err != nil || rec == nil {
 			_ = s.History.AnalysisSet(id, "failed", "", "", "game not found", "", "")
+			if byPID != "" {
+				s.History.AnalysisRefund(byPID)
+			}
 			return
 		}
 		text, model, err := s.Chain.Analyze(rec)
 		if err != nil {
 			_ = s.History.AnalysisSet(id, "failed", "", "", clip(err.Error(), 400), "", "")
+			if byPID != "" {
+				s.History.AnalysisRefund(byPID)
+			}
 			return
 		}
 		_ = s.History.AnalysisSet(id, "done", text, model, "", "", "")
