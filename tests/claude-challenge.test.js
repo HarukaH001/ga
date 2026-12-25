@@ -47,3 +47,12 @@ console.log('✓ attack options and hex danger show Challenge swaps (own ability
   assert(done&&targets[0]===tank&&tank.r===8,'pass keeps the defender');
   console.log('✓ the AI decides its own Challenge with odds for both units');
 }
+// User 2026-12-25: after the fix, a CONTINUEd game still let the AI's Guncannon Challenge (the save kept the old card copy).
+{
+  const k={D};vm.createContext(k);const i=src.indexOf('  function syncCardAbilities(');vm.runInContext(src.slice(i,src.indexOf('\n  function ',i+1)),k);
+  const old={units:[{id:'pa-guncannon-zeon-2',originalId:'pa-guncannon',challenge:true,response3:{id:'challenge'}},{id:'pa-gundam-fed-1',originalId:'pa-gundam'}]};
+  k.syncCardAbilities(old);
+  assert(!old.units[0].challenge&&!old.units[0].response3,'stale Challenge dropped on restore');
+  assert(old.units[1].challenge&&old.units[1].response3.id==='challenge','printed Challenge kept');
+  console.log('✓ a restored save takes the current card abilities');
+}
