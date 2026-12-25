@@ -327,9 +327,9 @@
   }
   function uniUseTactic(card,unit){
     if(uniCommandIssue(card,unit))return;const commit=()=>markCommand(card),types=["shield","speed","strength"];
-    if(card.id==="psycho-frame-overload"){exChoose(unit.team,E.allEnemies(state,unit).filter(t=>uniInRange(unit,t,2)),card.name,t=>{commit();exDeal(unit,t,totalUpgrades(unit),card.name,()=>renderAll());},()=>renderAll(),t=>t.name||"Garrison",exEnemyScore);return;}
+    if(card.id==="psycho-frame-overload"){exChoose(unit.team,E.allEnemies(state,unit).filter(t=>uniInRange(unit,t,2)),card.name,t=>{commit();exDeal(unit,t,totalUpgrades(unit),card.name,()=>renderAll());},()=>renderAll(),t=>t.name||"Garrison",exEnemyScore,"‹ Back");return;}
     if(card.id==="critical-rescue"){startMoveFor(unit,5,0,card.name,moved=>{if(!moved)return;commit();const path=unit.lastMovePath||[{q:unit.q,r:unit.r}];afterUnitMove(unit,"tactic",()=>uniRescuePath(unit,path,()=>renderAll()),moved);},{pathTracking:true});return;}
-    if(card.id==="swift-appropriation"){exChoose(unit.team,uniTargets(unit).filter(t=>t.energy||totalUpgrades(t)),card.name,t=>{const eligible=types.filter(k=>t.upgrades[k]>0);const take=k=>{commit();if(t.energy>0){t.energy--;unit.energy++;}if(k){E.transferUpgrade(t,unit,k,1);if(typeof queueUnitStateFx==="function")queueUnitStateFx(unit,"upgrade",`+${k.toUpperCase()}`);}renderAll();};if(eligible.length)uniUpgradeChoice(unit,eligible,card.name,take,()=>renderAll());else take(null);},()=>renderAll(),t=>`${t.name} · E${t.energy} · U${totalUpgrades(t)}`,t=>Number(t.team!==unit.team)*10+totalUpgrades(t)+t.energy);return;}
+    if(card.id==="swift-appropriation"){exChoose(unit.team,uniTargets(unit).filter(t=>t.energy||totalUpgrades(t)),card.name,t=>{const eligible=types.filter(k=>t.upgrades[k]>0);const take=k=>{commit();if(t.energy>0){t.energy--;unit.energy++;}if(k){E.transferUpgrade(t,unit,k,1);if(typeof queueUnitStateFx==="function")queueUnitStateFx(unit,"upgrade",`+${k.toUpperCase()}`);}renderAll();};if(eligible.length)uniUpgradeChoice(unit,eligible,card.name,take,()=>renderAll());else take(null);},()=>renderAll(),t=>`${t.name} · E${t.energy} · U${totalUpgrades(t)}`,t=>Number(t.team!==unit.team)*10+totalUpgrades(t)+t.energy,"‹ Back");return;}
     if(card.id==="on-site-integration"){uniUpgradeChoice(unit,types,card.name,t=>{commit();grantUpgrade(unit,t,1);renderAll();},()=>renderAll());return;}
     if(card.id==="salvage-systems"){commit();unit.hp=Math.min(unit.maxHp,unit.hp+3);if(unit.hp===unit.maxHp)unit.energy++;renderAll();return;}
     if(card.id==="full-system-burn"){commit();unit.movementBonus=(unit.movementBonus||0)+3;unit.temporaryHover=true;renderAll();return;}
@@ -364,7 +364,7 @@
   function exUnitId(unit){return unit?.originalId||unit?.id;}
   function otherCardsHtml(unit){
     return D.otherCards(unit).map(c=>`<img class="modal-card-image unit-sheet other-card" loading="lazy" src="${globalThis.GA_I18N?.cardPath(c.card)||c.card}" alt="${c.name}">`).join("");}
-  function exChoose(owner,options,label,onChoose,onSkip=null,format=x=>x.name||`${x.q},${x.r}`,score=x=>0,skipLabel="‹ Back / Skip"){
+  function exChoose(owner,options,label,onChoose,onSkip=null,format=x=>x.name||`${x.q},${x.r}`,score=x=>0,skipLabel="ข้าม / Skip"){
     if(!options.length){if(onSkip)onSkip();return false;}
     if(onSkip&&timedOut(owner)){onSkip();return false;} // OPRG 6.9.7: no discretionary decisions at 0:00
     if(CMD.on&&CMD.replay){ // a re-run answers from the recorded stream; a mismatch hands control back
@@ -691,7 +691,7 @@
     }
     if(card.id==="breaker-sweep"){
       const targets=E.livingEnemies(state,unit).filter(t=>totalUpgrades(t)>0&&uniInRange(unit,t,2));
-      exChoose(unit.team,targets,card.name,t=>{markCommand(card);chooseUpgradeForTactic(unit.team,t,card.name,first=>{if(!first||!totalUpgrades(t)){renderAll();return;}chooseUpgradeForTactic(unit.team,t,card.name,()=>renderAll());});},()=>renderAll(),t=>`${t.name} · ${totalUpgrades(t)} Upgrades`,totalUpgrades);
+      exChoose(unit.team,targets,card.name,t=>{markCommand(card);chooseUpgradeForTactic(unit.team,t,card.name,first=>{if(!first||!totalUpgrades(t)){renderAll();return;}chooseUpgradeForTactic(unit.team,t,card.name,()=>renderAll());});},()=>renderAll(),t=>`${t.name} · ${totalUpgrades(t)} Upgrades`,totalUpgrades,"‹ Back");
     }
   }
   // ---- DX01 (Deluxe Set 01) abilities and Tactics. Text quoted from the printed cards. ----
@@ -1081,7 +1081,7 @@
       exChoose(unit.team,allies,ability.name,ally=>{
         const started=startMoveFor(ally,2,0,ability.name,moved=>{spend();afterUnitMove(ally,"ability",()=>back(),moved);},{returnMenu:"main"});
         if(started&&ai)scheduleAiResolveMode();
-      },()=>back(),u=>`${u.name} · Move 2`,u=>ai?aiFederationIconGain(unit,u):u.vp||0);
+      },()=>back(),u=>`${u.name} · Move 2`,u=>ai?aiFederationIconGain(unit,u):u.vp||0,"‹ Back");
       return;
     }
     if(ability.id==="long-range-assault"){
@@ -1096,7 +1096,7 @@
       const allies=dxAllies(unit.team,unit).filter(u=>uniInRange(unit,u,3)&&u.hp<u.maxHp);
       if(!amount)return back("ฝ่ายเรายังไม่ได้ Rescue Garrison");
       if(!allies.length)return back("ไม่มีพันธมิตรที่มี Damage ภายใน Range 3");
-      exChoose(unit.team,allies,ability.name,ally=>{spend();const before=ally.hp;ally.hp=Math.min(ally.maxHp,ally.hp+amount);addLog(`Emergency Repairs: ${ally.name} Repair ${ally.hp-before}`);back();},()=>back(),u=>`${u.name} · Repair ${Math.min(amount,u.maxHp-u.hp)}`,u=>u.maxHp-u.hp);
+      exChoose(unit.team,allies,ability.name,ally=>{spend();const before=ally.hp;ally.hp=Math.min(ally.maxHp,ally.hp+amount);addLog(`Emergency Repairs: ${ally.name} Repair ${ally.hp-before}`);back();},()=>back(),u=>`${u.name} · Repair ${Math.min(amount,u.maxHp-u.hp)}`,u=>u.maxHp-u.hp,"‹ Back");
       return;
     }
     if(ability.id==="push-through"){
@@ -1142,7 +1142,7 @@
     const garrisons=state.garrisons.filter(g=>g.team===unit.team&&dxMovableGarrisonCells(g).length);
     exChoose(unit.team,garrisons,`${card.name}: เลือก Garrison`,g=>exSelectHex(unit,dxMovableGarrisonCells(g),`${card.name}: Garrison Move 2`,h=>{
       markCommand(card);g.q=h.q;g.r=h.r;addLog(`${card.name}: Garrison เคลื่อนที่ไป ${h.q},${h.r}`);renderAll();onMoved(g);
-    },dxBack,h=>score(g,h)),dxBack,g=>`Garrison ${g.q},${g.r}`,g=>Math.max(...dxMovableGarrisonCells(g).map(h=>score(g,h))));
+    },dxBack,h=>score(g,h)),dxBack,g=>`Garrison ${g.q},${g.r}`,g=>Math.max(...dxMovableGarrisonCells(g).map(h=>score(g,h))),"‹ Back");
   }
   // Contest one Objective with the core contest rule (p48).
   function dxContest(unit,objective,label){
@@ -1188,17 +1188,17 @@
       // "Your active unit applies [Slow] to an enemy unit within [Range 2]. Then, your active unit and each other allied unit within [Range 2] of that unit gains [Energy 1]."
       // Assumption pending the user's ruling: "that unit" is the Slowed enemy.
       const targets=E.livingEnemies(state,unit).filter(t=>uniInRange(unit,t,2));
-      exChoose(owner,targets,card.name,t=>{markCommand(card);applyDebuff(t,"slow");const gain=[unit,...dxAllies(owner,unit).filter(a=>uniInRange(t,a,2))];gain.forEach(a=>a.energy+=1);addLog(`Pin Down: ${t.name} ติด Slow · ${gain.map(a=>a.name).join(", ")} ได้ Energy 1`);dxBack();},dxBack,t=>`${t.name} → Slow`,t=>t.vp||0);
+      exChoose(owner,targets,card.name,t=>{markCommand(card);applyDebuff(t,"slow");const gain=[unit,...dxAllies(owner,unit).filter(a=>uniInRange(t,a,2))];gain.forEach(a=>a.energy+=1);addLog(`Pin Down: ${t.name} ติด Slow · ${gain.map(a=>a.name).join(", ")} ได้ Energy 1`);dxBack();},dxBack,t=>`${t.name} → Slow`,t=>t.vp||0,"‹ Back");
       return;
     }
     if(card.id==="clean-shot"){
       const targets=E.livingEnemies(state,unit).filter(t=>uniInRange(unit,t,3));
-      exChoose(owner,targets,card.name,t=>{markCommand(card);damageUnitResolved(unit,t,1,card.name,"tactic",({defeated})=>{if(defeated)dxDraw(owner,card.name);dxBack();});},dxBack,t=>`${t.name} · Damage 1`,t=>(t.hp<=1+dxJudgement(unit,t,"tactic")?100:0)+(t.vp||0));
+      exChoose(owner,targets,card.name,t=>{markCommand(card);damageUnitResolved(unit,t,1,card.name,"tactic",({defeated})=>{if(defeated)dxDraw(owner,card.name);dxBack();});},dxBack,t=>`${t.name} · Damage 1`,t=>(t.hp<=1+dxJudgement(unit,t,"tactic")?100:0)+(t.vp||0),"‹ Back");
       return;
     }
     if(card.id==="dx-shoulder-bash"){
       const targets=E.allEnemies(state,unit).filter(t=>E.distance(unit,t)===1&&E.pushDirectionOptions(state,unit,t).length);
-      exChoose(owner,targets,card.name,t=>{markCommand(card);beginPushDirection(unit,t,2,dxBack,card.name);if(ai)scheduleAiResolveMode();},dxBack,t=>`Push 2 · ${t.name||"Garrison"}`,t=>t.vp||0);
+      exChoose(owner,targets,card.name,t=>{markCommand(card);beginPushDirection(unit,t,2,dxBack,card.name);if(ai)scheduleAiResolveMode();},dxBack,t=>`Push 2 · ${t.name||"Garrison"}`,t=>t.vp||0,"‹ Back");
       return;
     }
     if(card.id==="dominion-of-zeong"){
@@ -1250,7 +1250,7 @@
       // "An allied Garrison Moves 2. Then, it deals [Damage 2] to an adjacent enemy."
       dxMoveGarrison(unit,card,(g,h)=>E.allEnemies(state,{team:owner}).filter(t=>E.distance(t,h)===1).length*30,g=>{
         const targets=E.allEnemies(state,{team:owner}).filter(t=>E.distance(t,g)===1);
-        exChoose(owner,targets,card.name,t=>exDeal(g,t,2,card.name,dxBack),dxBack,t=>`${t.name||"Garrison"} · Damage 2`,exEnemyScore);
+        exChoose(owner,targets,card.name,t=>exDeal(g,t,2,card.name,dxBack),dxBack,t=>`${t.name||"Garrison"} · Damage 2`,exEnemyScore,"‹ Back");
       });
       return;
     }
@@ -5290,7 +5290,7 @@
     const spend=()=>{clearAdvanceUndo(unit);unit.energy-=energyCost;markCommandAbilityUsed(ability);};
     if(ability.id==="rescue-maneuver"){rescueGarrison(unit,3,false,spend,()=>renderAll(),{requireLos:true});return;}
     if(dxCommand(ability.id)){dxUseCommand(unit,ability,spend);return;}
-    if(ability.id==="material-transfer"){exChoose(unit.team,uniTargets(unit).filter(t=>t.team===unit.team),ability.name,t=>uniTransfer(unit,t,spend),()=>renderAll(),t=>t.name,t=>t.upgrades.strength);return;}
+    if(ability.id==="material-transfer"){exChoose(unit.team,uniTargets(unit).filter(t=>t.team===unit.team),ability.name,t=>uniTransfer(unit,t,spend),()=>renderAll(),t=>t.name,t=>t.upgrades.strength,"‹ Back");return;}
     if(unit.rwsType){
       if(ability.id==="sundering-strike"){selectEnemy(unit,1,ability.name,t=>{spend();applyDebuff(t,"fracture");renderAll();},()=>true,{ignoreLos:true});return;}
       exDirect(unit,ability,spend);return;
