@@ -35,7 +35,7 @@ type boardUnit struct {
 	Command, Command2, Ongoing *struct{ Name, TextEn, Text string }
 	Weapons                    []struct {
 		Name                      string
-		Timeline, Range, Strength int
+		Timeline, Range, Strength any // some cards write range as text ("2-5"); an int here dropped the whole board
 	}
 }
 
@@ -91,7 +91,7 @@ func BoardFacts(rec map[string]any) string {
 	out.WriteString("Bases (where a defeated unit redeploys): " + bases + "\n")
 	out.WriteString("Movement: Advance up to 3 hexes (+1 per Speed upgrade), Dash 2 hexes (Primary Action), terrain/elevation/enemies cost more, so a target 1 hex beyond that budget is NOT reachable. A redeploying unit starts on its base and must move off it. Weapon range is in hexes; hex distance on this offset grid is not plain coordinate difference, so treat reach within 1 hex of the limit as uncertain.\n")
 	seen := map[string]bool{}
-	lastN := -1
+	lastN, lastHands := -1, ""
 	for i, f := range frames {
 		var n int
 		_ = json.Unmarshal(f["n"], &n)
@@ -99,6 +99,7 @@ func BoardFacts(rec map[string]any) string {
 			State struct {
 				Units      []boardUnit
 				Objectives []boardObj
+				Hands      map[string][]string
 			}
 		}
 		var bs string
@@ -114,7 +115,7 @@ func BoardFacts(rec map[string]any) string {
 				seen[u.ID] = true
 				var ws []string
 				for _, w := range u.Weapons {
-					ws = append(ws, fmt.Sprintf("%s range %d S%d TL%d", w.Name, w.Range, w.Strength, w.Timeline))
+					ws = append(ws, fmt.Sprintf("%s range %v S%v TL%v", w.Name, w.Range, w.Strength, w.Timeline))
 				}
 				for _, ab := range []*struct{ Name, TextEn, Text string }{u.Command, u.Command2, u.Ongoing} {
 					if ab != nil && ab.Name != "" {
@@ -133,7 +134,7 @@ func BoardFacts(rec map[string]any) string {
 			for _, o := range st.Objectives {
 				objs = append(objs, fmt.Sprintf("flag %d at %d,%d (%d VP)", o.Number, o.Q, o.R, o.VP))
 			}
-			out.WriteString("Flags: " + strings.Join(objs, ", ") + "\n\nPositions, frame by frame (before the log line named; reserve = off the board):\n")
+			out.WriteString("Flags: " + strings.Join(objs, ", ") + "\n\nPositions, frame by frame (before the log line named; reserve = off the board; \"in hand\" = each side's Tactic cards from that frame until it changes):\n")
 		}
 		if n == lastN {
 			continue
@@ -168,7 +169,14 @@ func BoardFacts(rec map[string]any) string {
 			}
 			fl = append(fl, fmt.Sprintf("%d:%s", o.Number, own))
 		}
-		out.WriteString(fmt.Sprintf("#%d %s | %s | flags %s\n", n, label, strings.Join(us, ", "), strings.Join(fl, " ")))
+		// Tactic cards in hand, only when they change: the coach once advised a card drawn on the last turn.
+		hands := fmt.Sprintf(" | in hand fed: %s; zeon: %s", strings.Join(st.Hands["fed"], ","), strings.Join(st.Hands["zeon"], ","))
+		if hands == lastHands {
+			hands = ""
+		} else {
+			lastHands = hands
+		}
+		out.WriteString(fmt.Sprintf("#%d %s | %s | flags %s%s\n", n, label, strings.Join(us, ", "), strings.Join(fl, " "), hands))
 	}
 	return out.String()
 }
