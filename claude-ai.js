@@ -146,6 +146,17 @@
   }
 
   const pickIssue = (pool, s) => C().pickIssue(pool, s);
+  // Variety (user 2026-12-25: the AI replayed the same PA pool every Challenger Cup): the AI may not register any of its
+  // last 3 pools again, and may not pick the same 3 units as its last pick, even in a rematch with a kept pool.
+  const CC_RECENT_KEY = "ga-cc-ai-recent-v1";
+  const unitKey = units => [...(units || [])].map(String).sort().join("+");
+  const ccRecent = () => { try { const r = JSON.parse(localStorage.getItem(CC_RECENT_KEY) || "{}"); return { pools: Array.isArray(r.pools) ? r.pools : [], picks: Array.isArray(r.picks) ? r.picks : [] }; } catch { return { pools: [], picks: [] }; } };
+  function ccRemember(pool, pick) {
+    const r = ccRecent(), add = (list, k, n) => [k, ...list.filter(x => x !== k)].slice(0, n);
+    localStorage.setItem(CC_RECENT_KEY, JSON.stringify({ pools: add(r.pools, unitKey(pool.units), 3), picks: add(r.picks, unitKey(pick.units), 3) }));
+  }
+  const freshPoolIssue = p => poolIssue(p) || (ccRecent().pools.includes(unitKey(p.units)) ? "you registered these same 4 units in one of your last 3 Challenger Cups: register a different pool (another preset pool, or change units)" : "");
+  const freshPickIssue = (pool, s) => pickIssue(pool, s) || (ccRecent().picks[0] === unitKey(s.units) ? "you played these same 3 units last game: pick a different 3/9 from your pool" : "");
   const nameOf = id => C().U.get(id)?.name || C().T.get(id)?.name || id;
   const poolText = p => `${p.units.map(nameOf).join(", ")} | ${p.deck.map(nameOf).join(", ")}`;
   const ccDialog = document.createElement("dialog");
@@ -197,10 +208,10 @@
   }
 
   // First legal 3/9 from a 4/12 pool (3 of 4 units, 9 of 12 cards), or null.
-  function legalPick(pool) {
+  function legalPick(pool, avoid = null) {
     const n = pool.units.length, deck = pool.deck;
-    for (let skip = n - 1; skip >= 0; skip--) {
-      const units = pool.units.filter((_, i) => i !== skip);
+    const order = [...Array(n).keys()].reverse().map(skip => pool.units.filter((_, i) => i !== skip));
+    for (const units of [...order.filter(u => unitKey(u) !== avoid), ...order.filter(u => unitKey(u) === avoid)]) {
       for (let a = 0; a < deck.length; a++) for (let b = a + 1; b < deck.length; b++) for (let c = b + 1; c < deck.length; c++) {
         const s = { units, deck: deck.filter((_, i) => i !== a && i !== b && i !== c) };
         if (!pickIssue(pool, s)) return s;
@@ -270,7 +281,7 @@
       document.body.classList.add("claude-thinking");
       // The pool is for every round, so it never sees a scenario (no map-tailored 4th unit or cards).
       activePreset = null; presetEdited = false;
-      claudePool = await askValid("pool", { step: "pool", scenario: `unknown: the pool is used for every round; the scenario will be one of: ${scenarioNames()}`, rules: "Challenger Cup pool: exactly 4 units (no duplicates unless Mass Produced) and exactly 12 different Tactics cards, each usable by a unit in the pool. Before each game you secretly pick 3 units + 9 cards from it. Real printed cards only.", catalog: catalog(), presetPools: T()?.pools || [] }, "pool", poolIssue, ans => {
+      claudePool = await askValid("pool", { step: "pool", scenario: `unknown: the pool is used for every round; the scenario will be one of: ${scenarioNames()}`, rules: "Challenger Cup pool: exactly 4 units (no duplicates unless Mass Produced) and exactly 12 different Tactics cards, each usable by a unit in the pool. Before each game you secretly pick 3 units + 9 cards from it. Real printed cards only.", catalog: catalog(), presetPools: (T()?.pools || []).filter(p => !ccRecent().pools.includes(unitKey(p.units))), yourLastPools: ccRecent().pools }, "pool", freshPoolIssue, ans => {
         const p = T()?.poolById?.[ans?.presetPool];
         if (ans?.pool) return { value: ans.pool, base: p ? "pool:" + p.id : null, modified: !!p };
         if (!p) return null;
@@ -288,7 +299,7 @@
     }
     // Both pick secretly at the same time: the AI sees both pools, and the scenario only if it was chosen before the picks.
     const pickPresets = T()?.forPool?.(claudePool) || [];
-    const claudePickP = askValid("pick", { step: "pick", scenario: mapName || noMap(), yourPool: poolForPick(claudePool), opponentPool: poolForPick(pool), aoeNote: AOE_NOTE, presets: pickPresets }, "squad", s => pickIssue(claudePool, s), ans => {
+    const claudePickP = askValid("pick", { step: "pick", scenario: mapName || noMap(), yourPool: poolForPick(claudePool), opponentPool: poolForPick(pool), aoeNote: AOE_NOTE, presets: pickPresets.filter(p => unitKey(p.units) !== ccRecent().picks[0]), yourLastPick: ccRecent().picks[0] || null }, "squad", s => freshPickIssue(claudePool, s), ans => {
       const p = pickPresets.find(x => x.id === ans?.preset);
       if (!p) return null;
       if (ans?.squad) return { value: ans.squad, base: "squad:" + p.id, modified: true };
@@ -299,11 +310,12 @@
     if (!pick) return;
     ccNotice("<h2>Waiting for the AI's secret pick…</h2>");
     document.body.classList.add("claude-thinking");
-    const claudePick = await claudePickP || legalPick(claudePool); // 3 illegal answers: play a legal 3/9 from its pool, don't end the match
+    const claudePick = await claudePickP || legalPick(claudePool, ccRecent().picks[0]); // 3 illegal answers: play a legal 3/9 from its pool, don't end the match
     document.body.classList.remove("claude-thinking");
     if (!claudePick) { ccNotice(`<h2>AI could not pick a legal 3/9.</h2><p>${ccEsc(failReason)}</p><form method='dialog'><button class='primary-btn'>OK</button></form>`); return; }
     const issue = registerSquad("custom-cc-human", { name: pool.name, ...pick }, "Your Squad") || registerSquad("custom-claude", { name: claudePool.name || "AI", ...claudePick }, "AI");
     if (issue) { ccNotice(`<h2>${ccEsc(issue)}</h2><form method='dialog'><button class='primary-btn'>OK</button></form>`); return; }
+    ccRemember(claudePool, claudePick);
     ccNotice(`<h2>Reveal</h2><p><b>You:</b> ${ccEsc(poolText(pick))}</p><p><b>AI:</b> ${ccEsc(poolText(claudePick))}</p><form method="dialog"><button class="primary-btn">${mapName ? `START · ${mapName}` : "NEXT · เลือกด่าน"}</button></form>`);
     await new Promise(r => ccDialog.addEventListener("close", r, { once: true }));
     if (!map) { map = await chooseMap(maps); ccDialog.close(); }

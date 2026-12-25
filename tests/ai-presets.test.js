@@ -39,11 +39,15 @@ for (const p of T.pools) {
   const legal = T.forPool(p);
   assert(legal.length >= 1, `${p.id} exposes a legal preset pick`);
   for (const s of legal) {
-    assert(T.byId[s.id], 'forPool returns a known preset');
+    assert(T.byId[s.id] || T.pools.some(q => (q.alts || []).some(a => a.id === s.id)), 'forPool returns a known preset or simulated alt');
     assert.equal(C.pickIssue(p, s), '', `${s.id} is a legal 3/9 pick from ${p.id}`);
   }
   for (const id of p.picks) assert(legal.some(s => s.id === id), `${p.id} pick ${id} is legal`);
 }
+// Challenger Cup variety (user 2026-12-25): many distinct pools, each generated one carries a legal simulated alt pick.
+assert(T.pools.length >= 15, `enough pools for variety (${T.pools.length})`);
+assert.equal(new Set(T.pools.map(p => T.keyOf(p.units))).size, T.pools.length, 'pool unit sets unique');
+for (const p of T.pools.filter(p => p.id.startsWith('gen-'))) assert(p.alts?.length && T.forPool(p).some(s => s.id === p.alts[0].id), `${p.id} alt is pickable`);
 // Known history opponent (the human's Wing Zero + Vidar + Unicorn) maps to counters and sorted recommendations.
 const f = T.forSquad(['wing-zero-ew', 'gundam-vidar', 'unicorn-gundam']);
 assert.equal(f.opponentKey, 'gundam-vidar+unicorn-gundam+wing-zero-ew');
@@ -54,6 +58,8 @@ for (let i = 1; i < f.squads.length; i++) {
 }
 assert.equal(T.forSquad([]).counters.length, 0, 'unknown opponent has no fake counters');
 
+// The AI may not re-register its last 3 pools or replay its last 3 units.
+assert(/freshPoolIssue/.test(read('claude-ai.js')) && /freshPickIssue/.test(read('claude-ai.js')), 'recent-pool and recent-pick refusals wired');
 // Client wiring: review fires for every AI game (training included) at finish, with retry queue.
 const claude = read('claude-ai.js');
 assert(!/claudeMatch\(\)\s*&&\s*!st\.training/.test(claude), 'training is no longer skipped');
@@ -61,7 +67,7 @@ assert(/document\.addEventListener\("ga-game-finished"/.test(claude), 'reviews f
 assert(/REVIEW_Q\s*=/.test(claude) && /flushReviews/.test(claude), 'reviews persist and retry');
 assert(/claudePreset/.test(claude) && /training:\s*!!st\.training/.test(claude), 'review carries training/preset');
 assert(/presets:\s*presets/.test(claude), 'squad payload carries presets');
-assert(/presetPools:\s*T\(\)\?\.pools/.test(claude), 'pool payload carries presetPools');
+assert(/presetPools:\s*\(T\(\)\?\.pools/.test(claude), 'pool payload carries presetPools');
 assert(/pickPresets/.test(claude) && /x\.id === ans\?\.preset/.test(claude), 'pick resolves preset ids');
 assert(/T\(\)\?\.byId\?\.\[ans\.preset\]/.test(claude), 'squad resolves preset ids');
 // The catalog is a base, not a cage: AI may choose a preset and return a modified squad/pool/review.
