@@ -22,3 +22,9 @@ assert(/sync\.js\?v=7/.test(index)&&/game\.js\?v=beta15-7-\d{3}/.test(index),'cl
 // The stash size cap must stay under the server's 600k KV value limit.
 const m=game.match(/REPLAY_SAVE_MAX=(\d+)/);assert(m&&+m[1]<600000,'REPLAY_SAVE_MAX below server KV cap');
 console.log('✓ save/continue persists and restores the full replay + command stream');
+// Dice tape survives a big replay save: snapshots are thinned before commands/rand are dropped (user 2026-12-25).
+{
+  const body=game.slice(game.indexOf('  function persistReplay()'),game.indexOf('  async function loadReplaySave('));
+  assert(/r\.length>1\?\{\.\.\.p,replay:/.test(body)&&!/i<2\?p\.rand/.test(body),'persistReplay thins snapshots before dropping the dice tape');
+  console.log('✓ replay save keeps the dice tape while snapshots can still be thinned');
+}

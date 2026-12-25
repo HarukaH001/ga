@@ -7023,12 +7023,14 @@
     const payload={id:state.startedAt,replay:replayBuf.slice(),commands:CMD.log.slice(),rand:CMD.tape.slice()};
     replayWrite=replayWrite.then(async()=>{
       let p=payload;
-      for(let i=0;i<8;i++){
+      // Thin the snapshots first: commands and the dice tape are small and are the only proof of the dice, so they go last
+      // (they used to go at the 3rd try, and CONTINUE lost every die rolled before it, user 2026-12-25).
+      for(let i=0;i<16;i++){
         const text=await gzipText(JSON.stringify(p),"gzip");
         if(text.length<=REPLAY_SAVE_MAX){try{localStorage.setItem(REPLAY_KEY,text);}catch(_){/* full or private mode */}return;}
         const r=p.replay;
-        if(i>=2&&!p.commands.length&&!p.rand.length&&r.length<=1)break;
-        p={...p,replay:r.length>1?r.filter((_,k)=>k%2===0||k===r.length-1):r,commands:i<2?p.commands:[],rand:i<2?p.rand:[]};
+        if(!p.commands.length&&!p.rand.length&&r.length<=1)break;
+        p=r.length>1?{...p,replay:r.filter((_,k)=>k%2===0||k===r.length-1)}:{...p,commands:[],rand:[]};
       }
       try{localStorage.removeItem(REPLAY_KEY);}catch(_){/* ignore */}
     }).catch(()=>{});
