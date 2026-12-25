@@ -3165,7 +3165,7 @@
         ...kickGarrisonTargets.map(target=>`<button class="command-item char-kick-damage" data-char-kick-garrison="${target.id}"><span>ทำ Damage 1</span><small>${target.entityType==="rws"?target.name:`${teamMeta(target.team).short} Garrison`}</small></button>`)
       ].join(""):"";
       const skipKickButton=mode.type==="char-kick"?`<button type="button" class="command-item command-nav" id="skip-char-kick"><span>ไม่ใช้ Char Kick</span><small>${draftKick?`CONFIRM DASH · TL${movementDraft?.cost??0}`:"CONTINUE WITHOUT DAMAGE"}</small></button>`:"";
-      const pushAlert=mode.type==="push-direction"?`<div class="char-kick-alert push-direction-alert"><strong>PUSH</strong><span>UP TO ${mode.remaining} HEX</span><small>เลือก Hex สีแดงที่ไกลจากต้นทางขึ้นทีละช่อง · หรือหยุดได้ทันที</small></div>`:"";
+      const pushAlert=mode.type==="push-direction"?`<div class="char-kick-alert push-direction-alert"><strong>PUSH</strong><span>UP TO ${mode.remaining} HEX</span><small>เลือก Hex สีแดงทีละช่องจนครบ แล้วกดยืนยันครั้งเดียว · หรือหยุดได้ทันที</small></div>`:"";
       const pullAlert=mode.type==="pull-target"?`<div class="char-kick-alert push-direction-alert"><strong>PULL</strong><span>UP TO 1 HEX</span><small>เลือก Hex สีแดงที่ใกล้ผู้ดึงขึ้น · หรือเลือก Pull 0 เพื่อไม่เคลื่อนที่</small></div>`:"";
       const attackAlert=mode.type==="attack"?`<div class="attack-range-note"><strong>RANGE ${mode.weapon.range} · ${mode.targets.size} VALID TARGET${mode.targets.size===1?"":"S"}</strong><small>Dark red: attack range · Bright red: valid target${mode.losBlockedTargets?.size?" · Dashed: LOS blocked":""}</small>${mode.losWarningKey?'<span class="attack-los-note" role="status">⚠ LOS BLOCKED — Cannot attack this target.</span>':""}</div>`:"";
       const aoeConfirm=mode.type==="aoe-confirm";
@@ -3174,10 +3174,11 @@
       const pending=mode.pendingKey?pendingTargetName(unit,mode.pendingKey):null;
       const cancelButton=pending!==null?`<button class="command-item command-nav" id="cancel-mode"><span>‹ Back</span><small>SELECT AGAIN</small></button>`:mode.required||(mode.type==="char-kick"&&!draftKick)?"":`<button class="command-item command-nav" id="cancel-mode"><span>${backText}</span><small>${backSub}</small></button>`;
       const confirmPick=pending!==null?`<button class="command-item confirm-move" id="confirm-pick"><span>ยืนยัน</span><small>${pending}</small></button>`:"";
+      const pushConfirmButtons=mode.type==="push-confirm"?`<button class="command-item command-nav" id="push-reset"><span>‹ Back</span><small>เลือกทางผลักใหม่</small></button><button class="command-item confirm-move" id="push-confirm"><span>ยืนยัน ${mode.label}</span><small>${mode.hint}</small></button>`:"";
       const stopPushButton=mode.type==="push-direction"&&mode.canStop?`<button class="command-item" id="stop-push"><span>หยุด Push</span><small>ยืนยันระยะปัจจุบัน</small></button>`:"";
       const stopPullButton=mode.type==="pull-target"&&mode.canStop?`<button class="command-item" id="stop-pull"><span>Pull 0</span><small>ไม่เคลื่อนที่ · การโจมตียังดำเนินต่อ</small></button>`:"";
       const twinDirectionButtons=mode.type==="aoe-direction"?(mode.directionChoices||[]).map(choice=>`<button class="command-item" data-aoe-rotation="${choice.rotation}"><span>แนวยิง ${choice.rotation+1}</span><small>${choice.legal?`${choice.targets.length} TARGET${choice.targets.length===1?"":"S"}`:"PREVIEW"}</small></button>`).join(""):"";
-      menu.innerHTML=`<div class="command-caption"><span>${mode.type==="ex-hex"?mode.hint:mode.type.toUpperCase()}</span><span>${draftKick?"DASH DECISION":"SELECTING"}</span></div><div class="command-list">${cancelButton}${confirmPick}${dropWarning}${charKickAlert}${pushAlert}${pullAlert}${attackAlert}${kickButtons}${skipKickButton}${twinDirectionButtons}${uniCanPlanBlitz(unit,mode)?'<button class="command-item" id="uni-plan-route"><span>Choose Route</span><small>OPTIONAL · BLITZING SLASH</small></button>':""}${mode.type==="move"&&mode.allowStay?`<button class="command-item" id="stay-in-place"><span>อยู่ช่องเดิม</span><small>0 HEX</small></button>`:""}${stopPushButton}${stopPullButton}</div>`;
+      menu.innerHTML=`<div class="command-caption"><span>${mode.type==="ex-hex"?mode.hint:mode.type.toUpperCase()}</span><span>${draftKick?"DASH DECISION":"SELECTING"}</span></div><div class="command-list">${pushConfirmButtons}${cancelButton}${confirmPick}${dropWarning}${charKickAlert}${pushAlert}${pullAlert}${attackAlert}${kickButtons}${skipKickButton}${twinDirectionButtons}${uniCanPlanBlitz(unit,mode)?'<button class="command-item" id="uni-plan-route"><span>Choose Route</span><small>OPTIONAL · BLITZING SLASH</small></button>':""}${mode.type==="move"&&mode.allowStay?`<button class="command-item" id="stay-in-place"><span>อยู่ช่องเดิม</span><small>0 HEX</small></button>`:""}${stopPushButton}${stopPullButton}</div>`;
       menu.querySelector("#skip-char-kick")?.addEventListener("click",()=>skipCharKick(unit));
       menu.querySelectorAll("[data-char-kick-unit]").forEach(button=>button.addEventListener("click",()=>{
         const target=state.units.find(candidate=>candidate.id===button.dataset.charKickUnit);
@@ -3192,6 +3193,8 @@
       menu.querySelectorAll("[data-aoe-rotation]").forEach(button=>button.addEventListener("click",()=>previewTwinBusterDirection(Number(button.dataset.aoeRotation))));
       menu.querySelector("#uni-plan-route")?.addEventListener("click",()=>uniRouteMode(unit,mode));
       menu.querySelector("#stay-in-place")?.addEventListener("click",()=>completeMove(unit.q,unit.r));
+      menu.querySelector("#push-confirm")?.addEventListener("click",()=>mode?.confirm?.());
+      menu.querySelector("#push-reset")?.addEventListener("click",()=>mode?.reset?.());
       menu.querySelector("#stop-push")?.addEventListener("click",()=>mode?.stopCallback?.());
       menu.querySelector("#stop-pull")?.addEventListener("click",()=>mode?.stopCallback?.());
       menu.querySelector("#confirm-pick")?.addEventListener("click",()=>{if(mode?.pendingKey){const [q,r]=E.fromKey(mode.pendingKey);handleHexClick(q,r,null,true);}});
@@ -3933,7 +3936,7 @@
     }
     if (!mode.targets?.has(k)) return;
     const unit=modeUnit();
-    if(!confirmed&&!aiPerforming&&!isAiTeam(unit?.team)&&["move","attack","select-unit","select-garrison","select-objective","char-kick","push-direction","pull-target","ex-hex"].includes(mode.type)&&!mode.adjustableMovement&&!mode.previewRws&&mode.pendingKey!==k){
+    if(!confirmed&&!aiPerforming&&!isAiTeam(unit?.team)&&["move","attack","select-unit","select-garrison","select-objective","char-kick","push-direction","pull-target","ex-hex"].includes(mode.type)&&(mode.type!=="push-direction"||mode.collisionKeys?.has(k))&&!mode.adjustableMovement&&!mode.previewRws&&mode.pendingKey!==k){
       mode.pendingKey=k;renderBoard();renderActions();return;
     }
     if(mode.pendingKey)mode.pendingKey=null;
@@ -5035,6 +5038,18 @@
     let movedAny=false;
     const forcedPath=[{q:target.q,r:target.r}];
     let finished=false;
+    // A human picks every step first and confirms the whole Push once; Back puts the target where it started.
+    const start={q:target.q,r:target.r,objectives:JSON.stringify(state.objectives||[]),dropped:state.activation.droppedObjective};
+    const restart=()=>{
+      target.q=start.q;target.r=start.r;state.objectives=JSON.parse(start.objectives);state.activation.droppedObjective=start.dropped;
+      forcedPath.length=1;movedAny=false;remaining=Math.max(0,steps);
+      addLog(`${label}: ย้อน ${targetName()} กลับ Hex ${target.q},${target.r} เพื่อเลือกใหม่`);offerStep();
+    };
+    const review=()=>{
+      if(!movedAny||isAiTeam(source.team))return finish();
+      mode={type:"push-confirm",unitId:source.id,label,required:true,targets:new Set(),hint:`${label}: ${targetName()} อยู่ที่ Hex ${target.q},${target.r} — ยืนยัน หรือ Back เพื่อเลือกใหม่`,confirm:finish,reset:restart};
+      menuOpen=true;menuView="main";renderAll();
+    };
     const finish=()=>{
       if(finished)return;
       finished=true;mode=null;menuOpen=false;renderAll();
@@ -5083,9 +5098,9 @@
       else resolveCollided();
     };
     const offerStep=()=>{
-      if(remaining<=0||!targetPresent()||target.hp<=0){finish();return;}
+      if(remaining<=0||!targetPresent()||target.hp<=0){review();return;}
       const options=E.pushDirectionOptions(state,source,target);
-      if(!options.length){addLog(`${label}: ไม่มี Hex ที่ไกลจากต้นทางเพิ่มขึ้น — หยุด Push`);finish();return;}
+      if(!options.length){addLog(`${label}: ไม่มี Hex ที่ไกลจากต้นทางเพิ่มขึ้น — หยุด Push`);review();return;}
       const choose=option=>{
         if(!option)return finish();
         mode=null;menuOpen=false;
@@ -5107,8 +5122,9 @@
       mode={
         type:"push-direction",unitId:source.id,pushTargetId:target.id,remaining,label,required:true,canStop:true,
         targets:new Set(options.map(option=>E.key(option.q,option.r))),pushOptions:options,
+        collisionKeys:new Set(options.filter(option=>E.forcedPushStep(state,target,option.direction).type==="collision").map(option=>E.key(option.q,option.r))),
         hint:`${label}: เลือก Hex สีแดงที่ไกลจากต้นทางขึ้น หรือหยุด Push (${remaining} ช่องคงเหลือ)`,
-        callback:choose,stopCallback:finish
+        callback:choose,stopCallback:review
       };
       menuOpen=true;menuView="main";renderAll();
     };
