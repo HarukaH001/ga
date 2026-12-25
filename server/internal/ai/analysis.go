@@ -17,7 +17,12 @@ Structure (plain text, short lines, **bold** only for headings, max ~2500 charac
 3. **จุดเปลี่ยน**: the 2-4 moments that decided the game (Phase and Round, what happened, why it mattered in VP).
 4. **ทำไมฝั่งที่แพ้ถึงแพ้**: the real cause, including choices made earlier that set up the loss, not only the last turn. When the AI's reasons explain a choice, say what it was thinking.
 5. **ที่ทำได้ดี**: one or two lines for each side.
-6. **ลองปรับ**: 2-3 concrete tips for the human player.
+6. **ลองปรับ**: up to 3 tips for the human player, fewer or none when the play was sound.
+Rules for judging a move (in sections 4 and 6), because a wrong tip is worse than none:
+- First say what the move achieved: an attack it drew away from a more valuable unit (bait), a flag held, taken or denied at Phase end, a kill or a threat removed before it could act, Timeline tempo, a redeploy timed to reach a flag. Count VP on both sides of the trade, including the VP of the enemy unit it killed or kept busy.
+- Call it a mistake only when a better line was really available: check the positions table, the movement rules, weapon ranges and who acted next. "Retreat out of range" needs a hex outside every enemy's reach that the unit could reach; a unit that has just redeployed starts on its base and can only get as far as one Advance (+Dash); a low-HP unit that would die wherever it stood is not saved by moving.
+- If the better line is uncertain from the data, leave it out or ask it as a question ("ถ้า ... จะคุ้มกว่าไหม"). Never repeat the obvious ("ตัวเลือดน้อยควรถอย") without checking it was possible and better in VP.
+- The player may have had a plan the log does not state: read the sequence (who moved first, what the enemy did next) before judging.
 Reply with the analysis text only.`
 
 // Analyze writes the AnalysisPrompt review of a saved match: Opus first (the owner's pick when it is Opus,
@@ -47,7 +52,12 @@ func (c *Chain) Analyze(rec map[string]any) (string, string, error) {
 	fb, _ := json.Marshal(facts)
 	lb, _ := json.Marshal(rec["log"])
 	db, _ := json.Marshal(rec["decisions"])
+	board := BoardFacts(rec)
+	if board == "" {
+		board = "(no board data in this record: do not judge reach, distance or escape routes)"
+	}
 	prompt := "Match facts (JSON; player \"claude\" = the AI, \"human\" = the person):\n" + string(fb) +
+		"\n\nBoard:\n" + clip(board, 40000) +
 		"\n\nFull game log, oldest first:\n" + clip(string(lb), 90000) +
 		"\n\nAI decisions with its reasons, in order:\n" + clip(string(db), 40000)
 	var errs []string
