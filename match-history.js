@@ -71,7 +71,7 @@
       }];
     }));
     const rec = { mode, training: !!st.training, aiMode: mode === "ai" ? info.aiMode : undefined, ccEnforce: mode === "cc" ? info.ccEnforce : undefined,
-      scenario: st.scenarioId, scenarioName: d.maps?.[st.scenarioId]?.name || st.scenarioId, winner: st.winner, vp: { ...st.vp }, phaseHands: st.phaseHands,
+      scenario: st.scenarioId, scenarioName: d.maps?.[st.scenarioId]?.name || st.scenarioId, winner: st.winner, vp: { ...st.vp }, phaseHands: st.phaseHands, bases: d.map?.featureCoordinates?.bases, // where units redeploy: the analysis coach needs it
       durationMs: Date.now() - (st.startedAt || startedAt), session, sides, log: st.history || [] };
     const raw = B().replayLog?.();
     let replay = null;
