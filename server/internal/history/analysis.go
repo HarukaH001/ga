@@ -13,6 +13,7 @@ const analysisSchema = `
 CREATE TABLE IF NOT EXISTS analyses (
   game_id TEXT PRIMARY KEY, status TEXT NOT NULL, text TEXT, model TEXT, err TEXT,
   by_pid TEXT, by_name TEXT, updated INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS analysis_grants (pid TEXT NOT NULL, at INTEGER NOT NULL);
 `
 
 // StaleRunning: a pod stopped by a deploy leaves "running" behind; past this it reads as failed.
@@ -103,4 +104,21 @@ func (s *Store) AnalysisUpdates(pid string, since int64) []Analysis {
 		list[i].Text = "" // the toast needs the id only
 	}
 	return list
+}
+
+// bangkok: the friends' day for the daily guest quota (fixed zone: the Pi may have no tzdata).
+var bangkok = time.FixedZone("ICT", 7*3600)
+
+// AnalysisGrant uses one of a player's perDay automatic analyses for today (Bangkok); false = none left.
+func (s *Store) AnalysisGrant(pid string, perDay int) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	now := time.Now().In(bangkok)
+	day := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, bangkok).Unix()
+	var n int
+	if s.db.QueryRow(`SELECT count(*) FROM analysis_grants WHERE pid=? AND at>=?`, pid, day).Scan(&n) != nil || n >= perDay {
+		return false
+	}
+	_, err := s.db.Exec(`INSERT INTO analysis_grants(pid,at) VALUES(?,?)`, pid, now.Unix())
+	return err == nil
 }

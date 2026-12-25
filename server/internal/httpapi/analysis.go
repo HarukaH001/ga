@@ -16,6 +16,9 @@ func isOpusGame(rec map[string]any) bool {
 	return (mode == "claude" || mode == "cc") && strings.Contains(strings.ToLower(model), "opus")
 }
 
+// GuestAnalysesPerDay: a guest's requests that start at once without the owner (user 2026-12-25); later ones wait for approval.
+var GuestAnalysesPerDay = 3
+
 // startAnalysis runs one match analysis in the background (Opus can think for minutes).
 // shortcut: lives in this pod's memory; a deploy that stops the pod mid-run leaves it to StaleRunning, then a retry button.
 func (s *Server) startAnalysis(id, byPID, byName string) bool {
@@ -86,7 +89,9 @@ func (s *Server) analysisAPI(w http.ResponseWriter, r *http.Request, user access
 				errJSON(w, "no such game", 404)
 				return
 			}
-			_ = s.History.AnalysisSet(id, "requested", "", "", "", user.ID, user.Name)
+			if !(s.History.AnalysisGrant(user.ID, GuestAnalysesPerDay) && s.startAnalysis(id, user.ID, user.Name)) {
+				_ = s.History.AnalysisSet(id, "requested", "", "", "", user.ID, user.Name)
+			}
 		default:
 			errJSON(w, "bad action", 400)
 			return

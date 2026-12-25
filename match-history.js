@@ -313,7 +313,7 @@
     if (st === "requested") return `<p class="mh-analysis-note">⏳ ขอบทวิเคราะห์แล้ว${a.byName ? ` (โดย ${esc(a.byName)})` : ""} รอผู้ดูแลอนุมัติ</p>${owner ? `<div class="mh-actions"><button type="button" class="action-btn" data-analysis="approve">อนุมัติ</button><button type="button" class="action-btn" data-analysis="reject">ไม่อนุมัติ</button></div>` : ""}`;
     if (st === "rejected") return `<p class="mh-analysis-note">ผู้ดูแลไม่อนุมัติคำขอบทวิเคราะห์ของเกมนี้</p>${owner ? ask("สร้างบทวิเคราะห์") : ""}`;
     if (st === "failed") return `<p class="mh-analysis-note">เขียนบทวิเคราะห์ไม่สำเร็จ</p>${ask(owner ? "ลองใหม่" : "ขอใหม่")}`;
-    return ask(owner ? "สร้างบทวิเคราะห์" : "ขอบทวิเคราะห์ (ผู้ดูแลต้องอนุมัติ)");
+    return ask(owner ? "สร้างบทวิเคราะห์" : "ขอบทวิเคราะห์ (ฟรีวันละ 3 ครั้ง เกินนั้นรอผู้ดูแลอนุมัติ)");
   }
   function bindAnalysis(id) {
     const box = dialog.querySelector(".mh-analysis-box");
