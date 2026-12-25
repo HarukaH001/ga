@@ -201,7 +201,8 @@ func jsonList(raw string) []string {
 
 func (s *Store) Get(id string) (map[string]any, error) {
 	var rec string
-	err := s.db.QueryRow("SELECT record FROM games WHERE id=?", id).Scan(&rec)
+	var pid sql.NullString
+	err := s.db.QueryRow("SELECT record,pid FROM games WHERE id=?", id).Scan(&rec, &pid)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}
@@ -209,7 +210,64 @@ func (s *Store) Get(id string) (map[string]any, error) {
 		return nil, err
 	}
 	var m map[string]any
-	return m, json.Unmarshal([]byte(rec), &m)
+	if err := json.Unmarshal([]byte(rec), &m); err != nil {
+		return m, err
+	}
+	s.addPools(m, pid.String)
+	return m, nil
+}
+
+// addPools: records saved before 2026-12-26 hold only the 3/9 that played. Give the player's own side the 4/12 pool
+// from their saved slots that still contains exactly those units and cards (same name first).
+func (s *Store) addPools(m map[string]any, pid string) {
+	sides, _ := m["sides"].(map[string]any)
+	for _, v := range sides {
+		side, _ := v.(map[string]any)
+		if pid == "" || side["player"] != "human" || side["pool"] != nil {
+			continue
+		}
+		units, deck := strs(side["units"]), strs(side["deck"])
+		rows, err := s.db.Query("SELECT value FROM kv WHERE pid=? AND key LIKE 'ga-custom-slot-v1:%' AND value IS NOT NULL ORDER BY key", pid)
+		if err != nil {
+			return
+		}
+		for rows.Next() {
+			var raw string
+			var t struct {
+				Name        string
+				Units, Deck []string
+			}
+			if rows.Scan(&raw) != nil || json.Unmarshal([]byte(raw), &t) != nil || len(t.Units) != 4 || !isSubset(units, set(t.Units)) || !isSubset(deck, set(t.Deck)) {
+				continue
+			}
+			if side["pool"] == nil || t.Name == side["name"] {
+				side["pool"] = map[string]any{"units": t.Units, "deck": t.Deck}
+			}
+			if t.Name == side["name"] {
+				break
+			}
+		}
+		rows.Close()
+	}
+}
+
+func strs(v any) []string {
+	list, _ := v.([]any)
+	out := []string{}
+	for _, x := range list {
+		if s, ok := x.(string); ok {
+			out = append(out, s)
+		}
+	}
+	return out
+}
+
+func set(list []string) map[string]bool {
+	out := map[string]bool{}
+	for _, x := range list {
+		out[x] = true
+	}
+	return out
 }
 
 // Save stores a finished game and returns its id. extra: server-side facts (decisions, model, usage, replay).
