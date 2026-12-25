@@ -120,6 +120,12 @@ found('Push 0 and Pull 0 do not collect items or trigger movement Responses',()=
  for(const kind of ['push','pull']){const c=harness();c.load('beginPushDirection','beginPullToward','afterUnitMove');const a=c.unit('hero-gundam',0,0),d=c.unit('zaku-line',0,2);c.state.energy=[{q:d.q,r:d.r}];c.resolveMovementResponses=()=>{throw Error('zero movement triggered Response');};if(kind==='push')c.beginPushDirection(a,d,2);else c.beginPullToward(a,d);c.mode.stopCallback();assert.equal(d.energy,0);assert.equal(c.state.energy.length,1);}
 });
 
+found('Human multi-hex Push: pick every step, then one confirm; Back returns the target to its start',()=>{
+ const c=harness();c.load('beginPushDirection','afterUnitMove','resolveMovementResponses');const a=c.unit('hero-gundam',0,0),d=c.unit('zaku-line',0,1);let done=0;c.beginPushDirection(a,d,2,()=>done++);
+ const two=()=>{c.mode.callback(c.mode.pushOptions.find(o=>o.q===0&&o.r===2));c.mode.callback(c.mode.pushOptions.find(o=>o.q===0&&o.r===3));};
+ two();assert.equal(c.mode.type,'push-confirm');assert.equal(done,0);c.mode.reset();assert.deepEqual([d.q,d.r],[0,1]);assert.equal(c.mode.type,'push-direction');assert.equal(c.mode.remaining,2);
+ two();c.mode.confirm();assert.deepEqual([d.q,d.r],[0,3]);assert.equal(done,1);assert.equal(c.mode,null);
+});
 found('Push collects nothing at the final hex or a hex passed through',()=>{
  const c=harness();c.load('beginPushDirection','afterUnitMove','resolveMovementResponses');const a=c.unit('hero-gundam',0,0),d=c.unit('zaku-line',0,1);c.state.energy=[{q:0,r:2}];c.state.upgrades=[{q:0,r:3,type:'strength'}];c.beginPushDirection(a,d,2);c.mode.callback(c.mode.pushOptions.find(o=>o.q===0&&o.r===2));assert.equal(d.energy,0);c.mode.callback(c.mode.pushOptions.find(o=>o.q===0&&o.r===3));assert.equal(d.energy,0);assert.equal(c.state.energy.length,1);assert.equal(d.upgrades.strength,0);
 });
