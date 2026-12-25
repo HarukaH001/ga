@@ -66,6 +66,7 @@
         faction: f, name: d.teams?.[f]?.name || f, player: player(s),
         units: units.map(u => u.originalId || u.id),
         deck: custom?.deck || globalThis.GA_ENGINE?.tacticCardIds?.(f) || [],
+        pool: custom?.pool, // the 4/12 pool this 3/9 was picked from
         used: [...(st.retiredTactics?.[s] || [])], handAtEnd: [...(st.hands?.[s] || [])],
         final: units.map(u => ({ id: u.originalId || u.id, name: u.name, hp: u.hp, maxHp: u.maxHp, zone: u.zone })),
       }];
@@ -172,6 +173,7 @@
     if (!side.faction.startsWith("custom") && d.teams?.[side.faction]) return side.faction;
     const id = side.player === "claude" ? "custom-claude" : `custom-rm-${s}`;
     const t = C().clean({ name: side.name || "Squad", units: side.units, deck: side.deck, icon: "" });
+    if (side.pool) t.pool = side.pool;
     d.customTeams = { ...(d.customTeams || {}), [id]: t };
     d.teams[id] = { name: t.name, short: t.name, color: "#d9b76a", icon: unitCard(t.units[0])?.icon || C().DEFAULT_ICON, phaseTwoTacticDraw: 3 };
     d.tacticDecks[id] = [...t.deck];
@@ -199,11 +201,11 @@
 
   // ---------- copy a squad into MY CUSTOM TEAMS ----------
   function copySquad(side, slot, msg) {
-    const team = { name: String(side.name || "Squad").replace(/[<>&"'`]/g, "").slice(0, 30) || "Squad", units: side.units, deck: side.deck, icon: "" };
+    const team = { name: String(side.name || "Squad").replace(/[<>&"'`]/g, "").slice(0, 30) || "Squad", units: (side.pool || side).units, deck: (side.pool || side).deck, icon: "" }; // the whole 4/12 pool when known
     const issue = C().validate(team);
     if (issue) { msg.textContent = `คัดลอกไม่ได้: ${issue}`; return; }
     const save = () => {
-      try { C().saveSlot(slot, C().clean(team), undefined, C().loadSlot(slot)); globalThis.GA_CUSTOM_UI?.refresh({ lockedSlot: null }); msg.textContent = `บันทึกลง SLOT 0${slot + 1} แล้ว`; track("copy_squad", team.name, { slot }); }
+      try { C().saveSlot(slot, C().clean(team), undefined, C().loadSlot(slot)); globalThis.GA_CUSTOM_UI?.refresh({ lockedSlot: null }); msg.textContent = `บันทึกลง SLOT 0${slot + 1} แล้ว (${team.units.length} ยูนิต / ${team.deck.length} การ์ด)`; track("copy_squad", team.name, { slot }); }
       catch (e) { msg.textContent = `บันทึกไม่ได้: ${e.message}`; }
     };
     const old = C().loadSlot(slot);

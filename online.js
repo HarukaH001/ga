@@ -27,7 +27,7 @@
 
   // ---------- teams ----------
   // Whatever the team screen returned (built-in, saved slot, 3/9 from a pool) as data the other browser can rebuild.
-  const teamData = t => ({ name: t.name, units: [...t.units], deck: [...t.deck], icon: t.icon || "" });
+  const teamData = t => ({ name: t.name, units: [...t.units], deck: [...t.deck], icon: t.icon || "", ...(t.pool ? { pool: { units: [...t.pool.units], deck: [...t.pool.deck] } } : {}) });
   function mySetup(id) {
     const custom = globalThis.GA_DATA.customTeams?.[id];
     return custom ? { faction: "custom", custom: teamData(custom) } : { faction: id };
@@ -147,7 +147,7 @@
         const pick = await globalThis.GA_CUSTOM_UI.pick(mine.pool, { key: `cc-${mine.slot}`, map: mapName(state.scenario), intro: `<small>${esc(mapName(state.scenario) || "ด่าน: เลือกหลังล็อกทีม")} · ทีมอีกฝั่ง: ${esc(other.units.map(id => globalThis.GA_CUSTOM.U.get(id)?.name || id).join(", "))}</small>` });
         if (cur !== room) return;
         if (!pick) return stop(true);
-        await send({ setup: { ...mine, faction: "custom", custom: teamData({ ...mine.pool, ...pick }) } });
+        await send({ setup: { ...mine, faction: "custom", custom: teamData({ ...mine.pool, ...pick, pool: mine.pool }) } });
       } else if (!picksDone) {
         if (shown !== "pick") { shown = "pick"; notice("รออีกฝั่งจัดทีม 3/9…"); }
       } else begin(state);
