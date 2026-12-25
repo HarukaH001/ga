@@ -514,7 +514,9 @@
     return { value, hasItem: energyHere || upgradeHere };
   }
 
-  function positionScore(state, unit, q, r, data, engine) {
+  // opts.afterAction: the unit ends here with its primary action spent (a Dash), so a shot from this hex is only a threat for
+  // its NEXT activation, after the enemy has acted; game 20261225-110123: Epyon Dashed next to a 1 HP Wing Zero it could not hit.
+  function positionScore(state, unit, q, r, data, engine, opts = {}) {
     const probe = { ...unit, q, r, zone: "board" };
     // Evaluate the hypothetical board, not a board that still contains this Unit at
     // its old hex. Otherwise the old position can falsely block an enemy sight-line.
@@ -538,7 +540,11 @@
       }
     }else for (const objective of state.objectives) {
       const distance = engine.distance(probe, objective),weight=engine.objectiveVp(objective)/5;
-      if (distance <= 1) score += (objective.owner === unit.team ? 25 : 72)*weight;
+      if (distance <= 1) {
+        // A contest only takes the flag with more units around it; a lost one (Epyon 1-3 on 6,5) still crowds the enemy's next contest a little.
+        const around=simulatedState.units.filter(c=>c.zone==="board"&&engine.distance(c,objective)<=1),wins=around.filter(c=>c.team===unit.team).length>around.filter(c=>c.team!==unit.team).length;
+        score += (objective.owner === unit.team ? 25 : wins ? 72 : 25)*weight;
+      }
       score -= distance * (objective.owner === unit.team ? 0.4 : 1.8)*weight;
     }
     if (hardMode(state)) {
@@ -564,7 +570,7 @@
       if(Number.isFinite(distanceToGoal))score-=5*distanceToGoal;
     }
     if (attack) {
-      score += Math.min(85, attack.score * 0.72);
+      score += Math.min(85, attack.score * 0.72)*(opts.afterAction?0.25:1);
       // Ending Advance on an item while still retaining a good attack is especially
       // efficient because the pickup costs no extra Timeline or action.
       if(pickup.hasItem)score += 9;
@@ -580,12 +586,12 @@
     return score;
   }
 
-  function chooseMove(state, unit, candidateKeys, data, engine, allowStay = false) {
+  function chooseMove(state, unit, candidateKeys, data, engine, allowStay = false, opts = {}) {
     const candidates = [...candidateKeys].map(value => {
       const [q, r] = engine.fromKey(value);
-      return { q, r, score: positionScore(state, unit, q, r, data, engine) };
+      return { q, r, score: positionScore(state, unit, q, r, data, engine, opts) };
     });
-    if (allowStay) candidates.push({ q: unit.q, r: unit.r, score: positionScore(state, unit, unit.q, unit.r, data, engine) + 1 });
+    if (allowStay) candidates.push({ q: unit.q, r: unit.r, score: positionScore(state, unit, unit.q, unit.r, data, engine, opts) + 1 });
     const ranked=candidates.sort((a, b) => b.score - a.score || a.q - b.q || a.r - b.r);
     const best=ranked[0]||null;
     if(!best)return null;
@@ -608,7 +614,7 @@
       const [q, r] = engine.fromKey(value);
       const opportunity = objectiveOpportunityAt(state, unit, q, r, data, engine);
       const gain = opportunity.score - current.score;
-      const positional = positionScore(state, unit, q, r, data, engine);
+      const positional = positionScore(state, unit, q, r, data, engine, { afterAction: true });
       return { q, r, gain, objectiveScore: opportunity.score, action: opportunity.action, objective: opportunity.objective, score: positional + opportunity.score * 0.35 };
     }).filter(candidate => candidate.objectiveScore > 0 && candidate.gain > 0);
     return candidates.sort((a,b)=>b.objectiveScore-a.objectiveScore||b.gain-a.gain||b.score-a.score||a.q-b.q||a.r-b.r)[0]||null;
