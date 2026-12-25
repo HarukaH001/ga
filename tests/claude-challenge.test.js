@@ -14,9 +14,10 @@ const U=id=>state.units.find(u=>u.originalId===id),put=(id,q,r,x)=>Object.assign
 for(const u of state.units)u.zone='reserve';
 const gc=put('pa-guncannon',6,6),tank=put('pa-guntank',6,7),dxg=put('dx-gundam',8,6),ai=put('pa-gundam',6,9);
 const att=A.attacksFrom(state,ai,D,E).find(a=>a.target===tank&&a.weapon.name==='Beam Rifle');assert(att,'Gundam can shoot Guntank');
+// User 2026-12-25: the printed PA01-U02 Guncannon has no Challenge.
 const txt=c.claudeChallengeNote(ai,att);
-assert(/enemy may CHALLENGE before the roll: Guncannon \[In Position\] HP12 swaps onto 6,7 and takes this attack instead of Guntank/.test(txt),txt);
-assert(/its own Challenge ability; vs it ~\d/.test(txt),txt);
+assert(!/Guncannon/.test(txt),'Guncannon [In Position] has no Challenge: '+txt);
+assert(!gc.challenge&&gc.response3?.id!=='challenge','no Challenge on the Guncannon card data');
 assert(!/Gundam \[Committed/.test(txt),'DX Gundam has no Challenge and no Interception: '+txt);
 assert.deepEqual([gc.q,gc.r,tank.q,tank.r],[6,6,6,7],'positions restored');
 deck=['interception'];assert(/Gundam \[Committed to the End\] HP\d+ swaps .*with Interception, not played yet/.test(c.claudeChallengeNote(ai,att)),'Interception counted while unplayed');
