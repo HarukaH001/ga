@@ -1140,3 +1140,8 @@ found('Bot Dash destinations: a shot it cannot take this turn counts a quarter',
  const c=harness({fed:'rival',zeon:'zeon'});c.state.aiMode='hard';const a=c.unit('gundam-epyon',3,3),d=c.unit('zaku-line',3,4,1);
  const now=AI.positionScore(c.state,a,3,3,D,E),after=AI.positionScore(c.state,a,3,3,D,E,{afterAction:true});assert(after<now,`${after} < ${now}`);
 });
+found('Bot Zaku picks its Char Kick after a Dash on the opponent\'s turn, where no bot turn is running',()=>{
+ const c=harness({fed:'zeon',zeon:'rival'});c.load('afterUnitMove','resolveMovementResponses','adjacentCharKickTargets');const z=c.unit('red-comet-zaku',3,3),foe=c.unit('zaku-line',3,4);c.state.activeUnitId=foe.id;
+ let asked=0;c.scheduleAiResolveMode=()=>asked++;c.isAiTeam=t=>t===z.team;c.afterUnitMove(z,'dash',()=>{},true);assert.equal(c.mode.type,'char-kick');assert.equal(asked,1);
+ c.mode=null;c.isAiTeam=()=>false;c.afterUnitMove(z,'dash',()=>{},true);assert.equal(asked,1);
+});

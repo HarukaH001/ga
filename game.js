@@ -4205,6 +4205,7 @@
         addLog(`Char Kick พร้อมใช้งานหลัง Dash — เลือก Unit, Garrison หรือ RWS ศัตรูที่ติดกันเพื่อสร้าง Damage 1`);
         mode={type:"char-kick",unitId:unit.id,targets:new Set(targets.all.map(target=>E.key(target.q,target.r))),returnMenu:"main",hint:"Char Kick: เลือก Unit, Garrison หรือ RWS ศัตรูที่ติดกันเพื่อสร้าง Damage 1",callback:()=>resolveMovementResponses(unit,movementType,afterEffects,movementOccurred),onCancel:()=>resolveMovementResponses(unit,movementType,afterEffects,movementOccurred)};
         menuOpen=true;
+        if(isAiTeam(unit.team))scheduleAiResolveMode(); // an attack on the opponent's turn (a Response): no bot turn is running to pick the kick
         return;
       }
     }
