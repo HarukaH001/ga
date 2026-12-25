@@ -2531,7 +2531,6 @@
     clearActivationTemporaryEffects(unit);
     unit.progressiveRepeatUsed = false;
     unit.attackedWithTailBlade = false;
-    unit.handgunRepeatUsed = false;
     mode = null;
     movementDraft = null;
     advanceUndo = null;
@@ -4895,10 +4894,11 @@
       if(!started)onComplete();
       return;
     }
-    if(weapon.critical==="repeatAtTimeline0"&&!attacker.handgunRepeatUsed){
-      attacker.handgunRepeatUsed=true;
+    if(weapon.critical==="repeatAtTimeline0"){
       addLog("Handguns Critical: โจมตีด้วย Handguns เพิ่มอีก 1 ครั้งที่ Timeline 0");
-      const started=beginAttack(attacker.weapons.find(w=>w.id===weapon.id)||weapon,{free:true,required:true,attackAgainPrompt:true,onComplete}); // new attack (p26 step 9): no carried "this attack" bonuses
+      // "Repeat this attack at [Timeline 0] without this ability": a new attack (p26 step 9) by THIS unit, also on the enemy's turn (Counter Attack).
+      const repeat={...(attacker.weapons.find(w=>w.id===weapon.id)||weapon),critical:null,criticalTiming:null};
+      const started=beginAttackFor(attacker,repeat,{free:true,required:true,attackAgainPrompt:true,onComplete});
       if(!started)onComplete();
       else if(isAiTeam(attacker.team))scheduleAiResolveMode();
       return;
@@ -4910,7 +4910,7 @@
       if(!attacker.progressiveRepeatUsed){
         attacker.progressiveRepeatUsed=true;
         addLog("Progressive Knife Critical: เป้าหมายติด Fracture และโจมตีเพิ่มอีก 1 ครั้งที่ Timeline 0");
-        const started=beginAttack(attacker.weapons.find(w=>w.id===weapon.id)||weapon,{free:true,required:true,attackAgainPrompt:true,onComplete}); // new attack (p26 step 9): no carried "this attack" bonuses
+        const started=beginAttackFor(attacker,attacker.weapons.find(w=>w.id===weapon.id)||weapon,{free:true,required:true,attackAgainPrompt:true,onComplete}); // new attack (p26 step 9) by THIS unit, also during Counter Attack on the enemy's turn
         if(!started)onComplete();else if(isAiTeam(attacker.team))scheduleAiResolveMode();
         return;
       }
@@ -6276,7 +6276,7 @@
       aiWaitForSettled(unit,()=>aiFinishTurn(unit));
       return;
     }
-    const strategicDash=state.aiMode==="hard"?A.chooseMove(state,unit,dashReachable.keys(),D,E,false):null;
+    const strategicDash=state.aiMode==="hard"?A.chooseMove(state,unit,dashReachable.keys(),D,E,false,{afterAction:true}):null;
     const strategicCurrent=state.aiMode==="hard"?A.positionScore(state,unit,unit.q,unit.r,D,E):0;
     const strategyAction=state.aiMode==="hard"?A.strategicPrimary(state,unit,attack,strategicDash,strategicCurrent,D,E):null;
     if(strategyAction==="dash"&&!carrying&&strategicDash){
@@ -6289,7 +6289,7 @@
       handleAction("energize");scheduleAiCallback(()=>aiFinishTurn(unit),AI_PACE.between);return;
     }
     if(attack){aiRunAttack(unit,attack);return;}
-    const dashChoice=state.aiMode==="hard"?strategicDash:A.chooseMove(state,unit,dashReachable.keys(),D,E,false);
+    const dashChoice=state.aiMode==="hard"?strategicDash:A.chooseMove(state,unit,dashReachable.keys(),D,E,false,{afterAction:true});
     const currentScore=state.aiMode==="hard"?strategicCurrent:A.positionScore(state,unit,unit.q,unit.r,D,E);
     // Dash costs real Timeline, so the AI only spends it when the destination is
     // materially better than staying put. Item pickups and objective pressure are

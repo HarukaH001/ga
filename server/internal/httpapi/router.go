@@ -295,7 +295,11 @@ func (s *Server) routeAPI(w http.ResponseWriter, r *http.Request, user access.Se
 		}
 		plan, _ := m["plan"].(string)
 		note, _ := m["note"].(string)
-		s.Chain.RestoreMemory(clip(plan, 800), clip(note, 300))
+		decisions := -1 // a save from before the count was kept leaves the list as it is
+		if n, ok := m["decisions"].(float64); ok {
+			decisions = int(n)
+		}
+		s.Chain.RestoreMemory(clip(plan, 800), clip(note, 300), decisions)
 		writeJSON(w, map[string]any{"ok": true}, 200)
 	case path == "/api/claude/newgame" && r.Method == http.MethodPost:
 		s.Chain.NewGame()

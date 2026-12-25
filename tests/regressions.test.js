@@ -1113,7 +1113,7 @@ found('DX01 Formation Defense reduces every defender; Defensive Matrix only for 
 {const fn=src.slice(src.indexOf('  function commandTacticIssue('),src.indexOf('\n  function ',src.indexOf('  function commandTacticIssue(')+1));
  assert.match(fn,/card\.timing==="RESPONSE"\)return/,'Response cards are refused as Command Tactics');
  assert(!src.includes('beginAttack(weapon,{free:true'),'repeat attacks must not reuse the boosted weapon copy');
- assert.equal((src.match(/beginAttack\(attacker\.weapons\.find\(w=>w\.id===weapon\.id\)\|\|weapon,\{free:true/g)||[]).length,2);}
+ assert.equal((src.match(/beginAttackFor\(attacker,attacker\.weapons\.find\(w=>w\.id===weapon\.id\)\|\|weapon,\{free:true/g)||[]).length,1);}
 found('Bot DX Gundam uses Federation Icon to move the ally that gains most, and only that Command',()=>{
  const c=harness({fed:'dx01',zeon:'zeon'});c.A=AI;c.GA_CUSTOM=require(base+'custom-teams.js');c.load('exUnitId','dxTraits','dxEF','dxAllies','aiFederationIconGain','aiFederationIconAlly');
  const dx=c.unit('dx-gundam',6,6),gc=c.unit('dx-guncannon',6,9);c.unit('zaku-line',6,2);
@@ -1127,4 +1127,16 @@ found('Disarm rerolls after the attacker\'s own After Attack Roll abilities (rul
  const chains=src.split('\n').filter(l=>l.includes('resolveDisarmReroll(')&&l.includes('paInspiringPresence('));
  assert.equal(chains.length,2,'single-target and shared-roll chains');
  for(const l of chains)assert(l.indexOf('paInspiringPresence(')<l.indexOf('resolveDisarmReroll('),l.slice(0,120));
+});
+found('Handguns Critical repeat is made by Vidar even on the enemy turn (Counter Attack), not by the active unit',()=>{
+ // Game 20261225-104047: Vidar's Counter Attack crit repeated as Wing Zero shooting Vidar with Handguns.
+ const c=harness({fed:'rival',zeon:'zeon'});c.load('criticalEffectsActive','resolveAfterCombatCriticalCore');
+ const v=c.unit('gundam-vidar',3,3),enemy=c.unit('zaku-line',3,4);c.state.activeUnitId=enemy.id;const w=v.weapons.find(x=>x.critical==='repeatAtTimeline0');
+ let who,done=0;c.beginAttackFor=(u,weapon,o)=>{who=u;assert.equal(o.free,true);assert.equal(weapon.critical,null);o.onComplete();return true;};c.beginAttack=()=>{throw Error('used the active unit');};
+ v.handgunRepeatUsed=true;c.resolveAfterCombatCriticalCore(v,enemy,w,{criticals:1},()=>done++);assert.equal(who,v);assert.equal(done,1);
+});
+found('Bot Dash destinations: a shot it cannot take this turn counts a quarter',()=>{
+ // Game 20261225-110123: Epyon Dashed (primary spent) onto 6,5 beside a 1 HP Wing Zero and three enemies, contest 1-3, and died.
+ const c=harness({fed:'rival',zeon:'zeon'});c.state.aiMode='hard';const a=c.unit('gundam-epyon',3,3),d=c.unit('zaku-line',3,4,1);
+ const now=AI.positionScore(c.state,a,3,3,D,E),after=AI.positionScore(c.state,a,3,3,D,E,{afterAction:true});assert(after<now,`${after} < ${now}`);
 });

@@ -610,7 +610,7 @@ func (c *Chain) Ask(ctx context.Context, d Decision) (map[string]any, error) {
 		}
 		ans["fallback"] = fmt.Sprintf("%s %s, %s %s answered", uses[0].Provider, why, used.Provider, used.Model)
 	}
-	ans["memory"] = map[string]any{"plan": c.player.Plan, "note": c.player.Note}
+	ans["memory"] = map[string]any{"plan": c.player.Plan, "note": c.player.Note, "decisions": len(c.player.Decisions)}
 	return ans, nil
 }
 

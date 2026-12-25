@@ -492,7 +492,16 @@ func TestPlaybookGuideBlock(t *testing.T) {
 func TestRestoreMemoryPersists(t *testing.T) {
 	files := testFiles(t)
 	c := NewChain(files, nil, Ollama{}, "", "")
-	c.RestoreMemory(strings.Repeat("p", 900), strings.Repeat("n", 400))
+	c.player.Decisions = []string{"a", "b", "c"}
+	c.RestoreMemory(strings.Repeat("p", 900), strings.Repeat("n", 400), -1)
+	if len(c.player.Decisions) != 3 {
+		t.Fatalf("an old save without a count must keep the decisions: %v", c.player.Decisions)
+	}
+	// CONTINUE from an earlier save: decisions made on the abandoned branch leave the match record
+	c.RestoreMemory(strings.Repeat("p", 900), strings.Repeat("n", 400), 1)
+	if len(c.player.Decisions) != 1 || c.player.Decisions[0] != "a" {
+		t.Fatalf("decisions not rewound to the save: %v", c.player.Decisions)
+	}
 	if len(c.Plan()) != 800 || len(c.Note()) != 300 {
 		t.Fatalf("memory not clipped: plan %d note %d", len(c.Plan()), len(c.Note()))
 	}

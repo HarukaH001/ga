@@ -317,12 +317,17 @@ func (c *Chain) NewGame() {
 }
 
 // RestoreMemory: a resumed game or a training undo puts back the AI's plan and note.
-func (c *Chain) RestoreMemory(plan, note string) {
+// decisions (>= 0) is how many decisions the game had at that point: the ones made after it were
+// on a branch the player went back from (CONTINUE from an earlier save), so the match record drops them.
+func (c *Chain) RestoreMemory(plan, note string, decisions int) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.loadPlayer()
 	c.player.Plan = clip(plan, 800)
 	c.player.Note = clip(note, 300)
+	if decisions >= 0 && decisions < len(c.player.Decisions) {
+		c.player.Decisions = c.player.Decisions[:decisions]
+	}
 	c.savePlayer()
 }
 
