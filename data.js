@@ -861,15 +861,15 @@
       response3: challengeAbility
     },
     {
+      // Printed PA01-U02 has no Challenge (third box empty); the Bandai web list adds one. Card image wins (user 2026-12-25).
       id: "pa-guncannon", team: "pa01", name: "Guncannon [In Position]", model: "RX-77-2", role: "In Position",
-      hp: 12, vp: 7, tl: 2, challenge: true, card: "assets/cards/units/pa01/pa01-u02.webp", icon: "assets/icons/guncannon.png", portrait: "right",
+      hp: 12, vp: 7, tl: 2, card: "assets/cards/units/pa01/pa01-u02.webp", icon: "assets/icons/guncannon.png", portrait: "right",
       weapons: [
         { id: "pa-240mm", name: "240mm Low-Recoil Cannon", timeline: 2, range: "SP", strength: 3, textEn: "AoE (4 hexes). Critical: [After Combat Damage] [Fracture] the targets.", aoe: "paCannon", critical: "fracture", criticalTiming: "afterCombatDamage" },
         { id: "pa-guncannon-beam-rifle", name: "Beam Rifle", timeline: 4, range: 4, strength: 7, textEn: "This attack also targets each enemy adjacent to the target. Critical: [Damage +1].", effect: "alsoAdjacentEnemies", critical: "damage1" }
       ],
       ongoing: { id: "firing-line", name: "Firing Line", text: "ถ้ายูนิตนี้ยังไม่ได้เคลื่อนที่ใน Activation นี้ การโจมตีได้ Accuracy +1 และ Strength +1", textEn: "If this unit hasn't moved this activation, its attacks gain [Accuracy +1] and [Strength +1]." },
-      response: { id: "stunning-shot", name: "Stunning Shot", energy: 1, text: "หลัง Combat Damage: ถ้ายูนิตนี้เป็นผู้โจมตี เป้าหมายทุกตัวเลื่อน Timeline ขึ้น 1", textEn: "[After Combat Damage] If this unit attacked, each target moves up 1 [Timeline]." },
-      response3: challengeAbility
+      response: { id: "stunning-shot", name: "Stunning Shot", energy: 1, text: "หลัง Combat Damage: ถ้ายูนิตนี้เป็นผู้โจมตี เป้าหมายทุกตัวเลื่อน Timeline ขึ้น 1", textEn: "[After Combat Damage] If this unit attacked, each target moves up 1 [Timeline]." }
     },
     {
       id: "pa-guntank", team: "pa01", name: "Guntank [Battlefield Bombarder]", model: "RX-75", role: "Battlefield Bombarder",
