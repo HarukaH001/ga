@@ -540,6 +540,7 @@ body.modal-open { overflow: hidden; overscroll-behavior: none; }
 .combat-feed ol { margin: 0; padding: 0; list-style: none; max-height: 160px; overflow: auto; }
 .combat-feed li { padding: 6px 0; color: #aebfd0; border-bottom: 1px solid rgba(255,255,255,.05); font-size: .68rem; line-height: 1.35; }
 .combat-feed li:first-child { color: #fff; }
+.combat-feed .log-when { color: #6f8396; font-size: .6rem; margin-right: 2px; }
 .dice-tray { min-height: 31px; display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin-bottom: 5px; }
 .die { width: 27px; height: 27px; display: grid; place-items: center; border: 1px solid var(--line); background: #0d1b27; font-size: .72rem; font-weight: 900; }
 .die.hit { border-color: #56dc93; color: #7af0aa; }.die.critical { border-color: #ffd15b; color: #ffd15b; box-shadow: 0 0 8px rgba(255,209,91,.35); }.die.miss { color: #607286; }

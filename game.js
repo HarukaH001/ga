@@ -3420,7 +3420,14 @@
 
   function renderLog() {
     const log=$("#battle-log");
-    log.replaceChildren(...state.log.map(item=>{const li=document.createElement("li");li.textContent=String(item);return li;}));
+    // Whole game, newest first: state.log keeps only 14 lines, state.history keeps every line ("P1 R2: msg").
+    const hist=state.history?.length?state.history:null;
+    if(log._h!==hist||log._n!==(hist?hist.length:-1)||!hist){
+      const lines=hist?hist.slice().reverse():state.log;
+      log.replaceChildren(...lines.map(item=>{const li=document.createElement("li"),m=/^(P\d+ R\d+): ([\s\S]*)$/.exec(String(item));
+        if(m){const tag=document.createElement("small");tag.className="log-when";tag.textContent=m[1]+" ";const msg=document.createElement("span");msg.textContent=m[2];li.append(tag,msg);}else li.textContent=String(item);return li;}));
+      log._h=hist;log._n=hist?hist.length:-1;
+    }
     $("#dice-tray").innerHTML=lastDice?lastDice.dice.map((die,i)=>{
       const sharedClass=lastDice.aoeDisplay?.dice?.[i]?.visualClass||(lastDice.results?.[i]==="critical"?"critical":"");
       const outcomeClass=lastDice.sharedThreshold?sharedClass:lastDice.results[i];
@@ -7427,7 +7434,7 @@
   }
   // Read-only hooks for remote-seat.js (a remote player on a LAN server).
   globalThis.GA_REPLAY_OPEN=(text,logLines)=>replayOpen(text,logLines);  // match-history's battle-report button calls this
-globalThis.GA_BRIDGE={replayLog:()=>replayBuf,replaying:()=>replayMode,gzipText:(t,w)=>gzipText(t,w),replayOpen:(text,logLines)=>replayOpen(text,logLines),cmdDump:()=>({log:CMD.log.slice(),tape:CMD.tape.slice(),stopped:CMD.stopped,diceFallbacks}),cmdOn:on=>{CMD.on=!!on;if(!on){CMD.log=[];CMD.tape=[];CMD.ti=0;}},cmdReplay:record=>cmdReplayRun(record),volume:()=>({...volume}),setVolume:(kind,v)=>{volume[kind]=Math.max(0,Math.min(1,Number(v)||0));try{localStorage.setItem(VOLUME_KEY,JSON.stringify(volume));}catch(_){/* private mode */}SFX.applyVolume();BGM.applyVolume();TitleBGM.applyVolume();},state:()=>state,activeUnit,featureAt,getTactic,teamName,deckList,setClaudeMatch:on=>{claudeMatch=!!on;},setCcClock:(on,enforce)=>{ccClock=!!on;ccEnforce=!!on&&!!enforce;},setTraining:on=>{trainingNext=!!on;},claudeMatch:()=>claudeMatch,aiTeam:()=>aiTeam,matchInfo:()=>({mode:matchMode,aiMode:matchAiMode,ccClock,ccEnforce,humanTeam,aiTeam})};
+globalThis.GA_BRIDGE={render:()=>renderAll(),replayLog:()=>replayBuf,replaying:()=>replayMode,gzipText:(t,w)=>gzipText(t,w),replayOpen:(text,logLines)=>replayOpen(text,logLines),cmdDump:()=>({log:CMD.log.slice(),tape:CMD.tape.slice(),stopped:CMD.stopped,diceFallbacks}),cmdOn:on=>{CMD.on=!!on;if(!on){CMD.log=[];CMD.tape=[];CMD.ti=0;}},cmdReplay:record=>cmdReplayRun(record),volume:()=>({...volume}),setVolume:(kind,v)=>{volume[kind]=Math.max(0,Math.min(1,Number(v)||0));try{localStorage.setItem(VOLUME_KEY,JSON.stringify(volume));}catch(_){/* private mode */}SFX.applyVolume();BGM.applyVolume();TitleBGM.applyVolume();},state:()=>state,activeUnit,featureAt,getTactic,teamName,deckList,setClaudeMatch:on=>{claudeMatch=!!on;},setCcClock:(on,enforce)=>{ccClock=!!on;ccEnforce=!!on&&!!enforce;},setTraining:on=>{trainingNext=!!on;},claudeMatch:()=>claudeMatch,aiTeam:()=>aiTeam,matchInfo:()=>({mode:matchMode,aiMode:matchAiMode,ccClock,ccEnforce,humanTeam,aiTeam})};
   // ai-routes.js (the list of activations offered to the AI) works on these; at(s,f) runs f with s as the current game.
   if(HEADLESS)globalThis.GA_BRIDGE.sim={D,E,A,load:simLoad,command:simCommand,base:()=>simBase,unseen:()=>simUnseen,
     at:(s,f)=>{const keep=state;state=s;try{return f(activeUnit());}finally{state=keep;}},
