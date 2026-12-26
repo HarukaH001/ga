@@ -578,10 +578,10 @@
     do{fed=Math.floor(rng()*10)+1;zeon=Math.floor(rng()*10)+1;rolls.push({fed,zeon});}while(fed===zeon);
     return state.initialInitiative={winner:fed>zeon?"fed":"zeon",rolls};
   }
-  function chooseNextUnit(state) {
+  function chooseNextUnit(state,rng) {
     const candidates = state.units.filter(unit => unit.nextAt === state.currentTick && !state.resolvedThisTick.has(unit.id));
     if (!candidates.length) return null;
-    const preferredTeam=state.lastActivatedTeam==="fed"?"zeon":state.lastActivatedTeam==="zeon"?"fed":(new Set(candidates.map(u=>u.team)).size>1?rollInitialInitiative(state)?.winner:null);
+    const preferredTeam=state.lastActivatedTeam==="fed"?"zeon":state.lastActivatedTeam==="zeon"?"fed":(new Set(candidates.map(u=>u.team)).size>1?rollInitialInitiative(state,rng)?.winner:null);
     const dataIndex=unit=>DATA.units.findIndex(x=>x.id===(unit.originalId||unit.id));
     return candidates.sort((a,b)=>{
       if(a.team!==b.team&&preferredTeam){

@@ -16,7 +16,9 @@
   let hashes = {}, hostSnap = null, resynced = -1, snapSeen = -1, waitSince = 0, pollTimer = 0, sending = Promise.resolve();
 
   async function api(path, body) {
-    const r = await fetch(path, body ? { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) } : { cache: "no-store" });
+    // Without a time limit one request lost by a network change hangs for good, and the match with it.
+    const signal = AbortSignal.timeout?.(15000);
+    const r = await fetch(path, body ? { signal, method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) } : { signal, cache: "no-store" });
     const j = await r.json().catch(() => ({}));
     if (!r.ok) throw Object.assign(new Error(j.error || "ต่อเซิร์ฟเวอร์ไม่ได้"), { status: r.status });
     return j;
@@ -195,14 +197,22 @@
     } catch (e) {
       if (mine !== room) return;
       if (e.status === 404) { stop(true); return msg(e.message); }
-      msg(e.message);
+      if (started) { bar.hidden = false; bar.className = "wait"; bar.textContent = `ห้อง ${mine.code} · การเชื่อมต่อหลุด กำลังต่อใหม่…`; }
+      else msg(e.message);
     }
     pollTimer = setTimeout(poll, document.hidden ? 3000 : 800);
   }
 
+  let idleAt = -1, idleSince = 0;
   function status(peerGone) {
     bar.hidden = !G().ready();
-    const turn = G().owner() === room.seat ? "ตาคุณ" : "รอเพื่อน…";
+    if (bar.hidden) return;
+    const mine = G().owner() === room.seat, now = Date.now();
+    if (mine || idleAt !== count) { idleAt = count; idleSince = now; }
+    // A friend thinking for a while looks like a frozen screen, so say whose move it is and for how long.
+    const s = Math.floor((now - idleSince) / 1000), other = room.seat === "fed" ? "PLAYER 2" : "PLAYER 1";
+    const turn = mine ? "ตาคุณ" : `รอ ${other} เล่น…${s >= 5 ? ` ${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}` : ""}`;
+    bar.className = mine ? "" : "wait";
     bar.textContent = `ห้อง ${room.code} · คุณคือ ${room.seat === "fed" ? "PLAYER 1" : "PLAYER 2"} · ${turn}${peerGone ? " · เพื่อนหลุดการเชื่อมต่อ" : ""}`;
   }
 

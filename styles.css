@@ -3361,6 +3361,7 @@ body.peek-board #dice-roll-overlay.show { visibility:hidden !important; pointer-
 .online-msg{margin:0;overflow-wrap:anywhere}
 .online-card img{max-width:80vw;max-height:80vh}
 #online-bar{position:fixed;left:50%;bottom:64px;transform:translateX(-50%);z-index:60;pointer-events:none;white-space:nowrap;font-size:.75rem;padding:4px 10px;border-radius:999px;background:rgba(5,11,20,.85);color:#cfe8ff;border:1px solid #2f5f86}
+#online-bar.wait{font-size:.95rem;font-weight:700;padding:7px 16px;background:#3a2a05;color:#ffe08a;border-color:#ffc94d}
 body[data-online-seat] #restart-btn,body[data-online-seat] #los-btn{display:none}
 /* the other player's cards are theirs: hide a private popup until it closes */
 body[data-online-seat="fed"] #game-modal[data-private][data-owner="zeon"] .modal-card,
