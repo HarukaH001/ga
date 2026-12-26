@@ -2506,7 +2506,7 @@
     if (state.status !== "playing") return;
     checkpoint();  // nothing in flight here: the game save (CONTINUE on any device) is taken at every activation start
     dealPendingPhaseTwoTactics();  // guarantee: no activation in a new Phase starts before that Phase's draw
-    const unit = E.chooseNextUnit(state);
+    const unit = E.chooseNextUnit(state,online?seededRandom:undefined);
     if (!unit) return advanceTimeline();
     // Challenger Cup with time-out enforced: a player at 0:00 starts no new activation (OPRG 6.9).
     if(ccEnforce&&state.clockOut?.[unit.team]){state.resolvedThisTick.add(unit.id);return startActivation(first);}
