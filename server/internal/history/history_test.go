@@ -430,6 +430,14 @@ func TestKVReplayKey(t *testing.T) {
 	if err != nil || rev != 1 {
 		t.Fatalf("ga-replay-v1 must be an accepted synced key: rev=%d err=%v", rev, err)
 	}
+	for _, k := range []string{"ga-save-v1:1", "ga-train-v1:1", "ga-replay-v1:2"} { // slots 2 and 3
+		if _, err := s.KVPut("p2", map[string]any{k: "z"}); err != nil {
+			t.Fatalf("%s must be an accepted synced key: %v", k, err)
+		}
+	}
+	if _, err := s.KVPut("p2", map[string]any{"ga-save-v1:3": "z"}); err == nil {
+		t.Fatal("only 3 slots")
+	}
 	res := s.KVGet("p1", 0)
 	if res.Items["ga-replay-v1"] != "zREPLAY" || res.Items["ga-save-v1"] != "zSAVE" {
 		t.Fatalf("replay key round-trip: %+v", res)

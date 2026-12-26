@@ -301,28 +301,36 @@ func (c *Chain) Snapshot() map[string]any {
 	}
 }
 
-// NewGame: a squad request starts a game — log the last game's totals and reset.
-func (c *Chain) NewGame() {
+// NewGame: a squad request starts a game — log the last game's totals and reset. Returns the new game's id.
+func (c *Chain) NewGame() string {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.loadPlayer()
-	if toInt(c.player.Game["calls"]) > 0 {
-		line, _ := json.Marshal(map[string]any{"ended": time.Now().Format("2006-01-02 15:04"), "game": c.player.Game})
-		c.appendLog(c.Files.UsageLog, string(line))
-	}
-	c.player.Game = map[string]any{"started": time.Now().Format("2006-01-02 15:04")}
+	c.newGameLocked()
 	c.player.Note = ""
+	c.player.Plan = ""
 	c.player.Decisions = nil
 	c.savePlayer()
+	return c.player.gameID()
 }
 
 // RestoreMemory: a resumed game or a training undo puts back the AI's plan and note.
 // decisions (>= 0) is how many decisions the game had at that point: the ones made after it were
 // on a branch the player went back from (CONTINUE from an earlier save), so the match record drops them.
-func (c *Chain) RestoreMemory(plan, note string, decisions int) {
+// game is the id the save carries ("" from before ids): another game than the current one swaps its own list back in.
+func (c *Chain) RestoreMemory(plan, note string, decisions int, game string) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.loadPlayer()
+	if game != c.player.gameID() {
+		c.player.park()
+		old, ok := c.player.Parked[game]
+		if !ok {
+			old.Game = map[string]any{"started": time.Now().Format("2006-01-02 15:04"), "id": game}
+		}
+		delete(c.player.Parked, game)
+		c.player.Game, c.player.Decisions = old.Game, old.Decisions
+	}
 	c.player.Plan = clip(plan, 800)
 	c.player.Note = clip(note, 300)
 	if decisions >= 0 && decisions < len(c.player.Decisions) {

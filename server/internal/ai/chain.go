@@ -11,6 +11,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -77,6 +78,32 @@ type PlayerState struct {
 	Note      string         `json:"note"`
 	Plan      string         `json:"plan"`
 	Decisions []string       `json:"decisions"`
+	// Other games in progress (each player has 3 save slots), by Game["id"]: CONTINUE swaps theirs back in.
+	Parked map[string]ParkedGame `json:"parked,omitempty"`
+}
+
+type ParkedGame struct {
+	Game      map[string]any `json:"game"`
+	Decisions []string       `json:"decisions"`
+}
+
+// shortcut: the 12 latest games, finished ones included; keep them per player when more friends play the AI.
+const maxParked = 12
+
+func (p *PlayerState) gameID() string { id, _ := p.Game["id"].(string); return id }
+
+// park keeps the current game's usage and decisions for a later CONTINUE.
+func (p *PlayerState) park() {
+	if len(p.Decisions) == 0 {
+		return
+	}
+	if p.Parked == nil {
+		p.Parked = map[string]ParkedGame{}
+	}
+	p.Parked[p.gameID()] = ParkedGame{p.Game, p.Decisions}
+	for len(p.Parked) > maxParked { // ids are start times: the smallest is the oldest
+		delete(p.Parked, slices.Min(slices.Collect(maps.Keys(p.Parked))))
+	}
 }
 
 type Chain struct {
@@ -610,7 +637,7 @@ func (c *Chain) Ask(ctx context.Context, d Decision) (map[string]any, error) {
 		}
 		ans["fallback"] = fmt.Sprintf("%s %s, %s %s answered", uses[0].Provider, why, used.Provider, used.Model)
 	}
-	ans["memory"] = map[string]any{"plan": c.player.Plan, "note": c.player.Note, "decisions": len(c.player.Decisions)}
+	ans["memory"] = map[string]any{"plan": c.player.Plan, "note": c.player.Note, "decisions": len(c.player.Decisions), "game": c.player.gameID()}
 	return ans, nil
 }
 
@@ -958,7 +985,8 @@ func (c *Chain) newGameLocked() {
 		line, _ := json.Marshal(map[string]any{"ended": time.Now().Format("2006-01-02 15:04"), "game": c.player.Game})
 		c.appendLog(c.Files.UsageLog, string(line))
 	}
-	c.player.Game = map[string]any{"started": time.Now().Format("2006-01-02 15:04")}
+	c.player.park()
+	c.player.Game = map[string]any{"started": time.Now().Format("2006-01-02 15:04"), "id": strconv.FormatInt(time.Now().UnixNano(), 10)}
 }
 
 func (c *Chain) RecentGames() string { return "" } // filled by the routes with history data

@@ -329,7 +329,7 @@ func (s *Store) TypicalGameTokens() (float64, float64, bool) {
 	return med(ins), med(outs), true
 }
 
-var kvKey = regexp.MustCompile(`^(ga-custom-(slot|draft)-v1:[0-4]|ga-custom-pick-v1:(cc-(p[12]-)?)?[0-4]|ga-cc-pool-v1|ga-volume-v1|ga-play-v1|ga-ai-style-v1|ga-language|ga-pick-presets-v1|ga-save-v1|ga-train-v1|ga-replay-v1)$`)
+var kvKey = regexp.MustCompile(`^(ga-custom-(slot|draft)-v1:[0-4]|ga-custom-pick-v1:(cc-(p[12]-)?)?[0-4]|ga-cc-pool-v1|ga-volume-v1|ga-play-v1|ga-ai-style-v1|ga-language|ga-pick-presets-v1|ga-save-v1|ga-train-v1|ga-replay-v1|ga-(save|train|replay)-v1:[12])$`)
 
 type SyncResult struct {
 	Rev   int            `json:"rev"`
@@ -469,7 +469,7 @@ func (s *Store) GuessPlayers(users []map[string]string) int {
 	}
 	// per-pid saved teams from kv (slots, drafts, picks, presets)
 	owned := map[string][]map[string]any{}
-	rows, err := s.db.Query("SELECT pid,value FROM kv WHERE value IS NOT NULL AND key NOT IN ('ga-volume-v1','ga-play-v1','ga-ai-style-v1','ga-language','ga-save-v1','ga-train-v1','ga-replay-v1')")
+	rows, err := s.db.Query("SELECT pid,value FROM kv WHERE value IS NOT NULL AND key NOT IN ('ga-volume-v1','ga-play-v1','ga-ai-style-v1','ga-language','ga-save-v1','ga-train-v1','ga-replay-v1','ga-save-v1:1','ga-train-v1:1','ga-replay-v1:1','ga-save-v1:2','ga-train-v1:2','ga-replay-v1:2')")
 	if err == nil {
 		defer rows.Close()
 		for rows.Next() {

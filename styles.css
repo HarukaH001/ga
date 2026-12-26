@@ -3327,6 +3327,8 @@ body.peek-board #dice-roll-overlay.show { visibility:hidden !important; pointer-
 .training-badge { padding: 3px 8px; border: 1px solid #f0b74a; border-radius: 4px; color: #f0b74a; font-size: .72rem; letter-spacing: .08em; }
 .training-pins { display: grid; gap: 8px; margin-top: 12px; }
 .title-continue { width: 100%; }
+.slot-dialog > .action-btn { width: 100%; margin: 8px 0 0; padding: 12px 8px; display: grid; gap: 4px; }
+.slot-dialog small { font-weight: 500; opacity: .75; }
 .home-check-training { margin-top: 10px; }
 
 /* --- phone: the topbar and activation modal must not overlap or cut words (user 2026-12-20:

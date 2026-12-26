@@ -4,8 +4,8 @@
    (or, with no free slot, is kept on this device under ga-sync-backup:<key>). Later, newest write wins per key. */
 (function(root){
 'use strict';
-// The game in progress too (ga-save-v1, game.js): CONTINUE on any device. Settings too (sound, language, PLAY choices, AI team style, 3/9 presets): they follow the player to every device.
-const SYNCED=/^(ga-custom-(slot|draft)-v1:[0-4]|ga-custom-pick-v1:(cc-(p[12]-)?)?[0-4]|ga-cc-pool-v1|ga-volume-v1|ga-play-v1|ga-ai-style-v1|ga-language|ga-pick-presets-v1|ga-save-v1|ga-train-v1|ga-replay-v1)$/, META='ga-sync-v1', LEGACY='ga-custom-teams-v1', SLOT='ga-custom-slot-v1:';
+// The games in progress too (ga-save-v1 and :1, :2 = 3 slots, game.js): CONTINUE on any device. Settings too (sound, language, PLAY choices, AI team style, 3/9 presets): they follow the player to every device.
+const SYNCED=/^(ga-custom-(slot|draft)-v1:[0-4]|ga-custom-pick-v1:(cc-(p[12]-)?)?[0-4]|ga-cc-pool-v1|ga-volume-v1|ga-play-v1|ga-ai-style-v1|ga-language|ga-pick-presets-v1|ga-save-v1|ga-train-v1|ga-replay-v1|ga-(save|train|replay)-v1:[12])$/, META='ga-sync-v1', LEGACY='ga-custom-teams-v1', SLOT='ga-custom-slot-v1:';
 const ls=(()=>{try{return root.localStorage;}catch(_){return null;}})();
 if(!ls||!root.fetch||!/^https?:$/.test(root.location?.protocol||''))return;
 const P=Storage.prototype,set=P.setItem,rem=P.removeItem,get=k=>P.getItem.call(ls,k);
@@ -26,11 +26,14 @@ const empty=v=>v==null||v==='null';
 async function api(body){const r=await fetch('/api/sync'+(body?'':'?since='+meta.rev),body?{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(body)}:{cache:'no-store'});if(!r.ok)throw Error('sync '+r.status);return r.json();}
 async function pull(){
  const {rev,items}=await api();const changed=[],clash=[];
- for(const [k,v] of Object.entries(items||{})){
+ // Undo and replay data last: when this device's storage is full they are skipped, never a save or a team.
+ const extra=k=>/^ga-(train|replay)-/.test(k);
+ for(const [k,v] of Object.entries(items||{}).sort((a,b)=>extra(a[0])-extra(b[0]))){
   if(!SYNCED.test(k))continue;const local=get(k);
   if(local===v)continue;
   if(meta.dirty[k]){if(first&&!empty(v)){if(empty(local)){write(k,v);changed.push(k);delete meta.dirty[k];}else clash.push([k,v,local]);}continue;}  // local edit not pushed yet: it wins
-  write(k,v);changed.push(k);
+  try{write(k,v);}catch(e){if(!extra(k))throw e;continue;}
+  changed.push(k);
  }
  for(const [k,v,local] of clash){  // only on a device's first sync: keep both
   write(k,v);changed.push(k);
@@ -38,7 +41,7 @@ async function pull(){
   if(free)P.setItem.call(ls,free,local);else{delete meta.dirty[k];try{set.call(ls,'ga-sync-backup:'+k,local);}catch(_){}}
  }
  meta.rev=rev;first=meta.first=false;saveMeta();
- if(changed.some(k=>k==='ga-save-v1'||k==='ga-train-v1'))state.pulled=Date.now();
+ if(changed.some(k=>/^ga-(save|train)-v1/.test(k)))state.pulled=Date.now();
  for(const key of changed)try{root.dispatchEvent(new StorageEvent('storage',{key}));}catch(_){}
 }
 async function push(){
