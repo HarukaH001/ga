@@ -7398,6 +7398,7 @@
     owner(){const m=$("#game-modal.show");return m?.dataset.owner||(mode&&modeUnit()?.team)||activeUnit()?.team||"fed";},
     busy(){return !!(transitionBusy||attackTargetingBusy||diceAnimationTimer||diceRollInterval||activationResumeTimer);},
     ready(){return !!state&&!document.body.classList.contains("title-active")&&!$("#title-screen.leaving");},
+    over(){return state?.status!=="playing";},
     resync(body,rng){if(!online)return;online.rng=rng;restoreGame(body);},
     hex(q,r){handleHexClick(q,r);},
     // Whether the command menu is open is each browser's own view (a resync or rejoin closes it): put it where the click was made.

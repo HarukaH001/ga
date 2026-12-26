@@ -47,6 +47,24 @@ func seatOf(room *history.Room, pid, seat string) bool {
 	return (seat == "fed" && room.FedPID == pid) || (seat == "zeon" && room.ZeonPID == pid)
 }
 
+// mySeat: the seat to give back to a player who left and typed the code again ("" = not seated here).
+// The host of a still empty room who is connected right now is joining it from a second device.
+func mySeat(room *history.Room, pid string) string {
+	fed, zeon := room.FedPID == pid, room.ZeonPID == pid
+	switch {
+	case fed && zeon: // one account on both sides: the seat that went quiet
+		if room.ZeonSeen < room.FedSeen {
+			return "zeon"
+		}
+		return "fed"
+	case zeon:
+		return "zeon"
+	case fed && (room.ZeonPID != "" || time.Now().Unix()-room.FedSeen > 12):
+		return "fed"
+	}
+	return ""
+}
+
 func (s *Server) roomAPI(w http.ResponseWriter, r *http.Request, user access.Session, path string) {
 	q := r.URL.Query()
 	var m struct {
@@ -110,7 +128,7 @@ func (s *Server) roomAPI(w http.ResponseWriter, r *http.Request, user access.Ses
 	var host map[string]any
 	_ = json.Unmarshal([]byte(room.FedSetup), &host)
 	if path == "/api/room/info" { // what a friend needs to know before picking a team
-		out := map[string]any{"mode": host["mode"], "faction": host["faction"], "scenario": "", "full": room.ZeonPID != "" && room.ZeonPID != user.ID}
+		out := map[string]any{"mode": host["mode"], "faction": host["faction"], "scenario": "", "seat": mySeat(room, user.ID), "full": room.ZeonPID != "" && !seatOf(room, user.ID, "zeon") && !seatOf(room, user.ID, "fed")}
 		if host["timing"] == "before" {
 			out["scenario"] = room.Scenario
 		}
