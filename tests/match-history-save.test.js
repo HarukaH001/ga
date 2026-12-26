@@ -54,5 +54,9 @@ vm.runInContext(src,ctx);
   documentStub.body.dataset={onlineSeat:'zeon'};ctx.GA_BRIDGE.matchInfo=()=>({mode:'hotseat',humanTeam:null,aiTeam:null,ccClock:true});
   state.status='playing';await main.fn();state.status='finished';await main.fn();
   const net=posts[1].record;assert.deepEqual([net.mode,net.sides.zeon.player,net.sides.fed.player],['online','human','friend']);
+  // The 4/12 pool behind a 3/9 pick is saved with the game, so copying the team brings all of it.
+  const pool={units:['a','b','c','d'],deck:['x','y']};ctx.GA_DATA.customTeams={'custom-pick-1':{name:'P',units:['a','b','c'],deck:['x'],pool}};state.factions={fed:'custom-pick-1',zeon:'zeon'};
+  state.status='playing';await main.fn();state.status='finished';await main.fn();
+  assert.deepEqual(posts[2].record.sides.fed.pool,pool);assert.equal(posts[2].record.sides.zeon.pool,undefined);
   console.log('✓ match history awaits buildRecord and saves every finished game once');
 })().catch(e=>{console.error('✗ match history save\n'+e.stack);process.exit(1);});

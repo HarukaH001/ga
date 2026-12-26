@@ -315,6 +315,8 @@
     if (!claudePick) { ccNotice(`<h2>AI could not pick a legal 3/9.</h2><p>${ccEsc(failReason)}</p><form method='dialog'><button class='primary-btn'>OK</button></form>`); return; }
     const issue = registerSquad("custom-cc-human", { name: pool.name, ...pick }, "Your Squad") || registerSquad("custom-claude", { name: claudePool.name || "AI", ...claudePick }, "AI");
     if (issue) { ccNotice(`<h2>${ccEsc(issue)}</h2><form method='dialog'><button class='primary-btn'>OK</button></form>`); return; }
+    // the whole 4/12 pools go into the match record, so copying a team from HISTORY brings all of it
+    for (const [id, p] of [["custom-cc-human", pool], ["custom-claude", claudePool]]) globalThis.GA_DATA.customTeams[id].pool = { units: [...p.units], deck: [...p.deck] };
     ccRemember(claudePool, claudePick);
     ccNotice(`<h2>Reveal</h2><p><b>You:</b> ${ccEsc(poolText(pick))}</p><p><b>AI:</b> ${ccEsc(poolText(claudePick))}</p><form method="dialog"><button class="primary-btn">${mapName ? `START · ${mapName}` : "NEXT · เลือกด่าน"}</button></form>`);
     await new Promise(r => ccDialog.addEventListener("close", r, { once: true }));

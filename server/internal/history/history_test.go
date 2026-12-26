@@ -592,3 +592,40 @@ func TestTypicalGameTokensMedian(t *testing.T) {
 		t.Fatalf("median wrong: got (%v, %v), want (0.25, 0.04)", in, out)
 	}
 }
+
+// Old records hold only the 3/9 that played: Get adds the 4/12 pool from the player's saved slots, never a wrong one.
+func TestGetAddsPool(t *testing.T) {
+	s := newStore(t)
+	if _, err := s.KVPut("mark", map[string]any{
+		"ga-custom-slot-v1:0": `{"name":"Other","units":["a","b","c","e"],"deck":["x","y","z"]}`,
+		"ga-custom-slot-v1:1": `{"name":"Main","units":["a","b","c","d"],"deck":["x","y","w"]}`}); err != nil {
+		t.Fatal(err)
+	}
+	pool := func(pid, player, card string, own any) any {
+		side := map[string]any{"name": "Main", "player": player, "units": []any{"a", "b", "c"}, "deck": []any{"x", card}}
+		if own != nil {
+			side["pool"] = own
+		}
+		id := s.Save(map[string]any{"mode": "cc", "sides": map[string]any{"fed": side}}, nil, map[string]string{"id": pid, "name": "M"})
+		g, err := s.Get(id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return g["sides"].(map[string]any)["fed"].(map[string]any)["pool"]
+	}
+	if p, _ := pool("mark", "human", "y", nil).(map[string]any); p == nil || p["units"].([]string)[3] != "d" {
+		t.Fatalf("the slot with the same name wins: %v", p)
+	}
+	if p := pool("mark", "human", "gone", nil); p != nil {
+		t.Fatalf("a card no longer in any pool: %v", p)
+	}
+	if p := pool("mark", "claude", "y", nil); p != nil {
+		t.Fatalf("not the player's side: %v", p)
+	}
+	if p := pool("haruka", "human", "y", nil); p != nil {
+		t.Fatalf("someone else's slots: %v", p)
+	}
+	if p := pool("mark", "human", "y", "saved"); p != "saved" {
+		t.Fatalf("a recorded pool is kept: %v", p)
+	}
+}
