@@ -5,7 +5,7 @@
 // Once no page has used it for a while (/healthz deprecatedLastUsed), delete it here and its server code:
 // a page still on it then gets HTTP 426, shows "new version" and reloads after the player taps OK.
 globalThis.GA_API_VERSION = 2;
-globalThis.GA_API_DEPRECATED = [1];
+globalThis.GA_API_DEPRECATED = [];
 (() => {
   "use strict";
   const send = globalThis.fetch;

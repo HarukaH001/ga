@@ -186,10 +186,10 @@ func TestResolveEffortTable(t *testing.T) {
 }
 
 func TestIsAskableKinds(t *testing.T) {
-	if !IsAskable("move") || !IsAskable("squad") || IsAskable("review") || IsAskable("nope") {
+	if !IsAskable("turn") || !IsAskable("squad") || IsAskable("review") || IsAskable("nope") {
 		t.Fatal("IsAskable broken")
 	}
-	if !IsDecisionKind("move") || !IsDecisionKind("review") || IsDecisionKind("nope") {
+	if !IsDecisionKind("turn") || !IsDecisionKind("review") || IsDecisionKind("nope") {
 		t.Fatal("IsDecisionKind broken")
 	}
 }
