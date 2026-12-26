@@ -158,3 +158,21 @@ func (s *Store) RoomSnap(code string, have int) (string, error) {
 	}
 	return snap.String, err
 }
+
+// RoomCodes: the newest rooms first, for the agent API.
+func (s *Store) RoomCodes() ([]string, error) {
+	rows, err := s.db.Query(`SELECT code FROM rooms ORDER BY created DESC LIMIT 20`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []string{}
+	for rows.Next() {
+		var code string
+		if err := rows.Scan(&code); err != nil {
+			return nil, err
+		}
+		out = append(out, code)
+	}
+	return out, rows.Err()
+}

@@ -62,7 +62,7 @@ func (s *Server) agentAPI(w http.ResponseWriter, r *http.Request, path string) {
 	switch {
 	case path == "/api/agent" || path == "/api/agent/status":
 		writeJSON(w, map[string]any{"pod": s.Pod, "remix": s.Remix, "client": s.ClientHash, "api": s.APIVer, "deprecatedLastUsed": s.deprecatedLastUsed(),
-			"routes": []string{"/api/agent/history?n=", "/api/agent/history/<id>", "/api/agent/events?game=<id>&n=", "/api/agent/audit?n=&full=<idx>", "/api/agent/decisions?n=", "/api/agent/room?code=&after="}}, 200)
+			"routes": []string{"/api/agent/history?n=", "/api/agent/history/<id>", "/api/agent/events?game=<id>&n=", "/api/agent/audit?n=&full=<idx>", "/api/agent/decisions?n=", "/api/agent/room (codes, newest first)", "/api/agent/room?code=&after="}}, 200)
 	case path == "/api/agent/history":
 		writeJSON(w, s.History.Listing(qInt(r, "n", 50, 1, 1000), ""), 200)
 	case strings.HasPrefix(path, "/api/agent/history/"):
@@ -87,6 +87,15 @@ func (s *Server) agentAPI(w http.ResponseWriter, r *http.Request, path string) {
 		}
 		writeJSON(w, evs, 200)
 	case path == "/api/agent/room": // a live online match, to debug it: clicks after n (200 at a time) and the host's snapshot
+		if q.Get("code") == "" {
+			codes, err := s.History.RoomCodes()
+			if err != nil {
+				errJSON(w, err.Error(), 500)
+				return
+			}
+			writeJSON(w, codes, 200)
+			return
+		}
 		room, err := s.History.Room(q.Get("code"))
 		if err != nil {
 			errJSON(w, err.Error(), 404)
