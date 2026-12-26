@@ -883,8 +883,8 @@
   // ---- Movement Responses. Push and Pull also end a movement (FAQ Q.41). ----
   function dxMovementResponses(unit,done){
     if(!unit?.weapons||unit.entityType){done();return;}
-    const guard=step=>next=>{if(unit.zone!=="board"){if(finishDefeatedActiveActivation(unit,"Response"))return;done();return;}step(next);};
-    dxRun([gdDetonateCharges,dxDetonateMines,dxReactiveFire,dxCowardlyReflex,dxZakuAmbush].map(step=>guard(next=>step(unit,next))),()=>{if(unit.zone!=="board"&&finishDefeatedActiveActivation(unit,"Response"))return;done();});
+    const guard=step=>next=>{if(unit.zone!=="board"){if(finishDefeatedActiveActivation(unit,"Response"))return;done();endDefeatedActivation("Response");return;}step(next);};
+    dxRun([gdDetonateCharges,dxDetonateMines,dxReactiveFire,dxCowardlyReflex,dxZakuAmbush].map(step=>guard(next=>step(unit,next))),()=>{if(unit.zone!=="board"&&finishDefeatedActiveActivation(unit,"Response"))return;done();endDefeatedActivation("Response");});
   }
   function dxDetonateMines(unit,done){
     const mines=dxMines().filter(m=>m.team!==unit.team&&E.distance(m,unit)<=1);
@@ -2184,6 +2184,16 @@
     dxClearActivation(unit);
   }
 
+  // The active unit can be defeated by something that is not its own attack or move (Rex Claws, Last Shooting, a push
+  // into it, a mine set off by an ally): end its activation once nothing else is pending.
+  function endDefeatedActivation(source){
+    if(!mode&&!aiResponsePending&&!aiEffectPending&&!claudeWaiting&&!attackResolutionBusy()&&!$("#game-modal")?.classList.contains("show"))finishDefeatedActiveActivation(activeUnit(),source);
+  }
+  function completeAttack(attacker,source,onComplete){
+    finishDefeatedActiveActivation(attacker,source);
+    onComplete?.();
+    endDefeatedActivation(source);
+  }
   function finishDefeatedActiveActivation(unit,source="Response") {
     if(!unit||unit.id!==state.activeUnitId||unit.zone!=="reserve")return false;
     state.resolvedThisTick.add(unit.id);
@@ -4402,7 +4412,7 @@
                 ],attacker,survivingDefenders[0]||surrogate,0,()=>{
                   attacker.lastAoeTargets=null;
                   renderAll();
-                  offerOmegaPsycommuMove(attacker,master,()=>offerHackingSystem(attacker,()=>{finishDefeatedActiveActivation(attacker,"Sacrificial Overload");options.onComplete?.();}));
+                  offerOmegaPsycommuMove(attacker,master,()=>offerHackingSystem(attacker,()=>completeAttack(attacker,"Sacrificial Overload",options.onComplete)));
                 });
               });
               const applyNext=()=>{
@@ -4504,7 +4514,7 @@
                           const attackerResponses=availablePostCombat(attacker,"attacker");
                           openPostCombatResponses([
                             {cards:attackerResponses,role:"attacker",responders:[attacker]}
-                          ],attacker,garrison,0,()=>offerOmegaPsycommuMove(attacker,result,()=>offerHackingSystem(attacker,()=>{finishDefeatedActiveActivation(attacker,"Sacrificial Overload");if(committedOptions.onComplete)committedOptions.onComplete();})));
+                          ],attacker,garrison,0,()=>offerOmegaPsycommuMove(attacker,result,()=>offerHackingSystem(attacker,()=>completeAttack(attacker,"Sacrificial Overload",committedOptions.onComplete))));
                         });
                       },splashPlan);
                     };
@@ -4768,7 +4778,9 @@
         }
         const result=E.rollAttack(state,attacker,defender,weapon,RND);
         lastDice=result;
-        pendingAttack={attacker,defender,weapon,result,reductions:{...(weapon.neutralizeReductionByTarget||{})},continuation:options.onComplete||null};
+        // A push after the roll can set off another attack (Iron-Blooded Tenacity): hand the first attack back when this one ends.
+        const outerAttack=pendingAttack;
+        pendingAttack={attacker,defender,weapon,result,reductions:{...(weapon.neutralizeReductionByTarget||{})},continuation:outerAttack?()=>{pendingAttack=outerAttack;options.onComplete?.();}:options.onComplete||null};
         addLog(`${attacker.name} ใช้ ${weapon.name}: ${result.hits} Hit · ${result.criticals} Critical`);
         renderAll();
         showAttackDiceRoll(result,weapon,weapon.name,()=>offerAnotherTimeline(attacker,defender,weapon,result,()=>offerNewtypeReroll(attacker,defender,weapon,result,()=>offerWeaponAfterRollEffect(attacker,defender,weapon,()=>offerCheckmateUpgrade(attacker,defender,()=>paTossAway(attacker,defender,()=>paInspiringPresence(attacker,defender,weapon,result,()=>resolveDisarmReroll(attacker,defender,weapon,result,()=>{
@@ -4827,10 +4839,7 @@
                 {cards:attackerResponses,role:"attacker",responders:[attacker]},
                 {cards:defenderResponses,role:"defender",responders:defenderResponders}
               ],attacker,defender,0,()=>{
-                offerOmegaPsycommuMove(attacker,result,()=>offerHackingSystem(attacker,()=>{
-                  finishDefeatedActiveActivation(attacker,"Combat Response");
-                  if(continuation)continuation();
-                }));
+                offerOmegaPsycommuMove(attacker,result,()=>offerHackingSystem(attacker,()=>completeAttack(attacker,"Combat Response",continuation)));
               });
             });
           };
