@@ -1,6 +1,11 @@
 package httpapi
 
-import "testing"
+import (
+	"testing"
+	"time"
+
+	"github.com/HarukaH001/ga-hangar/server/internal/history"
+)
 
 func TestRoomGuessLimit(t *testing.T) {
 	for i := 0; i < 9; i++ {
@@ -35,6 +40,9 @@ func TestRoomFlow(t *testing.T) {
 	if info["faction"] != "fed" || info["scenario"] != "" {
 		t.Fatal(info) // a scenario is only shown early when the host chose "map first"
 	}
+	if info["seat"] == "" || info["full"] != false {
+		t.Fatal("a seated player must get the seat back", info)
+	}
 	call("POST", "/api/room/setup", map[string]any{"code": code, "seat": "fed", "scenario": "s2", "setup": map[string]any{"faction": "fed"}}, 200)
 	in := func(data string, want int) {
 		call("POST", "/api/room/input", map[string]any{"code": code, "seat": "fed", "n": 1, "data": data}, want)
@@ -49,5 +57,21 @@ func TestRoomFlow(t *testing.T) {
 	}
 	if st, _, _ := f.do("GET", "/api/room?code="+code+"&seat=fed", nil, nil); st == 200 {
 		t.Fatal("a visitor without a session read the room")
+	}
+}
+
+func TestMySeat(t *testing.T) {
+	now := time.Now().Unix()
+	full := &history.Room{FedPID: "a", ZeonPID: "b", FedSeen: now, ZeonSeen: now}
+	alone := &history.Room{FedPID: "a", FedSeen: now}
+	left := &history.Room{FedPID: "a", FedSeen: now - 60}
+	both := &history.Room{FedPID: "a", ZeonPID: "a", FedSeen: now, ZeonSeen: now - 60}
+	for i, c := range []struct {
+		room      *history.Room
+		pid, want string
+	}{{full, "a", "fed"}, {full, "b", "zeon"}, {full, "c", ""}, {alone, "a", ""}, {left, "a", "fed"}, {both, "a", "zeon"}} {
+		if got := mySeat(c.room, c.pid); got != c.want {
+			t.Errorf("case %d: %q want %q", i, got, c.want)
+		}
 	}
 }

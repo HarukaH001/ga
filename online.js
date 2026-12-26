@@ -76,6 +76,7 @@
       return enter(made.code, "fed");
     }
     const info = await api(`/api/room/info?code=${code}`);
+    if (info.seat) return enter(code, info.seat);  // this player already sits here (left, or another device): straight back in
     if (info.full) throw new Error("ห้องเต็มแล้ว");
     let setup;
     if (info.mode === "cc") {
@@ -228,7 +229,7 @@
         sending = sending.then(() => api("/api/room/snap", snap)).catch(() => { /* the next activation sends another */ });
       } else queueMicrotask(compare);  // never restore from inside the activation start that called us
     },
-    left() { if (started) stop(true); },
+    left() { if (started) stop(G().over()); },
     // For tests/e2e/online-replay.spec.mjs: how many clicks this browser has sent or replayed.
     applied: () => (started && !queue.size ? count : -1),
   };

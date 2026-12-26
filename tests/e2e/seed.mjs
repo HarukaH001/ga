@@ -23,6 +23,10 @@ users[createHash("sha256").update(TOKEN).digest("hex")] = {
 users[createHash("sha256").update("e2e-owner-token-2").digest("hex")] = {
   name: "E2E Owner", role: "owner", pid: "e2eowner0001", created: "2026-12-20 09:05",
 };
+// a friend, for online matches
+users[createHash("sha256").update("e2e-friend-token").digest("hex")] = {
+  name: "E2E Friend", role: "guest", pid: "e2efriend001", created: "2026-12-20 09:10",
+};
 writeFileSync(join(cfg, "ga-access.json"), JSON.stringify({ invites: {}, users }, null, 1), { mode: 0o600 });
 
 // provider keys (fake — nothing calls out; the chain only reports hasToken/models)
