@@ -187,7 +187,7 @@
       return globalThis.GA_CLAUDE.challengerCup(true);
     }
     const claude = rec.mode === "claude" || rec.mode === "cc";
-    if (claude) api("/api/claude/newgame", {});
+    if (claude) { globalThis.GA_CLAUDE.memory = null; api("/api/claude/newgame", {}).then(r => { if (r?.memory) globalThis.GA_CLAUDE.memory = r.memory; }).catch(() => {}); }
     const ids = { fed: teamId(rec, "fed"), zeon: teamId(rec, "zeon") };
     B().setClaudeMatch(claude);
     B().setCcClock(rec.mode === "cc", rec.ccEnforce);

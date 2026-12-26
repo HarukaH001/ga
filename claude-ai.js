@@ -275,7 +275,7 @@
     const pool = { name: mine.team.name, units: mine.team.units, deck: mine.team.deck };
     const enforce = mine.extra.enforce === "on";
     let claudePool = keptPool;
-    if (keptPool) await post("/api/claude/newgame", {}); // the pool call is skipped, so reset Claude's per-game notes here
+    if (keptPool) globalThis.GA_CLAUDE.memory = (await post("/api/claude/newgame", {}))?.memory || null; // the pool call is skipped, so reset Claude's per-game notes here
     if (!claudePool) {
       ccNotice("<h2>AI is building its 4/12 pool…</h2>");
       document.body.classList.add("claude-thinking");
@@ -662,8 +662,11 @@
     try { v = JSON.parse(localStorage.getItem(STYLE_KEY) || "{}"); } catch { /* none */ }
     return v.style === "custom" ? String(v.custom || "").slice(0, 400) : STYLES[v.style] || "";
   }
+  // The opponent model goes into the game save (game.js): each of the 3 games in progress keeps its own.
+  const setAgent = s => { if (s?.provider && s.model) globalThis.GA_CLAUDE.agent = { provider: s.provider, model: s.model, effort: s.effort || "" }; };
   function withKey(fn) {
     return status().then(now => {
+      setAgent(now);
       if (now?.hasToken) fn();
       else if (now?.owner) tokenDialog(fn, now?.provider);
       else ccNotice("<h2>AI is not set up yet</h2><p>The owner has to add an AI key first.</p><form method='dialog'><button class='primary-btn'>OK</button></form>");
@@ -716,6 +719,7 @@
   setInterval(async () => {
     if (document.hidden) return; // no network wake-ups while the phone is locked or the tab is in the background
     const st = playing() ? await status() : null, g = st?.game;
+    if (playing()) setAgent(st);
     usageBadge.hidden = !st || !(g?.calls || st.chain?.length);
     document.body.classList.toggle("ga-usage-bar", !usageBadge.hidden); // reserves the strip so it never covers game buttons
     if (usageBadge.hidden) return;

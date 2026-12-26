@@ -299,11 +299,12 @@ func (s *Server) routeAPI(w http.ResponseWriter, r *http.Request, user access.Se
 		if n, ok := m["decisions"].(float64); ok {
 			decisions = int(n)
 		}
-		s.Chain.RestoreMemory(clip(plan, 800), clip(note, 300), decisions)
+		game, _ := m["game"].(string)
+		s.Chain.RestoreMemory(clip(plan, 800), clip(note, 300), decisions, clip(game, 40))
 		writeJSON(w, map[string]any{"ok": true}, 200)
 	case path == "/api/claude/newgame" && r.Method == http.MethodPost:
-		s.Chain.NewGame()
-		writeJSON(w, map[string]any{"ok": true}, 200)
+		id := s.Chain.NewGame()
+		writeJSON(w, map[string]any{"ok": true, "memory": map[string]any{"plan": "", "note": "", "decisions": 0, "game": id}}, 200)
 	case path == "/api/claude/review" && r.Method == http.MethodPost:
 		// Every game teaches the AI, including training and guest games: no role gate here.
 		m := post()

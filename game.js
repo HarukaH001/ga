@@ -1820,6 +1820,11 @@
     };
     const launch=(nextMode,factions)=>{
       if(screen.classList.contains("leaving"))return;
+      if(!savedGames().includes(null)){  // all 3 taken: the player picks the game this one replaces, or goes back
+        slotDialog("เซฟเต็ม 3 ช่อง · 3 games in progress","เลือกเกมที่จะลบเพื่อเริ่มเกมใหม่ (ลบแล้วเล่นต่อไม่ได้)<br>Pick the game to delete for the new one. It cannot be resumed.",
+          i=>{dropSlot(i);launch(nextMode,factions);},()=>showScenarioStep(nextMode,factions));
+        return;
+      }
       matchMode=nextMode;
       matchAiMode=nextMode==="ai"?selectedAiMode:"normal";
       matchFactions={...factions};
@@ -2290,7 +2295,7 @@
       state.winner=E.winnerByVp(state);
       replayBuf.push({n:(state.history||[]).length,body:packGame(),final:true});
       state.status="finished";
-      try{localStorage.removeItem(SAVE_KEY);localStorage.removeItem(TRAIN_KEY);localStorage.removeItem(REPLAY_KEY);}catch(_){/* private mode */}
+      dropSlot(gameSlot(state.startedAt));
       // Fire the post-game review before the result modal can be dismissed (the old 2 s poll
       // raced with returnToTitle clearing claudeMatch and silently skipped games).
       try{document.dispatchEvent(new CustomEvent("ga-game-finished",{detail:{state}}));}catch(_){/* old browser */}
@@ -6888,17 +6893,29 @@
 
   // ---------- Game save (CONTINUE on any device) and TRAINING (undo, snapshots) ----------
   // A checkpoint is the whole game where nothing is in flight. The latest activation-start one is the game save:
-  // localStorage ga-save-v1, which sync.js copies to the account. Training games (ticked in PLAY) also keep
+  // localStorage ga-save-v1 (slot 1; :1 and :2 = slots 2 and 3), which sync.js copies to the account. Training games (ticked in PLAY) also keep
   // the human's idle points (no menu target, move preview, modal, dice or AI call open) for UNDO, and up to 8 pinned SNAPs.
   // AI calls already made stay paid: undo skips back past the AI's activations without asking it again; it decides
   // again only when its activation comes up in the replayed game. Its carried plan/forecast go back with the checkpoint.
+  // 3 games in progress (user 2026-12-26): a game owns the slot whose save has its startedAt; a new game takes the first free one.
+  const SLOTS=3,slotKey=(key,i)=>i?`${key}:${i}`:key;
+  const savedGames=()=>Array.from({length:SLOTS},(_,i)=>savedGame(i));
+  const gameSlot=(id,list=savedGames())=>list.findIndex(s=>s&&String(s.g.state.startedAt)===String(id));
+  function dropSlot(i) {
+    if(i>=0)try{for(const key of [SAVE_KEY,TRAIN_KEY,REPLAY_KEY])localStorage.removeItem(slotKey(key,i));}catch(_){/* private mode */}
+  }
+  // Undo and replay data of a game: only next to its own save (it may have ended or been replaced while gzip ran).
+  function putExtra(key,id,text) {
+    const i=gameSlot(id);
+    if(i>=0)try{localStorage.setItem(slotKey(key,i),text);}catch(_){/* full or private mode */}
+  }
   function packGame() {
     const sides=[...new Set(Object.values(matchFactions))];
     return JSON.stringify({v:1,state,scenario:selectedScenarioId,
       match:{matchMode,matchAiMode,humanTeam,aiTeam,claudeMatch,ccClock,ccEnforce,matchFactions},
       // Custom and AI-built squads live in D, not in the state: the other device may not have them.
       teams:Object.fromEntries(sides.map(f=>[f,{team:D.teams?.[f]||null,deck:D.tacticDecks?.[f]||null,custom:D.customTeams?.[f]||null}])),
-      ai:claudeMatch?globalThis.GA_CLAUDE?.memory||null:null},packReplacer);
+      ai:claudeMatch?globalThis.GA_CLAUDE?.memory||null:null,agent:claudeMatch?globalThis.GA_CLAUDE?.agent||null:null},packReplacer);
   }
   // The position only: the clock ticks every second and log lines (UNDO/SNAP notes too) do not make a new position.
   const positionKey=()=>JSON.stringify(state,(k,v)=>k==="clock"||k==="log"||k==="history"?undefined:packReplacer(k,v));
@@ -6976,12 +6993,18 @@
     document.body.appendChild(hud);
     replayShow(0);
   }
+  let unsavedGame=0;
   function checkpoint(idle=false) {
     if(!state||state.status!=="playing"||replayMode)return;  // replay viewing must never write the real save
     const body=packGame();
     replayPush(body);
     if(online){globalThis.GA_ONLINE?.checkpoint(positionKey(),body,online.rng);return;}  // never touches the solo CONTINUE save
-    try{localStorage.setItem(SAVE_KEY,JSON.stringify({at:Date.now(),body,idle}));}catch(_){/* full or private mode */}
+    const list=savedGames(),own=gameSlot(state.startedAt,list),slot=own<0?list.indexOf(null):own;
+    if(slot<0){if(unsavedGame!==state.startedAt){unsavedGame=state.startedAt;addLog("เซฟเต็ม 3 ช่อง: เกมนี้ไม่ถูกเซฟ · All 3 save slots are taken: this game is not saved");}return;}  // filled from another device meanwhile
+    const text=JSON.stringify({at:Date.now(),body,idle}),put=()=>localStorage.setItem(slotKey(SAVE_KEY,slot),text);
+    try{put();}catch(_){  // storage full: the save matters more than this game's undo and replay data
+      try{localStorage.removeItem(slotKey(TRAIN_KEY,slot));localStorage.removeItem(slotKey(REPLAY_KEY,slot));put();}catch(_){/* full or private mode */}
+    }
     persistReplay();
     persistTraining();
   }
@@ -7006,13 +7029,13 @@
     trainWrite=trainWrite.then(async()=>{
       for(let drop=0;drop<=undo.length;drop+=5){  // too big for one synced value: oldest undo points go first
         const text=await gzipText(JSON.stringify({id,undo:undo.slice(drop),pins:snap}),"gzip");
-        if(text.length<=TRAIN_MAX){try{localStorage.setItem(TRAIN_KEY,text);}catch(_){/* full or private mode */}return;}
+        if(text.length<=TRAIN_MAX){putExtra(TRAIN_KEY,id,text);return;}
       }
     }).catch(()=>{});
   }
-  async function loadTraining(saveBody) {
+  async function loadTraining(saveBody,slot) {
     try{
-      const text=localStorage.getItem(TRAIN_KEY);if(!text)return;
+      const text=localStorage.getItem(slotKey(TRAIN_KEY,slot));if(!text)return;
       const t=JSON.parse(await gzipText(text,"gunzip")),save=JSON.parse(saveBody);
       if(t.id!==save.state.startedAt)return;  // another game's history
       undoStack=t.undo.map(e=>{
@@ -7037,17 +7060,17 @@
       // (they used to go at the 3rd try, and CONTINUE lost every die rolled before it, user 2026-12-25).
       for(let i=0;i<16;i++){
         const text=await gzipText(JSON.stringify(p),"gzip");
-        if(text.length<=REPLAY_SAVE_MAX){try{localStorage.setItem(REPLAY_KEY,text);}catch(_){/* full or private mode */}return;}
+        if(text.length<=REPLAY_SAVE_MAX){putExtra(REPLAY_KEY,p.id,text);return;}
         const r=p.replay;
         if(!p.commands.length&&!p.rand.length&&r.length<=1)break;
         p=r.length>1?{...p,replay:r.filter((_,k)=>k%2===0||k===r.length-1)}:{...p,commands:[],rand:[]};
       }
-      try{localStorage.removeItem(REPLAY_KEY);}catch(_){/* ignore */}
+      const i=gameSlot(p.id);if(i>=0)try{localStorage.removeItem(slotKey(REPLAY_KEY,i));}catch(_){/* ignore */}
     }).catch(()=>{});
   }
-  async function loadReplaySave(id) {
+  async function loadReplaySave(id,slot) {
     try{
-      const text=localStorage.getItem(REPLAY_KEY);if(!text||id==null)return false;
+      const text=localStorage.getItem(slotKey(REPLAY_KEY,slot));if(!text||id==null)return false;
       const t=JSON.parse(await gzipText(text,"gunzip"));
       if(!t||String(t.id)!==String(id)||!Array.isArray(t.replay))return false;
       replayBuf=t.replay.filter(entry=>entry&&typeof entry.body==="string");
@@ -7122,7 +7145,9 @@
     D.map=D.maps?.[selectedScenarioId]||D.map;
     ({matchMode,matchAiMode,humanTeam,aiTeam,claudeMatch,ccClock,ccEnforce,matchFactions}=snap.match);
     AIX=null;
-    if(!view&&claudeMatch&&snap.ai&&globalThis.GA_CLAUDE?.post){globalThis.GA_CLAUDE.memory=snap.ai;globalThis.GA_CLAUDE.post("/api/claude/memory",snap.ai);}
+    if(!view&&claudeMatch&&globalThis.GA_CLAUDE?.post){  // no memory saved: an empty one, never the plan of another game in progress
+      if(snap.agent)globalThis.GA_CLAUDE.agent=snap.agent;
+      const ai=globalThis.GA_CLAUDE.memory=snap.ai||{plan:"",note:""};globalThis.GA_CLAUDE.post("/api/claude/memory",ai);}
     state=snap.state;syncCardAbilities(state);
     lastDice=null;mode=null;pendingAttack=null;movementDraft=null;advanceUndo=null;losInspection={enabled:false};menuOpen=false;menuView="main";contextAnchor=null;
     const go=()=>{
@@ -7169,24 +7194,56 @@
   $("#undo-btn")?.addEventListener("click",trainingUndo);
   $("#snap-btn")?.addEventListener("click",trainingSnap);
   $("#rollback-btn")?.addEventListener("click",trainingRollback);
-  function savedGame() {
-    try{const s=JSON.parse(localStorage.getItem(SAVE_KEY)||"null");if(!s?.body)return null;const g=JSON.parse(s.body);return g?.state?.status==="playing"?{at:s.at,body:s.body,idle:!!s.idle,g}:null;}catch(_){return null;}
+  function savedGame(i) {
+    try{const s=JSON.parse(localStorage.getItem(slotKey(SAVE_KEY,i))||"null");if(!s?.body)return null;const g=JSON.parse(s.body);return g?.state?.status==="playing"?{at:s.at,body:s.body,idle:!!s.idle,g}:null;}catch(_){return null;}
   }
-  // CONTINUE on the title screen: shown while the account has a game in progress (any device).
+  function saveLabel(s) {
+    const st=s.g.state,m=s.g.match,name=f=>s.g.teams?.[f]?.team?.short||D.teams?.[f]?.short||f;
+    return `${name(m.matchFactions.fed)} ${st.vp.fed} : ${st.vp.zeon} ${name(m.matchFactions.zeon)} · P${st.phase} R${st.round}${st.training?" · TRAINING":""}`;
+  }
+  // CONTINUE on the title screen: goes on with the game in progress on the account (any device), or lists them (up to 3).
   function renderContinue() {
     const nav=$("#title-menu");if(!nav)return;
-    let btn=$("#title-continue");const s=savedGame();
-    if(!s){btn?.remove();return;}
+    let btn=$("#title-continue");const list=savedGames().filter(Boolean);
+    if(!list.length){btn?.remove();return;}
     if(!btn){btn=document.createElement("button");btn.id="title-continue";btn.type="button";btn.className="action-btn title-continue";nav.insertBefore(btn,$("#title-play")?.nextSibling||null);
-      btn.addEventListener("click",async()=>{const cur=savedGame();if(!cur||!document.body.classList.contains("title-active"))return;SFX.unlock();SFX.menuConfirm();TitleBGM.stop();
-        const restoredReplay=await loadReplaySave(cur.g.state.startedAt);
-        restoreGame(cur.body,{fromTitle:true,idle:cur.idle});
-        if(!restoredReplay){replayBuf=[];CMD.on=true;CMD.replay=false;CMD.log=[];CMD.tape=[];CMD.ti=0;}
-        if(cur.g.state.training)loadTraining(cur.body);});}
-    const st=s.g.state,name=f=>D.teams?.[f]?.short||s.g.teams?.[f]?.team?.short||f,m=s.g.match;
-    btn.textContent=`⏵ CONTINUE · เล่นต่อ — ${name(m.matchFactions.fed)} ${st.vp.fed} : ${st.vp.zeon} ${name(m.matchFactions.zeon)} · P${st.phase} R${st.round}${st.training?" · TRAINING":""}`;
+      btn.addEventListener("click",()=>{
+        const games=savedGames();
+        if(games.filter(Boolean).length>1){SFX.unlock();SFX.menuConfirm();slotDialog("CONTINUE · เล่นต่อ","เลือกเกมที่จะเล่นต่อ · Pick a game",continueGame);}
+        else continueGame(games.findIndex(Boolean));
+      });}
+    btn.textContent=list.length>1?`⏵ CONTINUE · เล่นต่อ (${list.length}/${SLOTS})`:`⏵ CONTINUE · เล่นต่อ — ${saveLabel(list[0])}`;
   }
-  addEventListener("storage",e=>{if(e.key===SAVE_KEY)renderContinue();});
+  let continuing=false;
+  async function continueGame(i) {
+    const cur=savedGame(i);if(!cur||continuing||!document.body.classList.contains("title-active"))return;
+    continuing=true;
+    try{
+      SFX.unlock();SFX.menuConfirm();TitleBGM.stop();
+      const restoredReplay=await loadReplaySave(cur.g.state.startedAt,i),ai=cur.g.match.claudeMatch&&cur.g.agent;
+      if(ai&&globalThis.GA_CLAUDE?.post)await globalThis.GA_CLAUDE.post("/api/claude/settings",ai);  // the model this game is played against; refused (no longer offered): the current one goes on
+      restoreGame(cur.body,{fromTitle:true,idle:cur.idle});
+      if(!restoredReplay){replayBuf=[];CMD.on=true;CMD.replay=false;CMD.log=[];CMD.tape=[];CMD.ti=0;}
+      if(cur.g.state.training)loadTraining(cur.body,i);
+    }finally{continuing=false;}
+  }
+  function slotDialog(title,text,pick,cancel) {
+    const d=document.createElement("dialog");d.className="home-dialog slot-dialog";d.dataset.noLocalize="";
+    d.innerHTML=`<header><h2>${title}</h2><button type="button" data-close aria-label="Close">×</button></header><p>${text}</p>`;
+    let chosen=-1;
+    savedGames().forEach((s,i)=>{
+      if(!s)return;
+      const btn=document.createElement("button"),when=document.createElement("small");btn.type="button";btn.className="action-btn";btn.dataset.slot=i;
+      when.textContent=new Date(s.at).toLocaleString([],{dateStyle:"short",timeStyle:"short"});
+      btn.append(`${i+1} · ${saveLabel(s)}`,when);
+      btn.addEventListener("click",()=>{chosen=i;d.close();});
+      d.append(btn);
+    });
+    d.querySelector("[data-close]").addEventListener("click",()=>d.close());
+    d.addEventListener("close",()=>{d.remove();if(chosen>=0)pick(chosen);else cancel?.();});
+    document.body.append(d);d.showModal();
+  }
+  addEventListener("storage",e=>{if(e.key?.startsWith(SAVE_KEY))renderContinue();});
 
   // --- Cross-device save status (sync.js drives it): one small pill in the top bar ---
   // The save (ga-save-v1) and TRAINING history follow the account; this shows what the cloud copy

@@ -124,7 +124,7 @@ def guess_players(users):
     first_guest = min((u.get("created") or "" for u in users if u.get("role") != "owner"), default="9999")
     with db() as con:
         owned = {}
-        for r in con.execute("SELECT pid,value FROM kv WHERE value IS NOT NULL AND key NOT IN ('ga-volume-v1','ga-play-v1','ga-ai-style-v1','ga-language','ga-save-v1','ga-train-v1','ga-replay-v1')"):
+        for r in con.execute("SELECT pid,value FROM kv WHERE value IS NOT NULL AND key NOT IN ('ga-volume-v1','ga-play-v1','ga-ai-style-v1','ga-language','ga-save-v1','ga-train-v1','ga-replay-v1','ga-save-v1:1','ga-train-v1:1','ga-replay-v1:1','ga-save-v1:2','ga-train-v1:2','ga-replay-v1:2')"):
             owned.setdefault(r["pid"], []).extend(_teams(r["value"]))
         rows = con.execute("SELECT id,saved,record FROM games WHERE pid IS NULL").fetchall()
     done = []
@@ -179,7 +179,7 @@ def add_events(events, limit=500):
 
 # Only these browser keys follow the account: the 5 team slots, their drafts, 3/9 picks, the Challenger Cup pool.
 # Must match SYNCED in sync.js: teams, picks and the player's settings.
-KV_KEY = re.compile(r"ga-custom-(slot|draft)-v1:[0-4]|ga-custom-pick-v1:(cc-(p[12]-)?)?[0-4]|ga-cc-pool-v1|ga-volume-v1|ga-play-v1|ga-ai-style-v1|ga-language|ga-pick-presets-v1|ga-save-v1|ga-train-v1|ga-replay-v1")
+KV_KEY = re.compile(r"ga-custom-(slot|draft)-v1:[0-4]|ga-custom-pick-v1:(cc-(p[12]-)?)?[0-4]|ga-cc-pool-v1|ga-volume-v1|ga-play-v1|ga-ai-style-v1|ga-language|ga-pick-presets-v1|ga-save-v1|ga-train-v1|ga-replay-v1|ga-(save|train|replay)-v1:[12]")
 
 
 def kv_get(pid, since=0):

@@ -493,12 +493,12 @@ func TestRestoreMemoryPersists(t *testing.T) {
 	files := testFiles(t)
 	c := NewChain(files, nil, Ollama{}, "", "")
 	c.player.Decisions = []string{"a", "b", "c"}
-	c.RestoreMemory(strings.Repeat("p", 900), strings.Repeat("n", 400), -1)
+	c.RestoreMemory(strings.Repeat("p", 900), strings.Repeat("n", 400), -1, "")
 	if len(c.player.Decisions) != 3 {
 		t.Fatalf("an old save without a count must keep the decisions: %v", c.player.Decisions)
 	}
 	// CONTINUE from an earlier save: decisions made on the abandoned branch leave the match record
-	c.RestoreMemory(strings.Repeat("p", 900), strings.Repeat("n", 400), 1)
+	c.RestoreMemory(strings.Repeat("p", 900), strings.Repeat("n", 400), 1, "")
 	if len(c.player.Decisions) != 1 || c.player.Decisions[0] != "a" {
 		t.Fatalf("decisions not rewound to the save: %v", c.player.Decisions)
 	}
@@ -576,4 +576,39 @@ func unmarshal(t *testing.T, s string) map[string]any {
 		t.Fatalf("bad fixture json: %s", s)
 	}
 	return m
+}
+
+// Three save slots: a second AI game must not mix its decisions into the first one's match record.
+func TestRestoreMemorySwapsGames(t *testing.T) {
+	files := testFiles(t)
+	c := NewChain(files, nil, Ollama{}, "", "")
+	play := func(d ...string) { c.player.Decisions = append(c.player.Decisions, d...); c.savePlayer() }
+	a := c.NewGame()
+	play("a1", "a2")
+	b := c.NewGame()
+	play("b1")
+	if a == b || len(c.player.Decisions) != 1 {
+		t.Fatalf("ids %q %q, decisions %v", a, b, c.player.Decisions)
+	}
+	c.RestoreMemory("planA", "", 2, a)
+	play("a3")
+	if got := strings.Join(c.player.Decisions, ","); got != "a1,a2,a3" || c.Plan() != "planA" {
+		t.Fatalf("game a after CONTINUE: %s, plan %q", got, c.Plan())
+	}
+	c = NewChain(files, nil, Ollama{}, "", "") // the other pod: only the shared file
+	c.RestoreMemory("", "", 1, b)
+	if got := strings.Join(c.player.Decisions, ","); got != "b1" {
+		t.Fatalf("game b after CONTINUE: %s", got)
+	}
+	c.RestoreMemory("", "", 0, "unknown")
+	if len(c.player.Decisions) != 0 {
+		t.Fatalf("an unknown game starts empty: %v", c.player.Decisions)
+	}
+	for range 20 {
+		c.NewGame()
+		play("x")
+	}
+	if len(c.player.Parked) != maxParked {
+		t.Fatalf("parked games = %d", len(c.player.Parked))
+	}
 }
