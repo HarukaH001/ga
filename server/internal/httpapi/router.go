@@ -52,15 +52,6 @@ func (s *Server) markDeprecated(v int) {
 	s.seenMu.Unlock()
 }
 
-// deprecatedSet: the deprecated versions from api-version.js; without a list, one version
-// behind current is deprecated by definition.
-func (s *Server) deprecatedSet() map[int]bool {
-	if len(s.APIDeprecated) > 0 {
-		return s.APIDeprecated
-	}
-	return map[int]bool{s.APIVer - 1: true}
-}
-
 // deprecatedLastUsed: {version: seconds since a page last used it} (the twin's healthz shape).
 func (s *Server) deprecatedLastUsed() map[string]int {
 	out := map[string]int{}
@@ -176,7 +167,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if strings.HasPrefix(path, "/api/") {
 		// API version gate (Python end_headers / ROLLOUT.md): current passes; a version in the
 		// deprecated list is still served but marked (the page reloads at a quiet moment) and its
-		// last use is counted; anything newer gets 426 (the page says "new version" and reloads).
+		// last use is counted; a retired or newer one gets 426 (the page says "new version" and reloads).
 		v := s.APIVer
 		if hv := r.Header.Get("x-ga-api"); hv != "" {
 			if n, err := strconv.Atoi(hv); err == nil {
@@ -184,11 +175,11 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		w.Header().Set("x-api-version", strconv.Itoa(s.APIVer))
-		if v > s.APIVer {
+		if v != s.APIVer && !s.APIDeprecated[v] {
 			writeJSON(w, map[string]any{"error": fmt.Sprintf("game updated: page API %d, server API %d; reload", v, s.APIVer), "api": s.APIVer}, 426)
 			return
 		}
-		if s.deprecatedSet()[v] && v != s.APIVer {
+		if v != s.APIVer {
 			w.Header().Set("x-ga-api-deprecated", strconv.Itoa(s.APIVer))
 			s.markDeprecated(v)
 		}

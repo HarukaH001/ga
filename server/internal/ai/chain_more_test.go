@@ -106,7 +106,7 @@ func lfPlay() *Use {
 }
 
 func moveDecision(pick Use, lf *Use) Decision {
-	return Decision{Kind: "move", State: map[string]any{}, Payload: map[string]any{"p": 1.0},
+	return Decision{Kind: "turn", State: map[string]any{}, Payload: map[string]any{"p": 1.0},
 		CurrentPick: pick, LastFB: lf}
 }
 
@@ -362,7 +362,7 @@ func TestSkipStateConsumeOnce(t *testing.T) {
 func TestAuditFieldNames(t *testing.T) {
 	files := testFiles(t)
 	c := NewChain(files, map[string]Provider{}, Ollama{}, "", "")
-	c.SetKind("move")
+	c.SetKind("turn")
 	defer c.SetKind("")
 	usage := map[string]int{"input": 11, "cacheWrite": 2, "cacheRead": 3, "output": 5}
 	c.Audit(Use{Provider: "openai", Model: "gpt-6.2-sol", Effort: "high"}, "sys text", "prompt text", "OUT", strings.Repeat("e", 500), 1500*time.Millisecond, 2, usage, "THINKING")
@@ -389,7 +389,7 @@ func TestAuditFieldNames(t *testing.T) {
 			t.Fatalf("audit key %q missing (Python twin writes it)", k)
 		}
 	}
-	if e["kind"] != "move" || e["try"] != float64(2) || e["provider"] != "openai" || e["effort"] != "high" {
+	if e["kind"] != "turn" || e["try"] != float64(2) || e["provider"] != "openai" || e["effort"] != "high" {
 		t.Fatalf("audit identity fields wrong: %v", e)
 	}
 	if e["ms"] != float64(1500) || e["systemChars"] != float64(len("sys text")) || e["promptChars"] != float64(len("prompt text")) {
@@ -789,11 +789,11 @@ func TestAskSuccessWritesLogs(t *testing.T) {
 	if c.Note() != "n1" || c.Plan() != "p1" || c.LastError() != "" {
 		t.Fatalf("memory not stored: note %q plan %q err %q", c.Note(), c.Plan(), c.LastError())
 	}
-	if !strings.HasPrefix(c.LastLine(), "move: ") {
+	if !strings.HasPrefix(c.LastLine(), "turn: ") {
 		t.Fatalf("last line = %q", c.LastLine())
 	}
 	b, _ := os.ReadFile(files.DecisionLog)
-	if !strings.Contains(string(b), "move: ") {
+	if !strings.Contains(string(b), "turn: ") {
 		t.Fatalf("decision log missing the answer: %q", b)
 	}
 	// the next prompt carries the stored plan/note

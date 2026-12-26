@@ -498,7 +498,7 @@ func TestAskKindValidation(t *testing.T) {
 	if code != 400 || jsonMap(t, body)["error"] != "unknown kind" {
 		t.Fatalf("bad kind: %d %s", code, body)
 	}
-	code, _, body = f.do(http.MethodPost, "/api/claude/ask", map[string]any{"kind": "move", "payload": map[string]any{}, "state": map[string]any{}}, ck(ownerToken))
+	code, _, body = f.do(http.MethodPost, "/api/claude/ask", map[string]any{"kind": "turn", "payload": map[string]any{}, "state": map[string]any{}}, ck(ownerToken))
 	if code != 200 {
 		t.Fatalf("ask without providers: %d %s", code, body)
 	}

@@ -163,7 +163,7 @@ func boot(t *testing.T) *fx {
 	}
 	srv := &Server{
 		Cfg: cfg, Access: access.New(accFile), History: hist, E2EE: keys, Chain: chain,
-		Catalog: catalog, Pod: "8092", APIVer: testAPIVer, APIOld: map[int]time.Time{},
+		Catalog: catalog, Pod: "8092", APIVer: testAPIVer, APIOld: map[int]time.Time{}, APIDeprecated: map[int]bool{testAPIVer - 1: true},
 		Remix: testRemix, ClientHash: testClient, StaticDir: staticDir,
 	}
 	ts := httptest.NewServer(srv)
@@ -425,7 +425,7 @@ func TestHealthz(t *testing.T) {
 
 // TestAPIVersionGate: the full Python gate (selftest.py:59, remote_server.py:1493-1499) —
 // current passes clean, current-1 is still served with the X-GA-API-Deprecated marker (the
-// page reloads at a quiet moment), anything newer gets 426.
+// page reloads at a quiet moment), a retired or newer one gets 426.
 func TestAPIVersionGate(t *testing.T) {
 	f := boot(t)
 	// the fixture parses like main.go's readAPIVersion
@@ -452,10 +452,12 @@ func TestAPIVersionGate(t *testing.T) {
 	if got := hdr.Get("x-ga-api-deprecated"); got != fmt.Sprint(testAPIVer) {
 		t.Fatalf("deprecated marker: got %q, want %d", got, testAPIVer)
 	}
-	// newer than the server: 426, the page says "new version" and reloads
-	code, _, _ = f.do(http.MethodGet, "/api/claude/status", nil, mergeHeaders(ck(ownerToken), map[string]string{"x-ga-api": fmt.Sprint(testAPIVer + 1)}))
-	if code != 426 {
-		t.Fatalf("newer x-ga-api: code %d, want 426", code)
+	// retired, or newer than the server: 426, the page says "new version" and reloads
+	for _, v := range []int{testAPIVer - 2, testAPIVer + 1} {
+		code, _, _ = f.do(http.MethodGet, "/api/claude/status", nil, mergeHeaders(ck(ownerToken), map[string]string{"x-ga-api": fmt.Sprint(v)}))
+		if code != 426 {
+			t.Fatalf("x-ga-api %d: code %d, want 426", v, code)
+		}
 	}
 }
 
