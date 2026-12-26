@@ -17,5 +17,14 @@ seen.delete("lap"); assert.equal(seen.size, lap); for (const v of seen.values())
 (async () => {
   const play = makeTable(), a = squads[0], b = squads[1], r = await play(a, b, "azure-fang", 5);
   assert(r[0] + r[1] > 0); assert.deepEqual(await play(a, b, "azure-fang", 5), r);
+  // League games that used to crash or stall: an attack inside another attack, and an active unit defeated by someone else's attack or mine.
+  const squad = id => squads.find(s => s.id === id);
+  for (const [x, y, seed] of [
+    ["barbatos-lupus-rex+red-comet-zaku+wing-zero-ew", "dx-ball+gundam-epyon+pa-gundam", -2113710371],
+    ["darilbalde+dx-zeong+gundam-vidar", "barbatos-lupus-rex+dx-ball+dx-gm", -940494313],
+    ["aerial+delta-plus+dx-guncannon", "aerial+dx-zaku-i+dx-zaku-minelayer", 911154424],
+    ["dx-guntank+pa-gundam+red-comet-zaku", "dx-gm+dx-gundam+pharact", 1323098673],
+    ["dx-rick-dom+dx-zaku-minelayer+unicorn-gundam", "delta-plus+dx-gundam+unicorn-gundam", 402140617],
+  ]) await play(squad(x), squad(y), "sleeping-leviathan", seed);
   console.log("PASS bot league: legal squads, full round robin, headless game");
 })().catch(e => { console.error(e); process.exit(1); });

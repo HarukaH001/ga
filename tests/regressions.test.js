@@ -15,7 +15,7 @@ function harness(factions={fed:'white-devil',zeon:'zeon'}){
   playCombatFeedback(){},closeModal(){},scheduleAiResolveMode(){},SFX:{dash(){}},isAiTeam:()=>false,
   teamMeta:()=>({short:'TEST'}),teamName:()=>'',queueHackingSystem(){},offerHackingSystem:(u,cb)=>cb?.(),
   openPostCombatResponses:(a,b,d,i,cb)=>cb?.(),offerOmegaPsycommuMove:(u,r,cb)=>cb?.(),
-  finishDefeatedActiveActivation:()=>false,appendDiceRoll:(r,i,l,cb)=>cb(),showDiceRoll:(r,l,cb)=>cb(),
+  finishDefeatedActiveActivation:()=>false,endDefeatedActivation:()=>{},appendDiceRoll:(r,i,l,cb)=>cb(),showDiceRoll:(r,l,cb)=>cb(),
   activeUnit:()=>state.units.find(u=>u.id===state.activeUnitId),
   payTimeline:(u,n)=>{E.advanceUnitTimeline(state,u,n);state.activation.timelineSpent+=n;},
   useResponse(){},inHand:()=>false,responseCardReady:()=>false,isUsed:()=>false,getTactic:()=>({id:'iron-grip'}),
@@ -41,7 +41,7 @@ function harness(factions={fed:'white-devil',zeon:'zeon'}){
  // The AI's choices all go through aiDecide; outside the invisible copy (HEADLESS) and with no AI command running (AIX) it is the built-in bot's pick.
  vm.runInContext('var HEADLESS=false,AIX=null;'+src.match(/  const aiKey=[^\n]+\n  const aiSlug=[^\n]+/)[0].replace(/const /g,'var '),c);
  c.load=(...names)=>{for(const name of names){const start=src.indexOf('  function '+name+'(');assert(start>=0,name);let end=src.indexOf('\n  function ',start+1);const asyncEnd=src.indexOf('\n  async function ',start+1);if(asyncEnd>=0&&asyncEnd<end)end=asyncEnd;vm.runInContext(src.slice(start,end),c);}};
- c.load("aiDecide","aiUpgradeChoice","uniCombatBlocked","uniScopedOptions","uniType","uniInRange","uniTargets","rolledDamage","aiRollSettled","uniReacquisition","uniOfferSynchrony","exPermet","exOfferChallenge","exLockdown","offerBeforeAttackRollTacticsCore","offerWeaponAfterRollEffectCore","onBase","exUnitId","paIs","paTossAway","paInspiringPresence","paCoordinatedPayload","paFormativeReady","paSystematicReady","paInterference","paAfterCombat","paSayla","paProtectiveShot","paCommandIssue","paUseTactic","dxIs","dxTraits","dxEF","dxZeon","dxOnBoard","dxAllies","dxOpponent","dxBlocked","dxSurrogate","dxRun","dxBack","dxDraw","dxPayTimeline","dxJudgement","dxCollisionBonus","dxColonySuppression","dxMines","dxMineSupply","dxMineVictims","dxMineCells","dxMineScore","dxDetonate","dxMineMarkup","gdCharges","vortexScenario","vortex","vortexAffects","vortexSpeed","vortexSingularity","vortexCheckNodes","vortexEndActivation","gdDetonateCharges","dxMovementResponses","dxDetonateMines","dxReactiveFire","dxCowardlyReflex","dxZakuAmbush","dxResetChallenge","dxBoldStand","dxBeforeRoll","dxAfterRoll","dxAfterCombat","dxThreePronged","dxDefeatResponse","dxVernier","dxConsumeNextAttack","dxClearActivation","dxCommand","dxUseCommand","dxMovableGarrisonCells","dxMoveGarrison","dxContest","dxAddReinforcement","dxThreeMan","dxCommandIssue","dxUseTactic");
+ c.load("completeAttack","aiDecide","aiUpgradeChoice","uniCombatBlocked","uniScopedOptions","uniType","uniInRange","uniTargets","rolledDamage","aiRollSettled","uniReacquisition","uniOfferSynchrony","exPermet","exOfferChallenge","exLockdown","offerBeforeAttackRollTacticsCore","offerWeaponAfterRollEffectCore","onBase","exUnitId","paIs","paTossAway","paInspiringPresence","paCoordinatedPayload","paFormativeReady","paSystematicReady","paInterference","paAfterCombat","paSayla","paProtectiveShot","paCommandIssue","paUseTactic","dxIs","dxTraits","dxEF","dxZeon","dxOnBoard","dxAllies","dxOpponent","dxBlocked","dxSurrogate","dxRun","dxBack","dxDraw","dxPayTimeline","dxJudgement","dxCollisionBonus","dxColonySuppression","dxMines","dxMineSupply","dxMineVictims","dxMineCells","dxMineScore","dxDetonate","dxMineMarkup","gdCharges","vortexScenario","vortex","vortexAffects","vortexSpeed","vortexSingularity","vortexCheckNodes","vortexEndActivation","gdDetonateCharges","dxMovementResponses","dxDetonateMines","dxReactiveFire","dxCowardlyReflex","dxZakuAmbush","dxResetChallenge","dxBoldStand","dxBeforeRoll","dxAfterRoll","dxAfterCombat","dxThreePronged","dxDefeatResponse","dxVernier","dxConsumeNextAttack","dxClearActivation","dxCommand","dxUseCommand","dxMovableGarrisonCells","dxMoveGarrison","dxContest","dxAddReinforcement","dxThreeMan","dxCommandIssue","dxUseTactic");
  c.unit=(id,q,r,hp)=>{const u=state.units.find(u=>u.id===id);assert(u,id);Object.assign(u,{q,r,zone:'board',hp:hp??u.maxHp});return u;};return c;
 }
 function found(name,run){try{run();console.log('✓ '+name);}catch(e){console.error('✗ '+name+'\n'+e.stack);process.exitCode=1;}}
@@ -1144,4 +1144,13 @@ found('Bot Zaku picks its Char Kick after a Dash on the opponent\'s turn, where 
  const c=harness({fed:'zeon',zeon:'rival'});c.load('afterUnitMove','resolveMovementResponses','adjacentCharKickTargets');const z=c.unit('red-comet-zaku',3,3),foe=c.unit('zaku-line',3,4);c.state.activeUnitId=foe.id;
  let asked=0;c.scheduleAiResolveMode=()=>asked++;c.isAiTeam=t=>t===z.team;c.afterUnitMove(z,'dash',()=>{},true);assert.equal(c.mode.type,'char-kick');assert.equal(asked,1);
  c.mode=null;c.isAiTeam=()=>false;c.afterUnitMove(z,'dash',()=>{},true);assert.equal(asked,1);
+});
+found('An active unit defeated by someone else\'s attack ends its activation, but not while another step is pending',()=>{
+ const c=harness({fed:'zeon',zeon:'rival'});c.load('endDefeatedActivation');const active=c.unit('red-comet-zaku',3,3),other=c.unit('zaku-line',3,4);c.state.activeUnitId=active.id;
+ const ended=[];c.finishDefeatedActiveActivation=u=>{if(u?.id!==c.state.activeUnitId||u.zone!=='reserve')return false;ended.push(u.id);return true;};
+ c.$=()=>null;c.claudeWaiting=c.aiResponsePending=c.aiEffectPending=false;c.mode=null;let busy=false;c.attackResolutionBusy=()=>busy;
+ c.completeAttack(other,'x');assert.deepEqual(ended,[]);
+ active.zone='reserve';busy=true;c.completeAttack(other,'x');assert.deepEqual(ended,[]);
+ busy=false;c.mode={type:'move'};c.completeAttack(other,'x');assert.deepEqual(ended,[]);
+ c.mode=null;let ran=0;c.completeAttack(other,'x',()=>ran++);assert.equal(ran,1);assert.deepEqual(ended,[active.id]);
 });
