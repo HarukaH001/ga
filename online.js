@@ -66,7 +66,7 @@
     const banner = $("#planned-map");
     if (banner) { banner.hidden = !scenario; banner.textContent = scenario ? `ด่าน: ${mapName(scenario)}` : ""; }
   }
-  async function open({ code, mode, timing, map, slot, pool }) {
+  async function open({ code, mode, timing, map, slot, pool, physical }) {
     stop(false);
     if (!code) {  // host
       const cc = mode === "cc", before = timing === "before";
@@ -74,7 +74,7 @@
       const team = cc ? null : await G().pickTeam();
       if (!cc && !team) return;
       // Blind timings leave the scenario open: the host picks it once the friend is in.
-      const made = await api("/api/room/create", { scenario: before ? map : "", setup: { mode, timing, ...(cc ? { pool: teamData(pool), slot } : mySetup(team)) } });
+      const made = await api("/api/room/create", { scenario: before ? map : "", setup: { mode, timing, ...(physical ? { dice: "physical" } : {}), ...(cc ? { pool: teamData(pool), slot } : mySetup(team)) } });
       return enter(made.code, "fed");
     }
     const info = await api(`/api/room/info?code=${code}`);
@@ -177,7 +177,7 @@
     remember();
     hide();
     document.body.dataset.onlineSeat = room.seat;
-    G().start({ seat: room.seat, seed: state.seed, startedAt: state.created * 1000, factions, scenario: state.scenario, clock: state.fed.mode === "cc", restore: snap ? { body: snap.body, rng: snap.rng } : null });
+    G().start({ seat: room.seat, seed: state.seed, startedAt: state.created * 1000, factions, scenario: state.scenario, clock: state.fed.mode === "cc", physical: state.fed.dice === "physical", restore: snap ? { body: snap.body, rng: snap.rng } : null });
   }
 
   async function poll() {
