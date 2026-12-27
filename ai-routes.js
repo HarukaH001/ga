@@ -551,5 +551,43 @@
     return { goals: goals.map(g => `${g.say} at ${g.q},${g.r}: yours ${list(g, true)} | enemy ${list(g, false)}`),
       bursts: bursts(s, deck, 0), burstsWith2Strength: bursts(s, deck, 2) };
   }
-  Object.assign(S, { routes, play, plan, check, gameplan });
+  // ---- timed drills (practice.js): the same played-out facts as data, for a person ----
+  function sum(s, r) {
+    const l = r.leaves.find(x => alive(me(x.state))), u = l && me(l.state), f = l && facts(l.state), nameOf = id => unitOf(s, id)?.name || id;
+    const chance = (ok) => r.leaves.reduce((n, x) => n + (ok(x.state) ? x.p : 0), 0);
+    return { cmds: r.cmds, hits: foes(s).map(e => { const hp = x => { const v = unitOf(x, e.id); return alive(v) ? v.hp : 0; }; return { id: e.id, name: e.name, hp: e.hp, vp: e.vp || 0, dies: chance(x => !hp(x)), avg: r.leaves.reduce((n, x) => n + x.p * (e.hp - hp(x.state)), 0) }; }).filter(e => e.avg > .05),
+      vp: spread(r.leaves.map(x => [x.state.vp[S.team] - s.vp[S.team], x.p]), 3).filter(([v]) => v), selfDies: chance(x => !alive(me(x))),
+      end: u && [u.q, u.r], flags: f ? f.flags.map(x => String(x).split("(")[0].replace(/^obj-/, "")) : [], die: f?.kill || 0, worst: f?.worst ? { name: nameOf(f.worst.id), weapon: f.worst.w, dmg: f.worst.dmg } : null, tl: u ? u.nextAt - me(s).nextAt : null };
+  }
+  // The best few plans that differ in target or end hex, in the order the list has them.
+  function drill(body, team) {
+    const list = plan(body, team).routes, s = S.base(), out = [], seen = new Set();
+    for (const r of list) {
+      const run = attempt(() => play(s, r.cmds)); if (!run) continue;
+      const x = sum(s, run), key = `${x.hits.map(h => h.id)}|${x.end}`; if (seen.has(key)) continue;
+      seen.add(key); out.push(x); if (out.length === 4) break;
+    }
+    return out;
+  }
+  // A person's plan: steps in the order given, {do:"mv"|"dash",q,r} {do:"atk",weapon,q,r} {do:"cmd:<id>"|"card:<id>"|"energize"|"rescue"}.
+  // A choice the person did not name (Push path, card target) is the most useful legal one. {error: index of the step that cannot be played}.
+  function answer(body, team, steps) {
+    S.load(body, team); S.team = team;
+    const s = S.base(), cmds = []; let at = s;
+    for (const [i, step] of steps.entries()) {
+      let id = step.do === "mv" || step.do === "dash" ? `${step.do}:${step.q},${step.r}` : step.do;
+      if (step.do === "atk") {
+        const here = t => { const p = [...at.units, ...at.garrisons, ...(at.rws || [])].find(x => x.id === t); return p?.q === step.q && p.r === step.r; };
+        const a = alive(me(at)) && !at.activation.actionUsed && S.at(at, u => S.attacks(u)).filter(a => !a.tactic && a.weapon.id === step.weapon && (a.aoeTargets || [a.target.id]).some(here)).sort((a, b) => b.killChance - a.killChance || b.expectedDamage - a.expectedDamage)[0];
+        if (!a) return { error: i };
+        id = `atk:${a.weapon.id}/${a.weapon.aoe ? `r${a.rotation}` : a.target.id}`;
+      }
+      const best = complete(at, id, { cover: .9 }).sort((a, b) => worth(at, b.res) - worth(at, a.res))[0];
+      if (!best) return { error: i };
+      cmds.push(best.cmd); at = likely(best.res).state;
+    }
+    if (alive(me(at)) && S.at(at, u => S.onBase(u))) return { error: -1 };
+    return attempt(() => sum(s, play(s, cmds))) || { error: steps.length - 1 };
+  }
+  Object.assign(S, { routes, play, plan, check, gameplan, drill, answer });
 })();

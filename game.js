@@ -3051,7 +3051,7 @@
     }
     const board=$("#board");
     morph(board,`<defs>${defs}</defs>${cells}${units}<g class="los-overlay-layer">${losLayer}</g><g class="engaged-overlay-layer">${engagedLayer}</g>${attackWarningLayer}`);
-    if(!board._gaClick){board._gaClick=true;board.addEventListener("click",event=>{const node=event.target.closest("[data-q]");if(node&&board.contains(node))handleHexClick(Number(node.dataset.q),Number(node.dataset.r),event);});}
+    if(!board._gaClick){board._gaClick=true;board.addEventListener("click",event=>{const node=event.target.closest("[data-q]");if(node&&board.contains(node)&&!drilling())handleHexClick(Number(node.dataset.q),Number(node.dataset.r),event);});}
   }
 
   function unitHudHtml(unit,{showAi=false}={}) {
@@ -3429,7 +3429,7 @@
     const handEl=$("#tactic-hand");
     // Self-heal: if the patched hand ever differs from state, rebuild it from scratch.
     if(handEl.querySelectorAll&&[...handEl.querySelectorAll(".tactic-card")].map(b=>b.dataset.card).join()!==hand.map(c=>c.id).join()){handEl.innerHTML=handHtml;handEl._gaNodes=new Set(handEl.childNodes);}
-    if(!handEl._gaClick&&handEl.addEventListener){handEl._gaClick=true;handEl.addEventListener("click",event=>{const card=event.target.closest("[data-card]");if(card)handleTactic(card.dataset.card);});}
+    if(!handEl._gaClick&&handEl.addEventListener){handEl._gaClick=true;handEl.addEventListener("click",event=>{const card=event.target.closest("[data-card]");if(card&&drilling())showCard(getTactic(card.dataset.card,humanTeam),"กำลังซ้อมอ่านกระดาน: ดูการ์ดได้อย่างเดียว",null);else if(card)handleTactic(card.dataset.card);});}
   }
 
   function renderLog() {
@@ -5535,6 +5535,8 @@
     mode={type:"select-garrison",unitId:unit.id,targets:new Set(targets.map(target=>E.key(target.q,target.r))),returnMenu:"main",hint:`Rescue: เลือก Garrison ฝ่ายเดียวกันภายใน Range ${range}`,callback:commit,onCancel:onComplete};menuOpen=true;renderAll();return true;
   }
 
+  // A timed drill (practice.js) is on screen: the turn is planned there, never played.
+  function drilling() { return replayMode&&!!state?.activeUnitId; }
   function handleTactic(id) {
     const unit=activeUnit();
     const owner=matchMode==="ai"?humanTeam:unit?.team;
@@ -7489,6 +7491,14 @@
     simBase.upgrades.forEach(t=>{t.type="unknown";});delete simBase.aiMind;
     return simBase;
   }
+  // A recorded board (the top of an activation) with that activation begun, as `team` sees it: the timed drills (practice.js).
+  function simStart(body,team) {
+    simLoad(body,team==="fed"?"zeon":"fed");
+    Object.assign(state,{deckListsShown:true,initialInitiativeShown:true,training:false});
+    startActivation();
+    if(activeUnit()?.team!==team)throw new Error("not this side's activation");
+    return packGame();
+  }
   if(HEADLESS) {
     const none=()=>{},now=(...a)=>{a.find(f=>typeof f==="function")?.();};
     renderAll=renderBoard=renderActions=renderHeader=closeModal=playDamageFeedback=playCombatFeedback=playResolvedAttackFeedback=queueUnitStateFx=queueObjectiveCaptureFx=playPickupFeedback=focusCameraOnUnit=none;
@@ -7510,9 +7520,13 @@
   }
   // Read-only hooks for remote-seat.js (a remote player on a LAN server).
   globalThis.GA_REPLAY_OPEN=(text,logLines)=>replayOpen(text,logLines);  // match-history's battle-report button calls this
-globalThis.GA_BRIDGE={render:()=>renderAll(),replayLog:()=>replayBuf,replaying:()=>replayMode,gzipText:(t,w)=>gzipText(t,w),replayOpen:(text,logLines)=>replayOpen(text,logLines),cmdDump:()=>({log:CMD.log.slice(),tape:CMD.tape.slice(),stopped:CMD.stopped,diceFallbacks}),cmdOn:on=>{CMD.on=!!on;if(!on){CMD.log=[];CMD.tape=[];CMD.ti=0;}},cmdReplay:record=>cmdReplayRun(record),volume:()=>({...volume}),setVolume:(kind,v)=>{volume[kind]=Math.max(0,Math.min(1,Number(v)||0));try{localStorage.setItem(VOLUME_KEY,JSON.stringify(volume));}catch(_){/* private mode */}SFX.applyVolume();BGM.applyVolume();TitleBGM.applyVolume();},state:()=>state,activeUnit,featureAt,getTactic,teamName,deckList,setClaudeMatch:on=>{claudeMatch=!!on;},setCcClock:(on,enforce)=>{ccClock=!!on;ccEnforce=!!on&&!!enforce;},setTraining:on=>{trainingNext=!!on;},claudeMatch:()=>claudeMatch,aiTeam:()=>aiTeam,matchInfo:()=>({mode:matchMode,aiMode:matchAiMode,ccClock,ccEnforce,humanTeam,aiTeam})};
+globalThis.GA_BRIDGE={
+    // practice.js: a recorded turn on screen, worked out by the invisible copy of the game
+    drill:{start:(body,team)=>aiSim("start",body,team),plans:(body,team)=>aiSim("drill",body,team),answer:(body,team,steps)=>aiSim("answer",body,team,steps),
+      show(body,first){replayLogMode=false;replayMode=true;restoreGame(body,{fromTitle:first,view:true});},exit:()=>replayExit()},
+    render:()=>renderAll(),replayLog:()=>replayBuf,replaying:()=>replayMode,gzipText:(t,w)=>gzipText(t,w),replayOpen:(text,logLines)=>replayOpen(text,logLines),cmdDump:()=>({log:CMD.log.slice(),tape:CMD.tape.slice(),stopped:CMD.stopped,diceFallbacks}),cmdOn:on=>{CMD.on=!!on;if(!on){CMD.log=[];CMD.tape=[];CMD.ti=0;}},cmdReplay:record=>cmdReplayRun(record),volume:()=>({...volume}),setVolume:(kind,v)=>{volume[kind]=Math.max(0,Math.min(1,Number(v)||0));try{localStorage.setItem(VOLUME_KEY,JSON.stringify(volume));}catch(_){/* private mode */}SFX.applyVolume();BGM.applyVolume();TitleBGM.applyVolume();},state:()=>state,activeUnit,featureAt,getTactic,teamName,deckList,setClaudeMatch:on=>{claudeMatch=!!on;},setCcClock:(on,enforce)=>{ccClock=!!on;ccEnforce=!!on&&!!enforce;},setTraining:on=>{trainingNext=!!on;},claudeMatch:()=>claudeMatch,aiTeam:()=>aiTeam,matchInfo:()=>({mode:matchMode,aiMode:matchAiMode,ccClock,ccEnforce,humanTeam,aiTeam})};
   // ai-routes.js (the list of activations offered to the AI) works on these; at(s,f) runs f with s as the current game.
-  if(HEADLESS)globalThis.GA_BRIDGE.sim={D,E,A,load:simLoad,command:simCommand,base:()=>simBase,unseen:()=>simUnseen,
+  if(HEADLESS)globalThis.GA_BRIDGE.sim={D,E,A,load:simLoad,start:simStart,command:simCommand,base:()=>simBase,unseen:()=>simUnseen,
     at:(s,f)=>{const keep=state;state=s;try{return f(activeUnit());}finally{state=keep;}},
     commands:u=>[...[u.command,u.command2].filter(a=>a&&canUseCommandAbility(u,a)).map(a=>a.id),...(u.fusionCharges>0&&!state.activation.commandUsed.fusion?["fusion"]:[])],
     cards:u=>(state.hands?.[u.team]||[]).map(id=>getTactic(id,u.team)).filter(c=>c&&c.timing==="COMMAND"&&!tacticPlayIssue(c,u,u.team)).map(c=>c.id),
