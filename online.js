@@ -15,6 +15,8 @@
   let mark = { n: -1, i: 0 };  // the last checkpoint: after how many clicks, and which one of those (the Timeline can move on with no click)
   let hashes = {}, hostSnap = null, resynced = -1, snapSeen = -1, waitSince = 0, pollTimer = 0, sending = Promise.resolve();
 
+  let diceWanted = null;    // a 3D roll waiting for the faces the other browser sends
+
   async function api(path, body) {
     // Without a time limit one request lost by a network change hangs for good, and the match with it.
     const signal = AbortSignal.timeout?.(15000);
@@ -160,7 +162,7 @@
   // ---------- match ----------
   function stop(forget) {
     clearTimeout(pollTimer);
-    room = null; started = false; preparing = false; shown = ""; count = 0; queue = new Map(); hashes = {}; mark = { n: -1, i: 0 }; hostSnap = null; resynced = -1; snapSeen = -1;
+    room = null; started = false; diceWanted = null; preparing = false; shown = ""; count = 0; queue = new Map(); hashes = {}; mark = { n: -1, i: 0 }; hostSnap = null; resynced = -1; snapSeen = -1;
     delete document.body.dataset.onlineSeat;
     bar.hidden = true;
     if (forget) remember();
@@ -224,7 +226,7 @@
     if (!hostSnap || room?.seat !== "zeon" || hostSnap.hash === resynced) return;
     const here = hashes[hostSnap.n]?.[parseInt(hostSnap.hash, 10)];
     if (!here || here === hostSnap.hash) return;
-    resynced = hostSnap.hash; count = hostSnap.n; hashes = {}; queue = new Map(); rewind(hostSnap);
+    resynced = hostSnap.hash; diceWanted = null; count = hostSnap.n; hashes = {}; queue = new Map(); rewind(hostSnap);
     G().resync(hostSnap.body, hostSnap.rng);
   }
 
@@ -238,6 +240,24 @@
         const snap = { code: room.code, seat: "fed", n: count, hash: h, rng, body };
         sending = sending.then(() => api("/api/room/snap", snap)).catch(() => { /* the next activation sends another */ });
       } else queueMicrotask(compare);  // never restore from inside the activation start that called us
+    },
+    // A 3D roll of `team`: run(faces, thrown here). It is an input of its own, right after the click that led to it. The thrower
+    // throws unless the faces are already known (a rejoin); run(null) = the room's seed rolls, when that input is something else.
+    dice(team, n, roll, run) {
+      diceWanted = () => {
+        const next = queue.get(count + 1);
+        if (!next) return;
+        diceWanted = null;
+        const ok = Array.isArray(next.dice) && next.dice.length === n && next.dice.every(f => Number.isInteger(f) && f >= 1 && f <= 10);
+        if (ok) queue.delete(++count);
+        run(ok ? next.dice : null, false);
+      };
+      diceWanted();
+      if (!diceWanted || team !== room.seat) return;
+      diceWanted = null;
+      const faces = roll();
+      send(++count, { dice: faces });
+      run(faces, true);
     },
     left() { if (started) stop(G().over()); },
     // For tests/e2e/online-replay.spec.mjs: how many clicks this browser has sent or replayed.
@@ -304,16 +324,20 @@
     if (G().busy() || queue.size) return block();  // mid-animation or still catching up: the other browser couldn't repeat it
     const hex = target.closest("#board [data-q]");
     const input = card ? { card } : hex ? { hex: [Number(hex.dataset.q), Number(hex.dataset.r)] } : locate(target);
-    if (input) send(++count, input);
+    if (!input) return;
+    if (globalThis.GA_DICE3D?.ready()) input.t = 1;
+    G().dice3d(!!input.t);
+    send(++count, input);
   }, true);
   window.addEventListener("keydown", e => { if (started && e.key === "Escape") e.stopImmediatePropagation(); }, true);
 
   setInterval(() => {
+    if (diceWanted) return diceWanted();
     const next = started && queue.get(count + 1);
     if (!next || !G().ready() || G().busy() || $("#game-modal.show[data-local]")) { waitSince = 0; return; }
     let el = next.a ? find(next) : null;
     if (!el && (next.a === "command-menu" || next.a === "unit-status")) { G().showMenu(next.s); el = find(next); }
-    if (next.a && !el) {
+    if ((next.a || next.dice) && !el) {
       waitSince ||= Date.now();
       if (Date.now() - waitSince < 10000) return;
       console.warn("online: skipped input", count + 1, next);  // the host's next snapshot repairs it
@@ -322,6 +346,7 @@
     queue.delete(++count);
     applying = true;
     try {
+      if (!next.dice) G().dice3d(!!next.t);
       if (next.card) G().card(next.card);
       else if (next.hex) G().hex(next.hex[0], next.hex[1]);
       else el?.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
