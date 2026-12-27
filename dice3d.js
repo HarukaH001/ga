@@ -3,21 +3,22 @@
 // so online games, replays and saves are the same with it on or off.
 (() => {
   "use strict";
-  const KEY = "ga-dice3d-v1";
+  const KEY = "ga-dice3d-v2";
   const OPTIONS = [
     ["power", "ความแรง · Throw", ["เบา", "กลาง", "แรง"]],
     ["tray", "ถาด · Tray", ["ถาดเรียบมุมพับ", "สักหลาดพับมุม"]],
     ["edge", "ขอบเต๋า · Edges", ["คม", "ปกติ", "มนมาก"]],
     ["gloss", "ผิวเต๋า · Finish", ["ด้าน ฝืด", "ปกติ", "มันเงา ลื่น"]],
   ];
-  const set = { on: false, power: 1, tray: 0, edge: 1, gloss: 1 };
+  const set = { on: false, power: 1, tray: 1, edge: 2, gloss: 2 };
   try {
-    const saved = JSON.parse(localStorage.getItem(KEY) || "{}");
+    // v1 had other defaults: keep only whether it was on.
+    const saved = JSON.parse(localStorage.getItem(KEY)) || { on: JSON.parse(localStorage.getItem("ga-dice3d-v1"))?.on };
     set.on = saved.on === true;
     for (const [name, , list] of OPTIONS) if (list[saved[name]]) set[name] = Number(saved[name]);
   } catch { /* defaults */ }
   let view = null, loading = null;
-  const load = () => loading ||= import("./assets/dice3d/view.js?v=1").then(v => {
+  const load = () => loading ||= import("./assets/dice3d/view.js?v=2").then(v => {
     view = v;
     v.canvas.addEventListener("webglcontextlost", () => { view = null; });  // flat dice until the page is reloaded
   });

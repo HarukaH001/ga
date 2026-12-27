@@ -9,7 +9,7 @@ canvas.className = 'dice3d-canvas'; canvas.setAttribute('aria-hidden', 'true');
 const gl = new T.WebGLRenderer({ canvas, antialias: true, alpha: true }); // throws without WebGL: dice3d.js then stays with the flat dice
 gl.shadowMap.enabled = true; gl.shadowMap.type = T.PCFSoftShadowMap;
 const scene = new T.Scene(), cam = new T.PerspectiveCamera(35, 4 / 3, 1, 100);
-cam.position.set(0, 29.5, 13); cam.lookAt(0, .6, .2);
+const VIEW = [[29.5, 13, .6], [27.5, 9.5, 3.4]]; // camera height, distance back and the height it looks at, for each tray
 scene.add(new T.HemisphereLight('#fff6ea', '#3c3a44', 1.7));
 const sun = new T.DirectionalLight('#fff', 2.4); sun.position.set(-10, 24, 6); sun.castShadow = true;
 Object.assign(sun.shadow.camera, { left: -16, right: 16, top: 16, bottom: -16 }); sun.shadow.mapSize.set(1024, 1024); sun.shadow.bias = -.001; scene.add(sun);
@@ -93,6 +93,7 @@ export function play(host, faces, options) {
   dice.forEach(d => scene.remove(d));
   scene.add(tray = once('tray' + options.tray, () => buildTray(options.tray)));
   const [solid, print] = once('die' + options.edge, () => buildDie(EDGE[options.edge]));
+  const [up, back, aim] = VIEW[options.tray]; cam.position.set(0, up, back); cam.lookAt(0, aim, .2);
   body.roughness = GLOSS[options.gloss].rough;
   dice = prints.map(p => { const d = new T.Mesh(solid, body), n = new T.Mesh(print, digits); d.castShadow = d.receiveShadow = true; n.quaternion.copy(p); d.add(n); scene.add(d); return d; });
   const w = canvas.clientWidth || 360, h = canvas.clientHeight || 270;

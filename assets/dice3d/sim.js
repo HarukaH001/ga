@@ -33,11 +33,11 @@ const superellipse = (r, p) => a => r / (Math.abs(Math.cos(a)) ** p + Math.abs(M
 export const TRAY = [
   { // shop: flat floor, six straight walls folded up at the corners
     out: poly(6, 9, 0), rim: 3.4, lean: 1.1, corners: [...Array(6)].map((_, i) => i * Math.PI / 3), friction: .65, bounce: .2, drag: 1, height: () => 0 },
-  { // event: a thick felt sheet with its corners pinched into a bowl: soft waves on the floor, curved up to the rim
-    out: superellipse(9, 3.6), rim: 3.6, lean: 1, corners: [1, 3, 5, 7].map(i => i * Math.PI / 4), friction: .8, bounce: .05, drag: 2,
+  { // event: a small square of thick felt with its corners pinched: a lumpy, pan-shaped floor and very high sides
+    out: superellipse(5.6, 5), rim: 5.6, lean: 1, corners: [1, 3, 5, 7].map(i => i * Math.PI / 4), friction: .8, bounce: .05, drag: 2,
     height(x, z) {
-      const d = Math.hypot(x, z) / this.out(Math.atan2(z, x)), up = Math.max(0, (d - .62) / .38);
-      return this.rim * Math.min(up, 1.3) ** 2.2 + .12 * Math.sin(x * .55 + 1) * Math.cos(z * .6) * Math.max(0, 1 - up);
+      const d = Math.hypot(x, z) / this.out(Math.atan2(z, x)), up = Math.max(0, (d - .72) / .28);
+      return 1.1 * d * d + (this.rim - 1.1) * Math.min(up, 1.1) ** 2 + .25 * Math.sin(x * 1.1 + 1) * Math.cos(z * 1.2 - .4) * Math.max(0, 1 - up);
     } },
 ];
 
@@ -66,16 +66,20 @@ export function throwOnce(RAPIER, n, { power, tray, edge, gloss }) {
   const solid = d => world.createCollider(d.setFriction(T.friction).setRestitution(T.bounce));
   if (tray === 0) solid(RAPIER.ColliderDesc.cuboid(20, 2, 20).setTranslation(0, -2, 0));
   else {
-    const cells = 24, size = 24, h = new Float32Array((cells + 1) ** 2);
-    for (let c = 0; c <= cells; c++) for (let r = 0; r <= cells; r++) h[c * (cells + 1) + r] = T.height((c / cells - .5) * size, (r / cells - .5) * size);
-    solid(RAPIER.ColliderDesc.heightfield(cells, cells, h, { x: size, y: 1, z: size }));
+    // Solid blocks under the sheet: a thin heightfield lets a pushed die through.
+    const cell = 1.2;
+    for (let i = -5; i < 5; i++) for (let j = -5; j < 5; j++) {
+      const p = []; for (const x of [i * cell, (i + 1) * cell]) for (const z of [j * cell, (j + 1) * cell]) p.push(x, T.height(x, z), z, x, -3, z);
+      solid(RAPIER.ColliderDesc.convexHull(new Float32Array(p)));
+    }
   }
-  // Walls: the shop tray's lean out with the leather; above both rims an unseen one keeps hard throws in.
-  const sides = tray ? 24 : 6, half = Math.PI / sides;
+  // Walls lean out with the sides of the tray; above the rim an unseen one keeps dice in.
+  const sides = tray ? 8 : 6, half = Math.PI / sides;
   for (let i = 0; i < sides; i++) {
-    const a = (2 * i + 1) * half, r = T.out(a), wall = (dist, y, hy, tilt) => solid(RAPIER.ColliderDesc.cuboid(2, hy, 9)
+    const a = (2 * i + !tray) * half, r = T.out(a), wall = (dist, y, hy, tilt) => solid(RAPIER.ColliderDesc.cuboid(2, hy, 9)
       .setTranslation(Math.cos(a) * dist, y, Math.sin(a) * dist).setRotation(qmul({ w: Math.cos(-a / 2), x: 0, y: Math.sin(-a / 2), z: 0 }, { w: Math.cos(tilt / 2), x: 0, y: 0, z: Math.sin(tilt / 2) })));
-    if (!tray) { const lean = Math.atan2(T.lean, T.rim); wall(r + T.lean / 2 + 2 * Math.cos(lean), T.rim / 2 - 2 * Math.sin(lean), 3, -lean); }
+    const lean = Math.atan2(T.lean, T.rim), foot = tray ? r - T.lean : r;
+    wall(foot + T.lean / 2 + 2 * Math.cos(lean), T.rim / 2 - 2 * Math.sin(lean), 3.5, -lean);
     wall(r + (tray ? .2 : T.lean) + 2, 32, 30, 0);
   }
   const pts = new Float32Array(shape(EDGE[edge]).verts.flat()), side = Math.ceil(Math.sqrt(n / 2)), gap = 2.15, aim = around(.3);
@@ -83,7 +87,7 @@ export function throwOnce(RAPIER, n, { power, tray, edge, gloss }) {
     const j = i % (side * side), v = P.speed * (1 + around(.15));
     const b = world.createRigidBody(RAPIER.RigidBodyDesc.dynamic().setCcdEnabled(true).setAngularDamping(T.drag).setRotation(randomQuat())
       .setTranslation((j % side - (side - 1) / 2) * gap + around(.1), T.rim + P.height - 2 + Math.floor(i / (side * side)) * gap, 4.5 - Math.floor(j / side) * gap + around(.1))
-      .setLinvel(Math.sin(aim) * v, around(P.speed * .1), -Math.cos(aim) * v).setAngvel({ x: around(P.spin) - P.spin * .5, y: around(P.spin), z: around(P.spin) }));
+      .setLinvel(Math.sin(aim) * v, around(P.speed * .1) - (tray ? v : 0), -Math.cos(aim) * v).setAngvel({ x: around(P.spin) - P.spin * .5, y: around(P.spin), z: around(P.spin) }));
     world.createCollider(RAPIER.ColliderDesc.roundConvexHull(pts, EDGE[edge]).setDensity(1.2).setFriction(G.friction).setRestitution(.45), b);
     return b;
   });

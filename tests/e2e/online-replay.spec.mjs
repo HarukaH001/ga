@@ -82,7 +82,7 @@ for (const code of GAMES) {
       page.on("console", m => { if (/skipped input/.test(m.text())) errors.push(`${seat}: ${m.text()}`); });
       await ownerSession(page);
       await page.addInitScript(([code, seat]) => localStorage.setItem("ga-online-v1", JSON.stringify({ code, seat })), [code, seat]);
-      if (DICE3D) await page.addInitScript(set => localStorage.setItem("ga-dice3d-v1", JSON.stringify(set)), { on: true, power: seat === "fed" ? 2 : 0, tray: seat === "fed" ? 0 : 1 });
+      if (DICE3D) await page.addInitScript(set => localStorage.setItem("ga-dice3d-v2", JSON.stringify(set)), { on: true, power: seat === "fed" ? 2 : 0, tray: seat === "fed" ? 0 : 1 });
       await page.goto(`/?rejoin=${code}`);
       pages[seat] = page;
     }
