@@ -84,10 +84,12 @@ const digits = new T.MeshBasicMaterial({ transparent: true, map: paint(1280, 128
 const body = new T.MeshStandardMaterial({ color: '#0c0c0e', metalness: .05, envMap: env });
 const made = {}, once = (key, fn) => made[key] ??= fn();
 
-// Throws `faces` into the tray inside `host`; returns how long it takes in ms. The last picture stays.
+// Throws n dice: see simulate() in sim.js.
+export const roll = (n, options, faces) => ({ ...simulate(RAPIER, n, options, faces), options: { ...options } });
+// Shows a throw inside `host`; returns how long it takes in ms. The last picture stays.
 let tray = null, dice = [], run = 0;
-export function play(host, faces, options) {
-  const { frames, prints } = simulate(RAPIER, faces, options), me = ++run;
+export function play(host, { frames, prints, options }) {
+  const me = ++run;
   if (canvas.parentNode !== host) host.replaceChildren(canvas);
   if (tray) scene.remove(tray);
   dice.forEach(d => scene.remove(d));

@@ -1,7 +1,6 @@
 // 3D dice physics (Rapier): a handful of d10 thrown into a tray. Units: centimetre, second.
-// The game has already drawn the faces; the throw is simulated first, then each die gets its numbers printed so that
-// the drawn face ends on top. A perfect die shaken in the hand is the same thing: which of its ten equal
-// orientations it starts in is a pure 1-in-10 draw, whatever the throw does.
+// The result is read off the dice where they come to rest. Every die starts in a random one of its ten equal orientations
+// (the same as shaking it in the hand), so each face stays a 1-in-10 chance whatever the throw or the tray does.
 export const LABEL = [9, 4, 1, 8, 5, 2, 7, 10, 3, 6]; // face k sits at angle 36k degrees, even k on the lower half; read off photos of the GA dice
 export const WIDTH = 1.6;
 const C36 = Math.cos(Math.PI / 5), Z = (1 - C36) / (1 + C36), R = Math.sqrt(1 - Z * Z);
@@ -60,7 +59,11 @@ export function printTurn(k, face) {
 // The side pointing up and how squarely (1 = level).
 export function top(q) { const up = NORMALS.map(n => rotate(q, n)[1]), best = Math.max(...up); return { k: up.indexOf(best), level: best }; }
 
-export function throwOnce(RAPIER, n, { power, tray, edge, gloss }) {
+// One throw of n dice: {faces, frames, prints, cocked}. A die that ends leaning (on a side, on another die) is picked up and
+// thrown again, like at a table, until AGAIN times, 3 s of dice or 0.3 s of work have passed; then its highest face counts.
+// faces: a result that is already known (the other player's throw, a replay); the numbers are then printed to match it.
+const AGAIN = 5;
+export function simulate(RAPIER, n, { power, tray, edge, gloss }, faces) {
   const T = TRAY[tray], P = POWER[power], G = GLOSS[gloss], world = new RAPIER.World({ x: 0, y: -981, z: 0 });
   world.timestep = 1 / 240;
   const solid = d => world.createCollider(d.setFriction(T.friction).setRestitution(T.bounce));
@@ -83,31 +86,36 @@ export function throwOnce(RAPIER, n, { power, tray, edge, gloss }) {
     wall(r + (tray ? .2 : T.lean) + 2, 32, 30, 0);
   }
   const pts = new Float32Array(shape(EDGE[edge]).verts.flat()), side = Math.ceil(Math.sqrt(n / 2)), gap = 2.15, aim = around(.3);
-  const dice = [...Array(n)].map((_, i) => {
+  const launch = (b, i) => { // i: place in the hand
     const j = i % (side * side), v = P.speed * (1 + around(.15));
-    const b = world.createRigidBody(RAPIER.RigidBodyDesc.dynamic().setCcdEnabled(true).setAngularDamping(T.drag).setRotation(randomQuat())
-      .setTranslation((j % side - (side - 1) / 2) * gap + around(.1), T.rim + P.height - 2 + Math.floor(i / (side * side)) * gap, 4.5 - Math.floor(j / side) * gap + around(.1))
-      .setLinvel(Math.sin(aim) * v, around(P.speed * .1) - (tray ? v : 0), -Math.cos(aim) * v).setAngvel({ x: around(P.spin) - P.spin * .5, y: around(P.spin), z: around(P.spin) }));
+    b.setRotation(randomQuat(), true);
+    b.setTranslation({ x: (j % side - (side - 1) / 2) * gap + around(.1), y: T.rim + P.height - 2 + Math.floor(i / (side * side)) * gap, z: 4.5 - Math.floor(j / side) * gap + around(.1) }, true);
+    b.setLinvel({ x: Math.sin(aim) * v, y: around(P.speed * .1) - (tray ? v : 0), z: -Math.cos(aim) * v }, true);
+    b.setAngvel({ x: around(P.spin) - P.spin * .5, y: around(P.spin), z: around(P.spin) }, true);
+  };
+  const dice = [...Array(n)].map((_, i) => {
+    const b = world.createRigidBody(RAPIER.RigidBodyDesc.dynamic().setCcdEnabled(true).setAngularDamping(T.drag));
     world.createCollider(RAPIER.ColliderDesc.roundConvexHull(pts, EDGE[edge]).setDensity(1.2).setFriction(G.friction).setRestitution(.45), b);
-    return b;
+    launch(b, i); return b;
   });
   const frames = []; // 60 a second: x y z qx qy qz qw for each die
   const record = () => { const f = new Float32Array(n * 7); dice.forEach((b, i) => { const p = b.translation(), q = b.rotation(); f.set([p.x, p.y, p.z, q.x, q.y, q.z, q.w], i * 7); }); frames.push(f); };
-  for (let still = 0, step = 0; still < 24 && step < 960; step++) { // at rest for 0.1 s, or 4 s
-    world.step();
-    still = dice.every(b => { const v = b.linvel(), w = b.angvel(); return Math.hypot(v.x, v.y, v.z) < .6 && Math.hypot(w.x, w.y, w.z) < .6; }) ? still + 1 : 0;
-    if (step % 4 === 0) record();
-  }
-  record(); // the pose the faces are read from
-  const up = dice.map(b => top(b.rotation())), level = Math.min(...up.map(u => u.level)), low = Math.min(...dice.map(b => b.translation().y));
-  world.free();
-  return { frames, up: up.map(u => u.k), level: low < 0 ? -1 : level };
-}
-// A leaning die would leave its number in doubt: throw the handful again and keep the most level one,
-// but never hold the phone up for long (dice leaning on each other happen on a real table too).
-export function simulate(RAPIER, faces, options) {
-  let best;
   const start = performance.now();
-  while (!(best?.level > .9 || performance.now() - start > 60)) { const t = throwOnce(RAPIER, faces.length, options); if (!best || t.level > best.level) best = t; }
-  return { frames: best.frames, level: best.level, prints: faces.map((f, i) => printTurn(best.up[i], f)) };
+  let cocked;
+  for (let round = 0; ; round++) {
+    for (let still = 0, step = 0; still < 24 && step < 960; step++) { // at rest for 0.1 s, or 4 s
+      world.step();
+      still = dice.every(b => { const v = b.linvel(), w = b.angvel(); return Math.hypot(v.x, v.y, v.z) < .6 && Math.hypot(w.x, w.y, w.z) < .6; }) ? still + 1 : 0;
+      if (step % 4 === 0) record();
+    }
+    record(); // the pose the faces are read from
+    cocked = dice.filter(b => b.translation().y < 0 || top(b.rotation()).level < .9);
+    if (!cocked.length || round >= AGAIN || frames.length > 180 || performance.now() - start > 300) break;
+    for (let i = 0; i < 12; i++) record(); // a moment to see which ones lean
+    cocked.forEach(launch);
+  }
+  const up = dice.map(b => b.rotation());
+  world.free();
+  const prints = up.map((q, i) => faces ? printTurn(top(q).k, faces[i]) : printTurn(Math.floor(Math.random() * 10), LABEL[0]));
+  return { frames, prints, cocked: cocked.length, faces: up.map((q, i) => { const h = NORMALS.map(v => rotate(q, rotate(prints[i], v))[1]); return LABEL[h.indexOf(Math.max(...h))]; }) };
 }

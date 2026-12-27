@@ -16,7 +16,7 @@
   // RND: THE one randomness source for this game. Never call Math.random directly.
   // Online match (online.js): both browsers run this same game from one seed and replay each other's clicks.
   let online=null;  // {seat:"fed"|"zeon", rng:uint32, physical:the players roll real dice}
-  let typedFaces=[];  // faces for the roll about to happen, from what the player typed (physicalDice)
+  let typedFaces=[];  // faces for the roll about to happen, from what the player typed (physicalDice) or the 3D dice (throwDice)
   function seededRandom(){ // mulberry32: its whole state is one number, so a resync can carry it
     let t=online.rng=(online.rng+0x6D2B79F5)>>>0;
     t=Math.imul(t^(t>>>15),t|1);t^=t+Math.imul(t^(t>>>7),t|61);return ((t^(t>>>14))>>>0)/4294967296;
@@ -40,7 +40,7 @@
   function RND() {
     if(SIM)return (simDie()-.5)/10;
     if(AIX)AIX.rolled=true;
-    if(typedFaces.length)return (typedFaces.shift()-.5)/10;
+    if(typedFaces.length){const v=(typedFaces.shift()-.5)/10;if(!online&&CMD.on)CMD.tape.push(v);return v;}
     if(online)return seededRandom();
     if (!CMD.on) return serverRandom();
     if (CMD.replay) {
@@ -3480,7 +3480,7 @@
   }
 
   // Online with real dice: before every roll the attacker enters how many dice gave each result, then `run` rolls exactly that.
-  // classify(face) = that face's result on each target; targets: their names. Everywhere else `run` rolls at once.
+  // classify(face) = that face's result on each target; targets: their names. Everywhere else: throwDice.
   function diceBy(attacker,targets,weapon){return face=>targets.map(t=>E.attackResultFromDice(state,attacker,t.weapons?t:{...t,upgrades:{shield:0,speed:0,strength:0},statuses:{}},weapon,[face]).results[0]);}
   function diceAs(result){return face=>[E.classifyAttackDie(face,result.accuracy,result.critFloor)];}  // dice joining a roll keep its Accuracy
   function dieText(die,outcome){return online?.physical?({critical:"C",hit:"H",split:"H"}[outcome]||"–"):die;}  // the real face was never entered
@@ -3489,8 +3489,26 @@
     for(let face=1;face<=10;face++){const results=classify(face),key=results.join(),last=kinds[kinds.length-1];if(last?.key===key)last.to=face;else kinds.push({key,results,from:face,to:face});}
     return kinds.filter(k=>k.results.some(r=>r!=="miss"));
   }
+  // 3D dice (dice3d.js): the faces the dice land on are the roll. Online the thrower's browser throws and sends the faces, the other
+  // one waits for them; state.dice3d says for each side whether its rolls come that way. Without 3D dice `run` rolls at once.
+  let diceWait=-1;  // the gameEpoch of a roll waiting for the other player's faces
+  function throwDice(team,count,run) {
+    const view=globalThis.GA_DICE3D;
+    if(SIM||(online?!state.dice3d?.[team]:(CMD.on&&CMD.replay)||!view?.ready?.())){run();return;}
+    const n=count();if(!n){run();return;}
+    const use=faces=>{typedFaces=faces?faces.slice():[];run();typedFaces=[];};
+    const roll=()=>view?.roll(n)||Array.from({length:n},()=>Math.floor(serverRandom()*10)+1);
+    if(!online){use(roll());return;}
+    const epoch=diceWait=gameEpoch;
+    globalThis.GA_ONLINE.dice(team,n,roll,(faces,mine)=>{
+      if(epoch!==gameEpoch)return;
+      diceWait=-1;if(faces&&!mine)view?.roll(n,faces);
+      use(faces);
+    });
+  }
   function physicalDice(team,label,count,classify,targets,run) {
-    const n=online?.physical?count():0;if(!n){run();return;}
+    if(!online?.physical){throwDice(team,count,run);return;}
+    const n=count();if(!n){run();return;}
     const kinds=physicalKinds(classify),picked=kinds.map(()=>0),modal=ensureModal();modal.dataset.owner=team;
     const title=k=>k.results[0]==="critical"?"CRITICAL":k.results.includes("miss")?`HIT ${targets.filter((t,i)=>k.results[i]!=="miss").map(t=>t.name||"Garrison").join(", ")}`:"HIT";
     const range=k=>k.from===k.to?k.from:`${k.from}–${k.to}`;
@@ -3704,10 +3722,12 @@
     if(isAiTeam(attacker.team)){
       const index=choices.sort((a,b)=>result.dice[a]-result.dice[b])[0];
       const previous=result.dice[index];
+      physicalDice(attacker.team,"NEWTYPE INSTINCTS",()=>1,diceAs(result),[defender],()=>{
       E.rerollAttackDie(state,attacker,defender,weapon,result,index,RND);
       const rerollView={dice:[result.dice[index]],results:[result.results[index]],hits:result.results[index]==="hit"?1:0,criticals:result.results[index]==="critical"?1:0};
       lastDice=result;addLog(`AI · Newtype Instincts: ทอยลูกที่ ${index+1} ใหม่ ${previous} → ${result.dice[index]}`);renderAll();
       showDiceRoll(rerollView,"NEWTYPE INSTINCTS",onComplete,{manualClose:!isAiTeam(attacker.team),aiRoll:isAiTeam(attacker.team)});
+      });
       return;
     }
     const modal=ensureModal();modal.dataset.owner=attacker.team;
@@ -7457,7 +7477,9 @@
   // elements differ between the two browsers (hand) or repeat (hex).
   Object.assign(globalThis.GA_ONLINE_GAME||={},{
     owner(){const m=$("#game-modal.show");return m?.dataset.owner||(mode&&modeUnit()?.team)||activeUnit()?.team||"fed";},
-    busy(){return !!(transitionBusy||attackTargetingBusy||diceAnimationTimer||diceRollInterval||activationResumeTimer);},
+    busy(){return !!(transitionBusy||attackTargetingBusy||diceAnimationTimer||diceRollInterval||activationResumeTimer||diceWait===gameEpoch);},
+    // The deciding player says with every click whether their rolls are 3D throws. Kept in the state, so a rejoin knows it too.
+    dice3d(on){const t=this.owner();if(state&&!!state.dice3d?.[t]!==on)state.dice3d={fed:false,zeon:false,...state.dice3d,[t]:on};},
     ready(){return !!state&&!document.body.classList.contains("title-active")&&!$("#title-screen.leaving");},
     over(){return state?.status!=="playing";},
     resync(body,rng){if(!online)return;online.rng=rng;restoreGame(body);},
