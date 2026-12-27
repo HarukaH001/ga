@@ -15,7 +15,8 @@
   let SIM = null, AIX = null;
   // RND: THE one randomness source for this game. Never call Math.random directly.
   // Online match (online.js): both browsers run this same game from one seed and replay each other's clicks.
-  let online=null;  // {seat:"fed"|"zeon", rng:uint32}
+  let online=null;  // {seat:"fed"|"zeon", rng:uint32, physical:the players roll real dice}
+  let typedFaces=[];  // faces for the roll about to happen, from what the player typed (physicalDice)
   function seededRandom(){ // mulberry32: its whole state is one number, so a resync can carry it
     let t=online.rng=(online.rng+0x6D2B79F5)>>>0;
     t=Math.imul(t^(t>>>15),t|1);t^=t+Math.imul(t^(t>>>7),t|61);return ((t^(t>>>14))>>>0)/4294967296;
@@ -39,6 +40,7 @@
   function RND() {
     if(SIM)return (simDie()-.5)/10;
     if(AIX)AIX.rolled=true;
+    if(typedFaces.length)return (typedFaces.shift()-.5)/10;
     if(online)return seededRandom();
     if (!CMD.on) return serverRandom();
     if (CMD.replay) {
@@ -358,8 +360,10 @@
     if((state.factions?.[attacker.team]!=="unicorn"&&!state.hands?.[attacker.team]?.includes("target-reacquisition"))||E.responsesBlocked(attacker,targets,attacker.team)||!responseCardReady(attacker.team,"target-reacquisition")||aiRollSettled(attacker,targets,weapon,result)){done();return;}
     const classifications=targets.map(t=>E.attackResultFromDice(state,attacker,t,weapon,result.dice).results);
     const choices=result.dice.map((d,i)=>i).filter(i=>classifications.every(r=>r[i]==="miss"));if(!choices.length){done();return;}
-    const card=getTactic("target-reacquisition",attacker.team),apply=indices=>{if(!indices.length){done();return;}useResponse(card);const dice=[...result.dice];indices.forEach(i=>dice[i]=Math.floor(RND()*10)+1);const fresh=E.attackResultFromDice(state,attacker,defender,weapon,dice,{criticalEffectsDisabled:result.criticalEffectsDisabled});Object.assign(result,{dice:fresh.dice,results:fresh.results,hits:fresh.hits,criticals:fresh.criticals,damage:fresh.damage,criticalBonusDamage:fresh.criticalBonusDamage});if(result.sharedThreshold)result.aoeDisplay=sharedAoeDiceDisplay(attacker,weapon,result.dice,targets);if(indices.length>=3&&state.tacticDecks[attacker.team].length){state.hands[attacker.team].push(state.tacticDecks[attacker.team].shift());addLog("Target Reacquisition: Draw 1");}lastDice=result;addLog(`Target Reacquisition: Reroll ${indices.length}`);renderAll();showDiceRoll(result,"TARGET REACQUISITION",done,{sharedThreshold:!!result.sharedThreshold,aoeDisplay:result.aoeDisplay,manualClose:!isAiTeam(attacker.team),aiRoll:isAiTeam(attacker.team)});};
-    openResponse([card],()=>{closeModal();if(isAiTeam(attacker.team)){apply(choices);return;}const selected=new Set(choices),modal=ensureModal();modal.dataset.owner=attacker.team;modal.innerHTML=`<div class="modal-card newtype-modal"><h2>Target Reacquisition</h2><p>เลือก Miss ที่ต้องการทอยใหม่</p><div class="reroll-picker">${choices.map(i=>`<button class="selected" data-reacq="${i}"><span class="die miss">${result.dice[i]}</span><small>Die ${i+1}</small></button>`).join("")}</div><div class="modal-actions"><button class="primary-btn" data-reacq-confirm>Confirm Reroll</button><button class="action-btn" data-reacq-cancel>Cancel</button></div></div>`;modal.classList.add("show");lockResolutionModal(modal);modal.querySelectorAll("[data-reacq]").forEach(b=>b.onclick=()=>{const i=Number(b.dataset.reacq);if(selected.has(i))selected.delete(i);else selected.add(i);b.classList.toggle("selected",selected.has(i));});modal.querySelector("[data-reacq-confirm]").onclick=()=>{closeModal();apply([...selected]);};modal.querySelector("[data-reacq-cancel]").onclick=()=>{closeModal();done();};},done,{attacker,defenders:targets,weapon,roll:result,misses:choices.length,damage:result.damage});
+    const card=getTactic("target-reacquisition",attacker.team),apply=indices=>{if(!indices.length){done();return;}useResponse(card);physicalDice(attacker.team,"TARGET REACQUISITION",()=>indices.length,diceBy(attacker,targets,weapon),targets,()=>{
+    const dice=[...result.dice];indices.forEach(i=>dice[i]=Math.floor(RND()*10)+1);const fresh=E.attackResultFromDice(state,attacker,defender,weapon,dice,{criticalEffectsDisabled:result.criticalEffectsDisabled});Object.assign(result,{dice:fresh.dice,results:fresh.results,hits:fresh.hits,criticals:fresh.criticals,damage:fresh.damage,criticalBonusDamage:fresh.criticalBonusDamage});if(result.sharedThreshold)result.aoeDisplay=sharedAoeDiceDisplay(attacker,weapon,result.dice,targets);if(indices.length>=3&&state.tacticDecks[attacker.team].length){state.hands[attacker.team].push(state.tacticDecks[attacker.team].shift());addLog("Target Reacquisition: Draw 1");}lastDice=result;addLog(`Target Reacquisition: Reroll ${indices.length}`);renderAll();showDiceRoll(result,"TARGET REACQUISITION",done,{sharedThreshold:!!result.sharedThreshold,aoeDisplay:result.aoeDisplay,manualClose:!isAiTeam(attacker.team),aiRoll:isAiTeam(attacker.team)});
+    });};
+    openResponse([card],()=>{closeModal();if(isAiTeam(attacker.team)){apply(choices);return;}const selected=new Set(choices),modal=ensureModal();modal.dataset.owner=attacker.team;modal.innerHTML=`<div class="modal-card newtype-modal"><h2>Target Reacquisition</h2><p>เลือก Miss ที่ต้องการทอยใหม่</p><div class="reroll-picker">${choices.map(i=>`<button class="selected" data-reacq="${i}"><span class="die miss">${dieText(result.dice[i],"miss")}</span><small>Die ${i+1}</small></button>`).join("")}</div><div class="modal-actions"><button class="primary-btn" data-reacq-confirm>Confirm Reroll</button><button class="action-btn" data-reacq-cancel>Cancel</button></div></div>`;modal.classList.add("show");lockResolutionModal(modal);modal.querySelectorAll("[data-reacq]").forEach(b=>b.onclick=()=>{const i=Number(b.dataset.reacq);if(selected.has(i))selected.delete(i);else selected.add(i);b.classList.toggle("selected",selected.has(i));});modal.querySelector("[data-reacq-confirm]").onclick=()=>{closeModal();apply([...selected]);};modal.querySelector("[data-reacq-cancel]").onclick=()=>{closeModal();done();};},done,{attacker,defenders:targets,weapon,roll:result,misses:choices.length,damage:result.damage});
   }
   function exUnitId(unit){return unit?.originalId||unit?.id;}
   function otherCardsHtml(unit){
@@ -556,13 +560,13 @@
     if(!aerial||!dice.length||(!weapon.critical||result.criticals)&&aiRollSettled(attacker,result.sharedThreshold?(attacker.lastAoeTargets||[defender]):[defender],weapon,result)){done();return;}
     let resolved=false;
     const skip=()=>{if(resolved)return;resolved=true;done();};
-    const apply=x=>{if(resolved)return;if(aerial.energy<1||!dice.includes(x)){skip();return;}resolved=true;E.setCriticalDie(state,attacker,defender,weapon,result,x.i);aerial.energy--;clearAdvanceUndo(aerial);if(result.sharedThreshold)result.aoeDisplay=sharedAoeDiceDisplay(attacker,weapon,result.dice,attacker.lastAoeTargets||[]);addLog(`Permet Burst: ${aerial.name} เปลี่ยนเต๋า ${x.d} เป็น Critical`);lastDice=result;renderAll();done();};
+    const apply=x=>{if(resolved)return;if(aerial.energy<1||!dice.includes(x)){skip();return;}resolved=true;E.setCriticalDie(state,attacker,defender,weapon,result,x.i);aerial.energy--;clearAdvanceUndo(aerial);if(result.sharedThreshold)result.aoeDisplay=sharedAoeDiceDisplay(attacker,weapon,result.dice,attacker.lastAoeTargets||[]);addLog(`Permet Burst: ${aerial.name} เปลี่ยนเต๋า ${dieText(x.d,x.result)} เป็น Critical`);lastDice=result;renderAll();done();};
     if(isAiTeam(attacker.team)){const miss=dice.find(x=>x.result==="miss"),die=miss||dice[0];aiDecide(attacker.team,"Permet Burst",[{id:"use",name:`Energy 1: turn a ${die.result} into a Critical`}],miss||(!result.criticals&&weapon.critical)?undefined:null,x=>x?apply(die):skip(),{skip:true});return;}
     exConfirmPermet(aerial,dice,apply,skip,allDice);
   }
   function exConfirmPermet(aerial,dice,apply,skip,allDice=dice){
     const modal=ensureModal();modal.dataset.owner=aerial.team;let selected=null;let closed=false;
-    modal.innerHTML=`<div class="modal-card newtype-modal permet-modal"><span class="eyebrow">RESPONSE · AFTER ATTACK ROLL</span><div class="permet-source"><img class="permet-source-icon" src="${aerial.icon||"assets/icons/icon-aerial.png"}" alt="Aerial"><div><h2>PERMET BURST</h2><p>⚡ ENERGY COST 1 · ${aerial.name}</p></div></div><div class="permet-energy"><span>Energy: <strong>${aerial.energy}</strong></span><span>After use: <strong>${aerial.energy-1}</strong></span></div><p data-permet-status aria-live="polite">Select a die to change to Critical.</p><div class="reroll-picker">${allDice.map(x=>`<button type="button" ${x.result==="critical"?'disabled title="Already Critical"':`data-permet-die="${x.i}"`} aria-pressed="false" aria-label="Die ${x.i+1}: ${x.d} (${x.result})"><span class="die ${x.result}">${x.d}</span><small>Die ${x.i+1} · ${x.result.toUpperCase()}</small></button>`).join("")}</div><div class="modal-actions"><button class="action-btn" data-permet-skip>Skip Ability</button><button class="primary-btn" data-permet-confirm disabled>Confirm</button></div></div>`;
+    modal.innerHTML=`<div class="modal-card newtype-modal permet-modal"><span class="eyebrow">RESPONSE · AFTER ATTACK ROLL</span><div class="permet-source"><img class="permet-source-icon" src="${aerial.icon||"assets/icons/icon-aerial.png"}" alt="Aerial"><div><h2>PERMET BURST</h2><p>⚡ ENERGY COST 1 · ${aerial.name}</p></div></div><div class="permet-energy"><span>Energy: <strong>${aerial.energy}</strong></span><span>After use: <strong>${aerial.energy-1}</strong></span></div><p data-permet-status aria-live="polite">Select a die to change to Critical.</p><div class="reroll-picker">${allDice.map(x=>`<button type="button" ${x.result==="critical"?'disabled title="Already Critical"':`data-permet-die="${x.i}"`} aria-pressed="false" aria-label="Die ${x.i+1}: ${dieText(x.d,x.result)} (${x.result})"><span class="die ${x.result}">${dieText(x.d,x.result)}</span><small>Die ${x.i+1} · ${x.result.toUpperCase()}</small></button>`).join("")}</div><div class="modal-actions"><button class="action-btn" data-permet-skip>Skip Ability</button><button class="primary-btn" data-permet-confirm disabled>Confirm</button></div></div>`;
     modal.classList.add("show");lockResolutionModal(modal,"[data-permet-die]");
     const confirm=modal.querySelector("[data-permet-confirm]"),buttons=modal.querySelectorAll("[data-permet-die]"),status=modal.querySelector("[data-permet-status]");
     buttons.forEach(b=>b.addEventListener("click",()=>{if(closed)return;selected=dice.find(x=>x.i===Number(b.dataset.permetDie));buttons.forEach(other=>{const active=other===b;other.classList.toggle("selected",active);other.setAttribute("aria-pressed",String(active));});confirm.disabled=!selected;status.textContent=`Die ${selected.i+1}: ${selected.d} → Critical`; }));
@@ -595,16 +599,18 @@
     if(!misses.length){done();return;}
     const apply=indices=>{
       indices=indices.slice(0,3);if(!indices.length){done();return;}
+      physicalDice(attacker.team,"INSPIRING PRESENCE",()=>indices.length,diceBy(attacker,targets,weapon),targets,()=>{
       const dice=[...result.dice];indices.forEach(i=>dice[i]=Math.floor(RND()*10)+1);
       const fresh=E.attackResultFromDice(state,attacker,defender,weapon,dice,{criticalEffectsDisabled:result.criticalEffectsDisabled});
       Object.assign(result,{dice:fresh.dice,results:fresh.results,hits:fresh.hits,criticals:fresh.criticals,damage:fresh.damage,criticalBonusDamage:fresh.criticalBonusDamage});
       if(result.sharedThreshold)result.aoeDisplay=sharedAoeDiceDisplay(attacker,weapon,result.dice,targets);
       lastDice=result;addLog(`Inspiring Presence: ${source.name} ให้ทอยใหม่ ${indices.length} ลูก`);renderAll();
       showDiceRoll(result,"INSPIRING PRESENCE",done,{sharedThreshold:!!result.sharedThreshold,aoeDisplay:result.aoeDisplay,manualClose:!isAiTeam(attacker.team),aiRoll:isAiTeam(attacker.team)});
+      });
     };
     if(isAiTeam(attacker.team)){apply(misses);return;}
     const selected=new Set(misses.slice(0,3)),modal=ensureModal();modal.dataset.owner=attacker.team;
-    const render=()=>{modal.innerHTML=`<div class="modal-card newtype-modal"><h2>Inspiring Presence</h2><p>เลือก Miss ที่ต้องการทอยใหม่ (สูงสุด 3 ลูก)</p><div class="reroll-picker">${misses.map(i=>`<button class="${selected.has(i)?"selected":""}" data-inspire="${i}"><span class="die miss">${result.dice[i]}</span><small>Die ${i+1}</small></button>`).join("")}</div><div class="modal-actions"><button class="primary-btn" data-inspire-confirm>Reroll ${selected.size}</button><button class="action-btn" data-inspire-skip>Skip</button></div></div>`;
+    const render=()=>{modal.innerHTML=`<div class="modal-card newtype-modal"><h2>Inspiring Presence</h2><p>เลือก Miss ที่ต้องการทอยใหม่ (สูงสุด 3 ลูก)</p><div class="reroll-picker">${misses.map(i=>`<button class="${selected.has(i)?"selected":""}" data-inspire="${i}"><span class="die miss">${dieText(result.dice[i],"miss")}</span><small>Die ${i+1}</small></button>`).join("")}</div><div class="modal-actions"><button class="primary-btn" data-inspire-confirm>Reroll ${selected.size}</button><button class="action-btn" data-inspire-skip>Skip</button></div></div>`;
       modal.classList.add("show");lockResolutionModal(modal);
       modal.querySelectorAll("[data-inspire]").forEach(b=>b.onclick=()=>{const i=Number(b.dataset.inspire);if(selected.has(i))selected.delete(i);else if(selected.size<3)selected.add(i);render();});
       modal.querySelector("[data-inspire-confirm]").onclick=()=>{closeModal();apply([...selected]);};
@@ -1833,9 +1839,9 @@
       leaveTitle(()=>{resetGame();if(nextMode==="ai")gameShell?.focus();});
     };
     // Online: the room fixes factions, scenario and dice; restore = {body,rng} rejoins from the host's last snapshot.
-    Object.assign(globalThis.GA_ONLINE_GAME||={},{start({seat,seed,startedAt,factions,scenario,restore,clock}){
+    Object.assign(globalThis.GA_ONLINE_GAME||={},{start({seat,seed,startedAt,factions,scenario,restore,clock,physical}){
       if(!document.body.classList.contains("title-active"))return;
-      online={seat,rng:seed>>>0,startedAt};matchMode="hotseat";matchAiMode="normal";humanTeam=null;aiTeam=null;matchFactions={...factions};
+      online={seat,rng:seed>>>0,startedAt,physical:!!physical};matchMode="hotseat";matchAiMode="normal";humanTeam=null;aiTeam=null;matchFactions={...factions};
       claudeMatch=false;ccClock=!!clock;ccEnforce=false;trainingNext=false;  // shortcut: clock shown, not enforced (each browser times its own)
       selectedScenarioId=D.maps?.[scenario]?scenario:"sleeping-leviathan";D.map=D.maps?.[selectedScenarioId]||D.map;
       factionSelect?.classList.remove("show");scenarioSelect?.classList.remove("show");
@@ -3445,7 +3451,7 @@
     $("#dice-tray").innerHTML=lastDice?lastDice.dice.map((die,i)=>{
       const sharedClass=lastDice.aoeDisplay?.dice?.[i]?.visualClass||(lastDice.results?.[i]==="critical"?"critical":"");
       const outcomeClass=lastDice.sharedThreshold?sharedClass:lastDice.results[i];
-      return `<span class="die ${outcomeClass||""}">${die}</span>`;
+      return `<span class="die ${outcomeClass||""}">${dieText(die,outcomeClass)}</span>`;
     }).join("")+(lastDice.sharedThreshold?(lastDice.aoeDisplay?.targets||[]).filter(t=>t.coraxAccuracy).map(t=>`<span class="chip rws-corax-dice">${escapeFxText(t.name)} · CORAX +${t.coraxAccuracy} ACC</span>`).join(""):lastDice.coraxAccuracy?`<span class="chip rws-corax-dice">Hold In Position · Accuracy +${lastDice.coraxAccuracy}</span>`:""):"<span class=\"chip\">ยังไม่มี Attack Roll</span>";
   }
 
@@ -3473,6 +3479,37 @@
     return `<div class="dice-target-legend" aria-label="AoE target numbers">${display.targets.map(target=>`<span><b>${target.index}</b>${escapeFxText(target.name)}${target.coraxAccuracy?` <small class="rws-corax-dice">CORAX +${target.coraxAccuracy} ACC</small>`:""}</span>`).join("")}</div>`;
   }
 
+  // Online with real dice: before every roll the attacker enters how many dice gave each result, then `run` rolls exactly that.
+  // classify(face) = that face's result on each target; targets: their names. Everywhere else `run` rolls at once.
+  function diceBy(attacker,targets,weapon){return face=>targets.map(t=>E.attackResultFromDice(state,attacker,t.weapons?t:{...t,upgrades:{shield:0,speed:0,strength:0},statuses:{}},weapon,[face]).results[0]);}
+  function diceAs(result){return face=>[E.classifyAttackDie(face,result.accuracy,result.critFloor)];}  // dice joining a roll keep its Accuracy
+  function dieText(die,outcome){return online?.physical?({critical:"C",hit:"H",split:"H"}[outcome]||"–"):die;}  // the real face was never entered
+  function physicalKinds(classify) {
+    const kinds=[];
+    for(let face=1;face<=10;face++){const results=classify(face),key=results.join(),last=kinds[kinds.length-1];if(last?.key===key)last.to=face;else kinds.push({key,results,from:face,to:face});}
+    return kinds.filter(k=>k.results.some(r=>r!=="miss"));
+  }
+  function physicalDice(team,label,count,classify,targets,run) {
+    const n=online?.physical?count():0;if(!n){run();return;}
+    const kinds=physicalKinds(classify),picked=kinds.map(()=>0),modal=ensureModal();modal.dataset.owner=team;
+    const title=k=>k.results[0]==="critical"?"CRITICAL":k.results.includes("miss")?`HIT ${targets.filter((t,i)=>k.results[i]!=="miss").map(t=>t.name||"Garrison").join(", ")}`:"HIT";
+    const range=k=>k.from===k.to?k.from:`${k.from}–${k.to}`;
+    let done=false;
+    const render=()=>{
+      const used=picked.reduce((a,b)=>a+b,0);
+      modal.innerHTML=`<div class="modal-card newtype-modal dice-entry"><span class="eyebrow">${escapeFxText(label)} · ${n}D10</span><h2>ใช้หน้าเต๋า <strong>${kinds[0].from}+</strong></h2>${kinds.map((k,i)=>`<p>${title(k)} <small>(${range(k)})</small></p><div class="dice-entry-row">${Array.from({length:n+1},(_,c)=>`<button type="button" data-die-kind="${i}" data-die-count="${c}" aria-pressed="${picked[i]===c}" ${c>n-used+picked[i]?"disabled":""}>${c}</button>`).join("")}</div>`).join("")}<div class="modal-actions"><button type="button" class="primary-btn" data-die-confirm>ยืนยัน · MISS ${n-used}</button></div></div>`;
+      modal.querySelectorAll("[data-die-kind]").forEach(b=>b.addEventListener("click",()=>{picked[Number(b.dataset.dieKind)]=Number(b.dataset.dieCount);render();}));
+      modal.querySelector("[data-die-confirm]").addEventListener("click",()=>{
+        if(done)return;done=true;closeModal();
+        addLog(`เต๋าจริง ${n} ลูก: ${kinds.map((k,i)=>`${title(k)} ${picked[i]}`).join(" · ")}`);
+        typedFaces=kinds.flatMap((k,i)=>Array(picked[i]).fill(k.from));
+        while(typedFaces.length<n)typedFaces.push(1);
+        run();
+      });
+    };
+    render();modal.classList.add("show");lockResolutionModal(modal);
+  }
+
   function diceItemHtml(die,index) {
     return `<div class="dice-result-item" data-dice-item="${index}"><div class="rolling-d10" data-index="${index}" data-final="${die}"><span class="dice-face">?</span></div><small class="dice-outcome">ROLL</small></div>`;
   }
@@ -3497,6 +3534,7 @@
   }
 
   function showDiceRoll(result, label, onComplete=()=>{}, options={}) {
+    if(online?.physical){onComplete();return;}  // rolled on the table, nothing to animate
     const sharedThreshold=!!(options.sharedThreshold||result?.sharedThreshold);
     const display=options.aoeDisplay||result?.aoeDisplay||null;
     const manualClose=!!options.manualClose;
@@ -3647,6 +3685,7 @@
     const card=getTactic("another-timeline",owner);
     const reroll=()=>{
       useResponse(card);closeModal();
+      physicalDice(owner,"ANOTHER TIMELINE",()=>result.dice.length,diceBy(attacker,[defender],weapon),[defender],()=>{
       const fresh=E.rerollAttackPool(state,attacker,defender,weapon,result,RND);
       Object.keys(result).forEach(key=>delete result[key]);
       Object.assign(result,fresh);
@@ -3654,6 +3693,7 @@
       if(pendingAttack)pendingAttack.result=result;
       addLog(`Another Timeline: ${attacker.name} ทอย Attack Dice ใหม่ทั้งชุดและใช้ผลใหม่`);
       renderAll();showAttackDiceRoll(result,weapon,"ANOTHER TIMELINE",onComplete,attacker);
+      });
     };
     openResponse([card],()=>reroll(),onComplete,{attacker,defenders:[defender],weapon,roll:result,attackRollDamage:result.damage,criticals:result.criticals,hits:result.hits,diceCount:result.dice.length});
   }
@@ -3671,14 +3711,16 @@
       return;
     }
     const modal=ensureModal();modal.dataset.owner=attacker.team;
-    modal.innerHTML=`<div class="modal-card newtype-modal"><span class="eyebrow">ONGOING // AFTER ATTACK ROLL</span><h2>Newtype Instincts</h2><p>เลือกทอยใหม่ได้ 1 ลูกเฉพาะลูกที่พลาด (Miss) หรือเก็บผลเดิมไว้</p><div class="reroll-picker">${choices.map(index=>`<button data-reroll-index="${index}" aria-label="ทอยลูกที่ ${index+1} ผล ${result.dice[index]} ใหม่"><span class="die ${result.results[index]}">${result.dice[index]}</span><small>ลูกที่ ${index+1} · REROLL</small></button>`).join("")}</div><div class="modal-actions"><button class="action-btn" id="skip-newtype">ไม่ทอยใหม่ <span>KEEP ROLL</span></button></div></div>`;
+    modal.innerHTML=`<div class="modal-card newtype-modal"><span class="eyebrow">ONGOING // AFTER ATTACK ROLL</span><h2>Newtype Instincts</h2><p>เลือกทอยใหม่ได้ 1 ลูกเฉพาะลูกที่พลาด (Miss) หรือเก็บผลเดิมไว้</p><div class="reroll-picker">${choices.map(index=>`<button data-reroll-index="${index}" aria-label="ทอยลูกที่ ${index+1} ผล ${dieText(result.dice[index],"miss")} ใหม่"><span class="die ${result.results[index]}">${dieText(result.dice[index],"miss")}</span><small>ลูกที่ ${index+1} · REROLL</small></button>`).join("")}</div><div class="modal-actions"><button class="action-btn" id="skip-newtype">ไม่ทอยใหม่ <span>KEEP ROLL</span></button></div></div>`;
     modal.classList.add("show");lockResolutionModal(modal);
     modal.querySelectorAll("[data-reroll-index]").forEach(button=>button.addEventListener("click",()=>{
       const index=Number(button.dataset.rerollIndex);const previous=result.dice[index];
+      physicalDice(attacker.team,"NEWTYPE INSTINCTS",()=>1,diceAs(result),[defender],()=>{
       E.rerollAttackDie(state,attacker,defender,weapon,result,index,RND);
       const rerollView={dice:[result.dice[index]],results:[result.results[index]],hits:result.results[index]==="hit"?1:0,criticals:result.results[index]==="critical"?1:0};
-      lastDice=result;addLog(`Newtype Instincts: Gundam ทอยลูกที่ ${index+1} ใหม่ ${previous} → ${result.dice[index]}`);closeModal();renderAll();
+      lastDice=result;addLog(`Newtype Instincts: Gundam ทอยลูกที่ ${index+1} ใหม่ ${dieText(previous,"miss")} → ${dieText(result.dice[index],result.results[index])}`);closeModal();renderAll();
       showDiceRoll(rerollView,"NEWTYPE INSTINCTS",onComplete,{manualClose:!isAiTeam(attacker.team),aiRoll:isAiTeam(attacker.team)});
+      });
     }));
     modal.querySelector("#skip-newtype").addEventListener("click",()=>{result.rerollEligible=false;closeModal();onComplete();});
   }
@@ -3686,17 +3728,20 @@
   // Rulebook p36: Disarm resolves after the attacker's other abilities in that timeframe, so callers run it after their own After Attack Roll abilities.
   function resolveDisarmReroll(attacker,defender,weapon,result,onComplete=()=>{}) {
     if(!result?.disarmedPending){onComplete();return;}
-    const before=result.dice.slice();
     const sharedTargets=result.sharedThreshold?(attacker.lastAoeTargets||[]):[];
+    const classify=sharedTargets.length?diceBy(attacker,sharedTargets,weapon):diceAs(result);
+    const before=result.dice.slice(),beforeResults=result.results.slice();
+    physicalDice(attacker.team,"DISARM",()=>attacker.statuses?.disarm?result.dice.filter((die,i)=>sharedTargets.length?classify(die).some(r=>r!=="miss"):result.results[i]!=="miss").length:0,classify,sharedTargets.length?sharedTargets:[defender],()=>{
     if(sharedTargets.length)E.resolveSharedDisarmAttack(state,attacker,sharedTargets,weapon,result,RND);
     else E.resolveDisarmAttack(state,attacker,defender,weapon,result,RND);
     if(sharedTargets.length)result.aoeDisplay=sharedAoeDiceDisplay(attacker,weapon,result.dice,sharedTargets);
     lastDice=result;
-    const changes=(result.disarmRerolled||[]).map(index=>`${before[index]}→${result.dice[index]}`);
+    const changes=(result.disarmRerolled||[]).map(index=>`${dieText(before[index],beforeResults[index])}→${dieText(result.dice[index],result.results[index])}`);
     addLog(`${attacker.name}: Disarm ${changes.length?`ทอย Hit ใหม่ ${changes.join(", ")}`:"ไม่มีผล Hit ให้ทอยใหม่"} และปิด Critical Effect ของการโจมตีนี้`);
     renderAll();
     if(changes.length)showDiceRoll(result,"DISARM",onComplete,{sharedThreshold:!!result.sharedThreshold,aoeDisplay:result.aoeDisplay,manualClose:!isAiTeam(attacker.team),aiRoll:isAiTeam(attacker.team)});
     else onComplete();
+    });
   }
 
   function handleAction(action) {
@@ -4379,11 +4424,16 @@
         return;
       }
       first=targets[0];surrogate=first.weapons?first:{...first,upgrades:{shield:0,speed:0,strength:0},statuses:{slow:false,fracture:false,disarm:false}};
-      const priorAoeExploit=attacker.aoeExploitWeakness;
-      attacker.aoeExploitWeakness=(attacker?.originalId||attacker?.id)==="gundam-epyon"&&weapon.aoe==="warEdge"&&targets.some(target=>target.weapons&&Object.values(target.statuses||{}).some(Boolean));
-      const master=E.rollAttack(state,attacker,surrogate,weapon,RND);
+      const rollShared=rng=>{
+        const priorAoeExploit=attacker.aoeExploitWeakness;
+        attacker.aoeExploitWeakness=(attacker?.originalId||attacker?.id)==="gundam-epyon"&&weapon.aoe==="warEdge"&&targets.some(target=>target.weapons&&Object.values(target.statuses||{}).some(Boolean));
+        const rolled=E.rollAttack(state,attacker,surrogate,weapon,rng);
+        attacker.aoeExploitWeakness=priorAoeExploit;
+        return rolled;
+      };
+      physicalDice(attacker.team,weapon.name,()=>rollShared(()=>0).dice.length,diceBy(attacker,targets,weapon),targets,()=>{
+      const master=rollShared(RND);
       master.sharedThreshold=true;
-      attacker.aoeExploitWeakness=priorAoeExploit;
       attacker.lastAoeTargets=targets;
       master.aoeDisplay=sharedAoeDiceDisplay(attacker,weapon,master.dice,targets);
       lastDice=master;
@@ -4450,6 +4500,7 @@
           },weapon);
         });
       }))))),{sharedThreshold:true,aoeDisplay:master.aoeDisplay,manualClose:!isAiTeam(attacker.team),aiRoll:isAiTeam(attacker.team)});
+      });
     });
   }
 
@@ -4494,6 +4545,7 @@
           return;
         }
         const surrogate={...garrison,upgrades:{shield:0,speed:0,strength:0},statuses:{slow:false,fracture:false,disarm:false}};
+        physicalDice(attacker.team,weapon.name,()=>E.rollAttack(state,attacker,surrogate,weapon,()=>0).dice.length,diceBy(attacker,[surrogate],weapon),[surrogate],()=>{
         const result=E.rollAttack(state,attacker,surrogate,weapon,RND);
         lastDice=result;
         renderAll();
@@ -4530,6 +4582,7 @@
               });
             });
           });
+        });
         });
       });
     }});
@@ -4640,9 +4693,11 @@
     if(weapon.critical==="extraDice2"&&!lastDice?.disarmedPending&&criticalEffectsActive(lastDice)&&!lastDice.extraDiceResolved){
       const previousDiceCount=lastDice.dice.length;
       lastDice.extraDiceResolved=true;
+      physicalDice(attacker.team,`${weapon.name} · EXTRA DICE`,()=>2,diceAs(lastDice),[defender],()=>{
       E.addAttackDice(state,attacker,defender,weapon,lastDice,2,RND);
       addLog(`${weapon.name} Critical: ทอยลูกเต๋าเพิ่ม 2 ลูก`);
-      renderAll();appendDiceRoll(lastDice,previousDiceCount,`${weapon.name.toUpperCase()} · EXTRA DICE`,onComplete,{manualClose:!isAiTeam(attacker.team),aiRoll:isAiTeam(attacker.team)});return;
+      renderAll();appendDiceRoll(lastDice,previousDiceCount,`${weapon.name.toUpperCase()} · EXTRA DICE`,onComplete,{manualClose:!isAiTeam(attacker.team),aiRoll:isAiTeam(attacker.team)});
+      });return;
     }
     if(weapon.effect==="shieldBreak"){
       if(defender.upgrades?.shield>0)destroyUpgradeToken(defender,"shield",weapon.name);
@@ -4781,6 +4836,7 @@
           if(committedOptions.onComplete)committedOptions.onComplete();
           return;
         }
+        physicalDice(attacker.team,weapon.name,()=>E.rollAttack(state,attacker,defender,weapon,()=>0).dice.length,diceBy(attacker,[defender],weapon),[defender],()=>{
         const result=E.rollAttack(state,attacker,defender,weapon,RND);
         lastDice=result;
         // A push after the roll can set off another attack (Iron-Blooded Tenacity): hand the first attack back when this one ends.
@@ -4791,6 +4847,7 @@
         showAttackDiceRoll(result,weapon,weapon.name,()=>offerAnotherTimeline(attacker,defender,weapon,result,()=>offerNewtypeReroll(attacker,defender,weapon,result,()=>offerWeaponAfterRollEffect(attacker,defender,weapon,()=>offerCheckmateUpgrade(attacker,defender,()=>paTossAway(attacker,defender,()=>paInspiringPresence(attacker,defender,weapon,result,()=>resolveDisarmReroll(attacker,defender,weapon,result,()=>{
           dxAfterRoll(attacker,[defender],weapon,result,()=>offerAfterAttackRollTactics(attacker,defender,weapon,result,pendingAttack.reductions,finishAttack));
         }))))))));
+        });
       });
     }});
   }
@@ -5214,6 +5271,7 @@
           if(!canContinue||returningUnit.zone!=="board"||returnTarget.zone!=="board"){
             addLog(`Return Fire · ${weapon.name}: การโจมตีจบก่อน Attack Roll`);renderAll();returnDone();return;
           }
+          physicalDice(returningUnit.team,weapon.name,()=>E.rollAttack(state,returningUnit,returnTarget,weapon,()=>0).dice.length,diceBy(returningUnit,[returnTarget],weapon),[returnTarget],()=>{
           const result=E.rollAttack(state,returningUnit,returnTarget,weapon,RND);
           result.displayOwnerTeam=returningUnit.team;
           lastDice=result;renderAll();
@@ -5254,6 +5312,7 @@
               else finishReturnFire();
             });
           }))));
+          });
         });
       };
       if(isAiTeam(tacticOwner(card))){
@@ -5317,8 +5376,8 @@
     } else if ((unit?.originalId||unit?.id)==="guncannon") {
       selectEnemy(unit,3,"Critical Shot: เลือกศัตรู",target=>{spend();applyDebuff(target,"fracture");addLog(`${target.name} ติด Fracture`);});
     } else if ((unit?.originalId||unit?.id)==="guntank") {
-      spend(); if(SIM){SIM.faces=[];simDice(5,face=>face>=9);} const dice=Array.from({length:5},()=>Math.floor(RND()*10)+1); const crit=dice.filter(x=>x>=9).length; lastDice={dice,results:dice.map(x=>x>=9?"critical":"miss"),hits:0,criticals:crit,damage:crit,accuracy:0};
-      renderAll();showDiceRoll(lastDice,"SATURATED FIRE",()=>{const targets=E.livingEnemies(state,unit).filter(x=>E.distance(unit,x)<=4&&E.hasLineOfSight(state,unit,x));const entries=targets.map(target=>({source:unit,target,amount:crit,label:"Saturated Fire"}));addLog(`Saturated Fire: ${crit} Critical — สร้าง Damage ${crit} แก่ศัตรู ${targets.length} ตัวใน Range 4 และ Line of Sight`);damageUnitsResolved(entries,()=>renderAll());},{manualClose:!isAiTeam(unit.team),aiRoll:isAiTeam(unit.team)});return;
+      spend(); if(SIM){SIM.faces=[];simDice(5,face=>face>=9);} physicalDice(unit.team,"SATURATED FIRE",()=>5,face=>[face>=9?"critical":"miss"],[],()=>{const dice=Array.from({length:5},()=>Math.floor(RND()*10)+1); const crit=dice.filter(x=>x>=9).length; lastDice={dice,results:dice.map(x=>x>=9?"critical":"miss"),hits:0,criticals:crit,damage:crit,accuracy:0};
+      renderAll();showDiceRoll(lastDice,"SATURATED FIRE",()=>{const targets=E.livingEnemies(state,unit).filter(x=>E.distance(unit,x)<=4&&E.hasLineOfSight(state,unit,x));const entries=targets.map(target=>({source:unit,target,amount:crit,label:"Saturated Fire"}));addLog(`Saturated Fire: ${crit} Critical — สร้าง Damage ${crit} แก่ศัตรู ${targets.length} ตัวใน Range 4 และ Line of Sight`);damageUnitsResolved(entries,()=>renderAll());},{manualClose:!isAiTeam(unit.team),aiRoll:isAiTeam(unit.team)});});return;
     } else if ((unit?.originalId||unit?.id)==="chars-zaku") {
       beginAttack(unit.weapons[0],{free:true,onDeclare:spend});
     }

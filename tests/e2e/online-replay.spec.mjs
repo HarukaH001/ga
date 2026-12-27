@@ -3,6 +3,8 @@
 // screen replays them, and after every click both screens must show the same game and the same popup.
 // Run it before merging any change to game.js or online.js (about 20 minutes, so it is off unless asked for):
 //   ONLINE_REPLAY=1 npx playwright test online-replay --project=desktop
+//   ONLINE_DICE=physical: the same clicks in a real-dice room, every roll typed in with made-up counts. The game drifts
+//   away from the recording, so many clicks no longer fit; both screens must still agree after each one.
 // ONLINE_GAMES=4025 one game · ONLINE_LIMIT=60 first 60 clicks · ONLINE_CHAOS=0 no reloads.
 import { test, expect, devices } from "@playwright/test";
 import { readFileSync } from "node:fs";
@@ -10,6 +12,7 @@ import { ownerSession } from "./helpers.mjs";
 
 const GAMES = (process.env.ONLINE_GAMES || "4025,7887").split(",");
 const CHAOS = Number(process.env.ONLINE_CHAOS ?? 40);   // reload one screen every N clicks (0 = never)
+const PHYSICAL = process.env.ONLINE_DICE === "physical";
 const LIMIT = Number(process.env.ONLINE_LIMIT || 1e9);
 const load = code => JSON.parse(readFileSync(new URL(`../online-games/${code}.json`, import.meta.url)));
 
@@ -66,7 +69,9 @@ test.skip(!process.env.ONLINE_REPLAY, "long: set ONLINE_REPLAY=1");
 for (const code of GAMES) {
   test(`online match ${code}: both screens stay the same`, async ({ browser, baseURL }, info) => {
     test.setTimeout(30 * 60_000);
-    const game = load(code), room = fakeRoom(game), errors = [], pages = {};
+    const game = load(code);
+    if (PHYSICAL) game.fed_setup.dice = "physical";
+    const room = fakeRoom(game), errors = [], pages = {};
     for (const seat of ["fed", "zeon"]) {
       const context = await browser.newContext({ ...devices["Pixel 7"], baseURL, reducedMotion: "reduce" });
       const page = await context.newPage();
@@ -82,15 +87,36 @@ for (const code of GAMES) {
     const settle = async n => { await Promise.all([idle(pages.fed, n), idle(pages.zeon, n)]); };
     await settle(0);
 
-    let used = 0;
+    let used = 0, rolls = 0;
+    const tap = async (actor, selector) => {
+      const sent = room.inputs.length;
+      await actor.evaluate(s => document.querySelector(`#game-modal.show ${s}`)?.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true })), selector);
+      await expect.poll(() => room.inputs.length, { timeout: 3000 }).toBeGreaterThan(sent);
+    };
+    const pick = (k, r) => `[data-die-kind="${k}"]:not(:disabled):nth-child(${2 + r % 2})`;
+    // Real dice: the attacker types a result for each roll on the way, and the roll must come out exactly like that.
+    const typeDice = async () => {
+      for (let guard = 0; guard < 10; guard++) {
+        await settle(room.inputs.length);
+        const actor = pages[(await look(pages.fed)).turn], at = await actor.evaluate(() => { const m = document.querySelector("#game-modal.show .dice-entry"); return m && { text: m.textContent, kinds: m.querySelectorAll(".dice-entry-row").length }; });
+        if (!at) return;
+        if (!rolls) await info.attach("dice-entry", { body: await actor.screenshot(), contentType: "image/png" });
+        rolls++;
+        for (let k = 0; k < at.kinds; k++) if ((rolls + k) % 2) if (await actor.evaluate(s => !!document.querySelector(s), pick(k, rolls))) await tap(actor, pick(k, rolls));
+        const want = await actor.evaluate(() => [...document.querySelectorAll('.dice-entry [aria-pressed="true"]')].reduce((a, b) => a + Number(b.textContent), 0));
+        await tap(actor, "[data-die-confirm]");
+        console.log(`${code} roll ${rolls}: ${at.text.slice(0, 160)} -> ${want}: ${await actor.evaluate(() => GA_BRIDGE.state().log.slice(0, 3).join(" | "))}`);
+      }
+    };
     const unplayable = [];
     for (const [index, raw] of game.inputs.slice(0, LIMIT).entries()) {
-      const input = JSON.parse(raw), sent = room.inputs.length;
-      const [fed] = await both();
-      const actor = pages[fed.turn];
+      const input = JSON.parse(raw);
       // A recording made by older code can hold a click this code no longer offers: count it, don't fail on it.
-      let played = false;
-      for (let attempt = 0; attempt < 10 && !played; attempt++) {
+      let played = false, actor;
+      if (PHYSICAL) { if (input.a === "dice-roll-overlay") continue; await typeDice(); }
+      actor = pages[(await look(pages.fed)).turn];
+      const sent = room.inputs.length;
+      for (let attempt = 0; attempt < (PHYSICAL ? 3 : 10) && !played; attempt++) {
         if (await click(actor, input)) {
           try { await expect.poll(() => room.inputs.length, { timeout: 1000 }).toBeGreaterThan(sent); played = true; } catch { /* blocked: busy */ }
         } else await actor.waitForTimeout(300);
@@ -99,7 +125,7 @@ for (const code of GAMES) {
       if (played && await actor.evaluate(() => { const el = document.querySelector('#confirm-pick,#push-confirm,#command-menu [data-menu-action="confirm-ability"],#command-menu [data-menu-action="confirm-ability2"],#command-menu [data-menu-action="confirm-rescue"],#command-menu [data-menu-action="confirm-fusion-charges"],#command-menu [data-menu-action="confirm-end"]'); el?.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true })); return !!el; })) {
         await expect.poll(() => room.inputs.length, { timeout: 3000 }).toBeGreaterThan(sent + 1);
       }
-      if (!played) { unplayable.push(index + 1); if (unplayable.length > 30) break; continue; }
+      if (!played) { unplayable.push(index + 1); if (unplayable.length > (PHYSICAL ? 400 : 30)) break; continue; }
       used++;
       if (CHAOS && used % CHAOS === 0) {  // a player reloads: the screen rebuilds from the host's snapshot
         const seat = used % (CHAOS * 2) ? "zeon" : "fed";
@@ -121,8 +147,9 @@ for (const code of GAMES) {
         throw new Error(`screens differ after click ${index + 1} ${raw}\n${diff.join("\n") || e.message}\n${errors.join("\n")}\nunplayable: ${unplayable}`);
       }
     }
-    console.log(`${code}: ${used}/${game.inputs.length} recorded clicks played, ${unplayable.length} unplayable ${unplayable.slice(0, 20)}`);
+    console.log(`${code}: ${used}/${game.inputs.length} recorded clicks played, ${unplayable.length} unplayable ${unplayable.slice(0, 20)}${PHYSICAL ? `, ${rolls} rolls typed` : ""}`);
     expect(errors).toEqual([]);
-    expect(used).toBeGreaterThan(Math.min(LIMIT, game.inputs.length) * 0.5);
+    if (PHYSICAL) expect(rolls).toBeGreaterThan(3);
+    else expect(used).toBeGreaterThan(Math.min(LIMIT, game.inputs.length) * 0.5);
   });
 }

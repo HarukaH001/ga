@@ -120,6 +120,7 @@
       ["after", "BLIND PICK", "ล็อกทีมก่อน แล้วค่อยเปิดด่าน"]], pref.mapTiming))}
       ${pref.mapTiming === "before" ? row("ด่าน", tiles("map", [...scenarios(), ["random", "🎲 สุ่ม", "RANDOM"]], pref.map)) : ""}
       ${row("🎲 สุ่มจาก", `<div class="home-map-pool">${scenarios().map(([v, l]) => `<label class="home-check"><input type="checkbox" data-map-pool value="${esc(v)}" ${mapPool().includes(v) ? "checked" : ""}> ${l}</label>`).join("")}</div>`)}`;
+    if (online && !joining) html += `<h3>ลูกเต๋า · Dice</h3>${tiles("dice", [["game", "เกมทอยให้", ""], ["physical", "ทอยเต๋าจริง", "กรอกว่าติดกี่ลูก คริกี่ลูก ใช้ทั้งสองฝั่ง"]], pref.dice || "game")}`;
     if (!online) html += `<h3>โหมดฝึก · Training</h3><label class="home-check home-check-training"><input type="checkbox" data-training ${pref.training ? "checked" : ""}> TRAINING: ย้อนการกระทำ (UNDO), ปักหมุด SNAP แล้ว ROLLBACK ได้ · ไม่นับในประวัติแข่ง</label>`;
     html += `<p class="home-msg" aria-live="polite"></p><div class="home-actions"><button type="button" class="action-btn" data-team>TEAM · จัดทีม</button><button type="button" class="primary-btn" data-go>${joining ? "เข้าห้อง ›" : "เลือกทีม ›"}</button></div>`;
     let n = 0;
@@ -172,7 +173,7 @@
       if (join && !/^\d{4}$/.test(joinCode.trim())) { msg.textContent = "รหัสห้องคือเลข 4 ตัว"; return; }
       if (!join && pref.mode === "cc" && !pool) { msg.textContent = "สร้างทีม 4/12 ใน TEAM ก่อน"; return; }
       play.close();
-      return globalThis.GA_ONLINE.open({ code: join ? joinCode.trim() : "", mode: pref.mode === "cc" ? "cc" : "std", timing: pref.mapTiming, map, slot: Number(pref.p1), pool });
+      return globalThis.GA_ONLINE.open({ code: join ? joinCode.trim() : "", mode: pref.mode === "cc" ? "cc" : "std", timing: pref.mapTiming, map, slot: Number(pref.p1), pool, physical: pref.dice === "physical" });
     }
     if (pref.mode === "cc" && (pref.p1 === null || pref.p2 === null)) { msg.textContent = "สร้างทีม 4/12 ใน TEAM ก่อน"; return; }
     const cc = { map, slot: Number(pref.p1), p1: Number(pref.p1), p2: Number(pref.p2), enforce: pref.enforce, keepAi: pref.aiPool === "keep" };
