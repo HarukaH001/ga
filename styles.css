@@ -3387,3 +3387,11 @@ body:has(#attack-declared:not(:empty)) .overlay.show { padding-top: calc(62px + 
 .zone-piles button:disabled{opacity:.45;cursor:default}
 .discard-view div{display:flex;flex-wrap:wrap;gap:8px}
 .discard-view img{width:min(150px,28vw);aspect-ratio:5/7;object-fit:cover}
+
+/* Online with real dice: enter how many dice hit / crit */
+.dice-entry h2 strong{font-size:1.8em;color:#ffd65a}
+.dice-entry p{margin:12px 0 4px}
+.dice-entry-row{display:flex;flex-wrap:wrap;justify-content:center;gap:6px}
+.dice-entry-row button{min-width:44px;min-height:44px;font:inherit;font-weight:800;color:#dff5ff;background:#071522;border:1px solid #54758c;border-radius:6px;cursor:pointer}
+.dice-entry-row button[aria-pressed="true"]{background:#ffd65a;color:#101722;border-color:#ffd65a}
+.dice-entry-row button:disabled{opacity:.3;cursor:default}

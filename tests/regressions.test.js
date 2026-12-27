@@ -15,13 +15,16 @@ function harness(factions={fed:'white-devil',zeon:'zeon'}){
   playCombatFeedback(){},closeModal(){},scheduleAiResolveMode(){},SFX:{dash(){}},isAiTeam:()=>false,
   teamMeta:()=>({short:'TEST'}),teamName:()=>'',queueHackingSystem(){},offerHackingSystem:(u,cb)=>cb?.(),
   openPostCombatResponses:(a,b,d,i,cb)=>cb?.(),offerOmegaPsycommuMove:(u,r,cb)=>cb?.(),
-  finishDefeatedActiveActivation:()=>false,endDefeatedActivation:()=>{},appendDiceRoll:(r,i,l,cb)=>cb(),showDiceRoll:(r,l,cb)=>cb(),
+  finishDefeatedActiveActivation:()=>false,endDefeatedActivation:()=>{},appendDiceRoll:(r,i,l,cb)=>{c.checkDice();cb();},showDiceRoll:(r,l,cb)=>{c.checkDice();cb();},
+  checkDice(){const a=c.diceAsked;c.diceAsked=null;if(a?.used)assert.equal(a.used,a.n,a.label);},
   activeUnit:()=>state.units.find(u=>u.id===state.activeUnitId),
   payTimeline:(u,n)=>{E.advanceUnitTimeline(state,u,n);state.activation.timelineSpent+=n;},
   useResponse(){},inHand:()=>false,responseCardReady:()=>false,isUsed:()=>false,getTactic:()=>({id:'iron-grip'}),
   canUseCommandAbility:()=>true,markCommandAbilityUsed(){},markCommand(){},
   grantUpgrade:(u,k,n)=>u.upgrades[k]+=n,
   showCard(){},offerNewtypeReroll:(a,b,w,r,cb)=>cb(),offerAnotherTimeline:(a,b,w,r,cb)=>cb(),
+  // Online real dice asks for count() results before each roll: that must be exactly how many dice the roll then uses.
+  physicalDice(team,label,count,classify,targets,run){const n=count();if(n)assert(c.physicalKinds(classify).length,label);c.diceAsked={label,n,used:0};run();},
   resolveDisarmReroll:(a,b,w,r,cb)=>{E.resolveDisarmAttack(state,a,b,w,r,()=>.9);cb();},
   showAttackDiceRoll:(r,w,l,cb)=>cb(),offerFederationShield:(a,b,w,r,d,cb)=>cb(),
   resolveSplashDamage:(a,t,w,r,d,cb)=>{cb?.({units:[],garrisons:[]});return {units:[],garrisons:[]};},availablePostCombat:()=>[],
@@ -37,10 +40,11 @@ function harness(factions={fed:'white-devil',zeon:'zeon'}){
  // RND/cmdRecord are defined INSIDE the context so their Math binds to the context's Math,
  // which the tests override for deterministic rerolls (the game's slices now route all
  // randomness through RND — user 2026-12-20 command recording).
- vm.runInContext('this.RND=function(){return Math.random();};this.cmdRecord=function(){};this.declareAttack=function(){};this.CMD={on:false,replay:false,log:[],tape:[],ti:0,ci:0,cmds:[]};', c);
+ vm.runInContext('this.RND=function(){if(this.diceAsked)this.diceAsked.used++;return Math.random();}.bind(this);this.cmdRecord=function(){};this.declareAttack=function(){};this.CMD={on:false,replay:false,log:[],tape:[],ti:0,ci:0,cmds:[]};', c);
  // The AI's choices all go through aiDecide; outside the invisible copy (HEADLESS) and with no AI command running (AIX) it is the built-in bot's pick.
  vm.runInContext('var HEADLESS=false,AIX=null;'+src.match(/  const aiKey=[^\n]+\n  const aiSlug=[^\n]+/)[0].replace(/const /g,'var '),c);
  c.load=(...names)=>{for(const name of names){const start=src.indexOf('  function '+name+'(');assert(start>=0,name);let end=src.indexOf('\n  function ',start+1);const asyncEnd=src.indexOf('\n  async function ',start+1);if(asyncEnd>=0&&asyncEnd<end)end=asyncEnd;vm.runInContext(src.slice(start,end),c);}};
+ c.load("physicalKinds","diceBy","diceAs","dieText");
  c.load("completeAttack","aiDecide","aiUpgradeChoice","uniCombatBlocked","uniScopedOptions","uniType","uniInRange","uniTargets","rolledDamage","aiRollSettled","uniReacquisition","uniOfferSynchrony","exPermet","exOfferChallenge","exLockdown","offerBeforeAttackRollTacticsCore","offerWeaponAfterRollEffectCore","onBase","exUnitId","paIs","paTossAway","paInspiringPresence","paCoordinatedPayload","paFormativeReady","paSystematicReady","paInterference","paAfterCombat","paSayla","paProtectiveShot","paCommandIssue","paUseTactic","dxIs","dxTraits","dxEF","dxZeon","dxOnBoard","dxAllies","dxOpponent","dxBlocked","dxSurrogate","dxRun","dxBack","dxDraw","dxPayTimeline","dxJudgement","dxCollisionBonus","dxColonySuppression","dxMines","dxMineSupply","dxMineVictims","dxMineCells","dxMineScore","dxDetonate","dxMineMarkup","gdCharges","vortexScenario","vortex","vortexAffects","vortexSpeed","vortexSingularity","vortexCheckNodes","vortexEndActivation","gdDetonateCharges","dxMovementResponses","dxDetonateMines","dxReactiveFire","dxCowardlyReflex","dxZakuAmbush","dxResetChallenge","dxBoldStand","dxBeforeRoll","dxAfterRoll","dxAfterCombat","dxThreePronged","dxDefeatResponse","dxVernier","dxConsumeNextAttack","dxClearActivation","dxCommand","dxUseCommand","dxMovableGarrisonCells","dxMoveGarrison","dxContest","dxAddReinforcement","dxThreeMan","dxCommandIssue","dxUseTactic");
  c.unit=(id,q,r,hp)=>{const u=state.units.find(u=>u.id===id);assert(u,id);Object.assign(u,{q,r,zone:'board',hp:hp??u.maxHp});return u;};return c;
 }
@@ -1153,4 +1157,23 @@ found('An active unit defeated by someone else\'s attack ends its activation, bu
  active.zone='reserve';busy=true;c.completeAttack(other,'x');assert.deepEqual(ended,[]);
  busy=false;c.mode={type:'move'};c.completeAttack(other,'x');assert.deepEqual(ended,[]);
  c.mode=null;let ran=0;c.completeAttack(other,'x',()=>ran++);assert.equal(ran,1);assert.deepEqual(ended,[active.id]);
+});
+found('Online real dice: each group of faces with one result is one row, split by target when an AoE needs different faces',()=>{
+ const c=harness();
+ const rows=(...acc)=>JSON.parse(JSON.stringify(c.physicalKinds(f=>acc.map(a=>E.classifyAttackDie(f,a,9))))).map(k=>`${k.from}-${k.to} ${k.key}`);
+ assert.deepEqual(rows(0),['4-8 hit','9-10 critical']);
+ assert.deepEqual(rows(3),['2-8 hit','9-10 critical']);
+ assert.deepEqual(rows(-6),['9-10 critical']);
+ assert.deepEqual(rows(0,-1),['4-4 hit,miss','5-8 hit,hit','9-10 critical,critical']);
+});
+
+found('Online real dice asks for the right number of dice on a Disarm reroll, single and AoE',()=>{
+ for(const shared of [false,true]){
+  const c=harness({fed:'fed',zeon:'zeon'});c.load('resolveDisarmReroll','sharedAoeDiceDisplay');
+  const a=c.unit('gundam',0,0),d=c.unit('zaku-enforcer',0,1),w=a.weapons[0];a.statuses.disarm=true;
+  const r=E.rollAttack(c.state,a,d,w,()=>.95);r.dice[0]=1;r.results[0]='miss';r.sharedThreshold=shared;a.lastAoeTargets=[d];
+  let asked=null;const check=c.checkDice;c.checkDice=()=>{asked={...c.diceAsked};check();};let done=0;
+  c.resolveDisarmReroll(a,d,w,r,()=>done++);
+  assert.equal(done,1);assert.equal(asked.label,'DISARM');assert.equal(asked.n,r.dice.length-1);assert.equal(asked.used,asked.n);
+ }
 });
