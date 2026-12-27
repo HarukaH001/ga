@@ -121,6 +121,7 @@
       ${pref.mapTiming === "before" ? row("ด่าน", tiles("map", [...scenarios(), ["random", "🎲 สุ่ม", "RANDOM"]], pref.map)) : ""}
       ${row("🎲 สุ่มจาก", `<div class="home-map-pool">${scenarios().map(([v, l]) => `<label class="home-check"><input type="checkbox" data-map-pool value="${esc(v)}" ${mapPool().includes(v) ? "checked" : ""}> ${l}</label>`).join("")}</div>`)}`;
     if (online && !joining) html += `<h3>ลูกเต๋า · Dice</h3>${tiles("dice", [["game", "เกมทอยให้", ""], ["physical", "ทอยเต๋าจริง", "กรอกว่าติดกี่ลูก คริกี่ลูก ใช้ทั้งสองฝั่ง"]], pref.dice || "game")}`;
+    if (!(online && !joining && pref.dice === "physical")) html += `<h3>เต๋า 3D · 3D Dice</h3><label class="home-check"><input type="checkbox" data-dice3d ${globalThis.GA_DICE3D?.on() ? "checked" : ""}> ทอยเป็นเต๋า 3D กลิ้งในถาด</label><button type="button" class="action-btn" data-dice3d-set>ตั้งค่าเต๋า</button>`;
     if (!online) html += `<h3>โหมดฝึก · Training</h3><label class="home-check home-check-training"><input type="checkbox" data-training ${pref.training ? "checked" : ""}> TRAINING: ย้อนการกระทำ (UNDO), ปักหมุด SNAP แล้ว ROLLBACK ได้ · ไม่นับในประวัติแข่ง</label>`;
     html += `<p class="home-msg" aria-live="polite"></p><div class="home-actions"><button type="button" class="action-btn" data-team>TEAM · จัดทีม</button><button type="button" class="primary-btn" data-go>${joining ? "เข้าห้อง ›" : "เลือกทีม ›"}</button></div>`;
     let n = 0;
@@ -130,6 +131,7 @@
   play.addEventListener("click", e => {
     if (e.target.closest("[data-close]")) return play.close();
     if (e.target.closest("[data-team]")) { play.close(); return $("#title-team-builder")?.click(); }
+    if (e.target.closest("[data-dice3d-set]")) return globalThis.GA_DICE3D.open(renderPlay);
     if (e.target.closest("[data-go]")) return go();
     if (e.target.closest("[data-rejoin]")) { play.close(); return globalThis.GA_ONLINE.rejoin(); }
     const tile = e.target.closest(".home-tile"), group = tile?.closest("[data-pick]")?.dataset.pick;
@@ -149,6 +151,7 @@
   });
   play.addEventListener("change", e => {
     if (e.target.matches("[data-enforce]")) { pref.enforce = e.target.checked; save(); }
+    if (e.target.matches("[data-dice3d]")) globalThis.GA_DICE3D.turn(e.target.checked);
     if (e.target.matches("[data-training]")) { pref.training = e.target.checked; save(); }
     if (e.target.matches("[data-map-pool]")) {
       const ticked = [...play.querySelectorAll("[data-map-pool]:checked")].map(c => c.value);

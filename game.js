@@ -3560,7 +3560,7 @@
     const closeButton=overlay.querySelector(".dice-roll-close");
     const okButton=overlay.querySelector(".dice-roll-ok");
     const reduced=window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
-    const rollTime=reduced?80:850;
+    const rollTime=reduced?80:globalThis.GA_DICE3D?.play(overlay,result.dice)??850;
     const holdTime=(reduced?220:700)+(options.aiRoll?1000:0);
     const epoch=gameEpoch;
     let completed=false;
@@ -3628,7 +3628,7 @@
     if(oldClose)oldClose.disabled=true;
     if(oldOk){oldOk.disabled=true;if(options.manualClose)oldOk.hidden=false;}
     const reduced=window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
-    const rollTime=reduced?80:850;
+    const rollTime=reduced?80:globalThis.GA_DICE3D?.play(overlay,extra)??850;
     const holdTime=(reduced?220:700)+(options.aiRoll?1000:0);
     const epoch=gameEpoch;
     let completed=false;

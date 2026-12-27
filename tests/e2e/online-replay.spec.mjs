@@ -5,6 +5,7 @@
 //   ONLINE_REPLAY=1 npx playwright test online-replay --project=desktop
 //   ONLINE_DICE=physical: the same clicks in a real-dice room, every roll typed in with made-up counts. The game drifts
 //   away from the recording, so many clicks no longer fit; both screens must still agree after each one.
+//   ONLINE_3D=1: 3D dice, a different tray and strength on each screen, at full animation length (use ONLINE_LIMIT=75).
 // ONLINE_GAMES=4025 one game · ONLINE_LIMIT=60 first 60 clicks · ONLINE_CHAOS=0 no reloads.
 import { test, expect, devices } from "@playwright/test";
 import { readFileSync } from "node:fs";
@@ -13,6 +14,7 @@ import { ownerSession } from "./helpers.mjs";
 const GAMES = (process.env.ONLINE_GAMES || "4025,7887").split(",");
 const CHAOS = Number(process.env.ONLINE_CHAOS ?? 40);   // reload one screen every N clicks (0 = never)
 const PHYSICAL = process.env.ONLINE_DICE === "physical";
+const DICE3D = process.env.ONLINE_3D === "1";
 const LIMIT = Number(process.env.ONLINE_LIMIT || 1e9);
 const load = code => JSON.parse(readFileSync(new URL(`../online-games/${code}.json`, import.meta.url)));
 
@@ -73,13 +75,14 @@ for (const code of GAMES) {
     if (PHYSICAL) game.fed_setup.dice = "physical";
     const room = fakeRoom(game), errors = [], pages = {};
     for (const seat of ["fed", "zeon"]) {
-      const context = await browser.newContext({ ...devices["Pixel 7"], baseURL, reducedMotion: "reduce" });
+      const context = await browser.newContext({ ...devices["Pixel 7"], baseURL, reducedMotion: DICE3D ? "no-preference" : "reduce" });
       const page = await context.newPage();
       await page.route("**/api/room**", room.serve);
       page.on("pageerror", e => errors.push(`${seat}: ${e.message}`));
       page.on("console", m => { if (/skipped input/.test(m.text())) errors.push(`${seat}: ${m.text()}`); });
       await ownerSession(page);
       await page.addInitScript(([code, seat]) => localStorage.setItem("ga-online-v1", JSON.stringify({ code, seat })), [code, seat]);
+      if (DICE3D) await page.addInitScript(set => localStorage.setItem("ga-dice3d-v1", JSON.stringify(set)), { on: true, power: seat === "fed" ? 2 : 0, tray: seat === "fed" ? 0 : 1 });
       await page.goto(`/?rejoin=${code}`);
       pages[seat] = page;
     }
@@ -108,6 +111,9 @@ for (const code of GAMES) {
         console.log(`${code} roll ${rolls}: ${at.text.slice(0, 160)} -> ${want}: ${await actor.evaluate(() => GA_BRIDGE.state().log.slice(0, 3).join(" | "))}`);
       }
     };
+    // Every roll of the match: a 3D picture on both screens, and the same faces under it.
+    const seen = { fed: 0, zeon: 0 }, shots = {};
+    const watch = DICE3D && setInterval(() => { for (const [seat, page] of Object.entries(pages)) page.evaluate(() => { const o = document.querySelector("#dice-roll-overlay.show"); return o?.querySelector(".rolling-d10.revealed") ? { three: o.classList.contains("dice-3d") } : null; }).then(async r => { if (!r) return; seen[seat]++; if (!r.three) errors.push(`${seat}: flat dice`); if ((shots[seat] ||= 0) < 3) await info.attach(`${seat}-${++shots[seat]}`, { body: await page.screenshot(), contentType: "image/png" }); }).catch(() => {}); }, 400);
     const unplayable = [];
     for (const [index, raw] of game.inputs.slice(0, LIMIT).entries()) {
       const input = JSON.parse(raw);
@@ -148,6 +154,11 @@ for (const code of GAMES) {
       }
     }
     console.log(`${code}: ${used}/${game.inputs.length} recorded clicks played, ${unplayable.length} unplayable ${unplayable.slice(0, 20)}${PHYSICAL ? `, ${rolls} rolls typed` : ""}`);
+    clearInterval(watch);
+    if (DICE3D) {
+      expect(Math.min(seen.fed, seen.zeon)).toBeGreaterThan(0);
+      expect(unplayable).toEqual([]);  // the recordings are from flat dice: a click must mean the same with 3D dice
+    }
     expect(errors).toEqual([]);
     if (PHYSICAL) expect(rolls).toBeGreaterThan(3);
     else expect(used).toBeGreaterThan(Math.min(LIMIT, game.inputs.length) * 0.5);

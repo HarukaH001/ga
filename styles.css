@@ -3395,3 +3395,16 @@ body:has(#attack-declared:not(:empty)) .overlay.show { padding-top: calc(62px + 
 .dice-entry-row button{min-width:44px;min-height:44px;font:inherit;font-weight:800;color:#dff5ff;background:#071522;border:1px solid #54758c;border-radius:6px;cursor:pointer}
 .dice-entry-row button[aria-pressed="true"]{background:#ffd65a;color:#101722;border-color:#ffd65a}
 .dice-entry-row button:disabled{opacity:.3;cursor:default}
+
+/* 3D dice: the tray replaces the spinning numbers; each die's result appears once it has landed */
+.dice3d-host,.dice3d-canvas{display:block;width:100%;aspect-ratio:4/3;max-height:46dvh}
+.dice-3d .dice-roll-card{display:flex;flex-direction:column}
+.dice-3d .animated-dice-grid,.dice-3d .animated-dice-grid~*{order:2}
+.dice-3d .dice-roll-card>.dice3d-host{order:1;pointer-events:none}
+.dice-3d .rolling-d10{width:44px}
+.dice-3d .rolling-d10 span{font-size:1.2rem}
+.dice-3d .dice-result-item{min-width:56px;gap:3px}
+.dice-3d .dice-result-item:has(.rolling-d10:not(.revealed)){visibility:hidden}
+.dice-3d .dice-roll-title{margin:2px 0 4px}
+.dice-3d .dice-roll-summary,.dice-3d .dice-roll-actions{margin-top:10px}
+.dice3d-dialog .primary-btn{width:100%;min-height:44px}

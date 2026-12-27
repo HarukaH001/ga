@@ -1,0 +1,40 @@
+// 3D DICE: chosen in PLAY, adjustable there and in a game, kept after a reload, and nothing is downloaded while it is off.
+import { test, expect } from "@playwright/test";
+import { layoutIssues, fmtIssues, watchErrors } from "./helpers.mjs";
+import { startMatch } from "./match-helper.mjs";
+
+test("3D dice: turn on in PLAY, change in the game", async ({ page }, info) => {
+  const errors = watchErrors(page), loaded = [];
+  page.on("request", r => { if (/assets\/dice3d/.test(r.url())) loaded.push(r.url()); });
+  const saved = () => page.evaluate(() => JSON.parse(localStorage.getItem("ga-dice3d-v1")));
+  const thrown = () => page.waitForFunction(() => document.querySelector(".dice3d-dialog canvas")?.width > 300 && !document.querySelector(".dice3d-dialog .home-msg").textContent);
+  await page.goto("/");
+  expect(loaded).toEqual([]);
+  await page.locator("#title-play").click();
+  await page.locator("[data-dice3d-set]").click();
+  const dialog = page.locator(".dice3d-dialog");
+  await dialog.locator("[data-on]").check();
+  await dialog.locator('[data-pick="tray"] [data-v="1"]').click();
+  await thrown(); await page.waitForTimeout(1600);
+  await info.attach("play", { body: await page.screenshot(), contentType: "image/png" });
+  expect(await saved()).toMatchObject({ on: true, tray: 1, power: 1 });
+  await dialog.locator("[data-close]").click();
+  await expect(page.locator("[data-dice3d]")).toBeChecked();
+  await page.locator("[data-dice3d]").uncheck();
+  expect((await saved()).on).toBe(false);
+  await page.locator("[data-dice3d]").check();
+  await page.reload();
+  await startMatch(page);
+  await page.evaluate(() => document.querySelector("#game-modal.show .primary-btn")?.click());
+  await page.evaluate(() => document.querySelector("#dice-btn").click());
+  await dialog.locator('[data-pick="power"] [data-v="2"]').click();
+  await dialog.locator('[data-pick="tray"] [data-v="0"]').click();
+  await thrown(); await page.waitForTimeout(1600);
+  await info.attach("in-game", { body: await page.screenshot(), contentType: "image/png" });
+  expect(await saved()).toMatchObject({ on: true, tray: 0, power: 2 });
+  await dialog.locator("[data-close]").click();
+  await info.attach("topbar", { body: await page.screenshot(), contentType: "image/png" });
+  const issues = (await layoutIssues(page)).filter(i => /topbar|icon-btn/.test(i.cls));
+  expect(issues, fmtIssues(issues)).toEqual([]);
+  expect(errors).toEqual([]);
+});
