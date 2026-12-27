@@ -233,8 +233,9 @@
     if (!dialog.open) dialog.showModal();
     if (id) return showGame(id);
     dialog.innerHTML = `<header><h2>ประวัติการเล่น</h2><button type="button" data-mh="close" aria-label="ปิด">×</button></header>
-      <div class="mh-filter"><input type="search" placeholder="ค้นชื่อผู้เล่น หรือวางรหัสเกม" aria-label="ค้นชื่อผู้เล่น หรือวางรหัสเกม" value="${esc(filter.q)}"><label><input type="checkbox" ${filter.mine ? "checked" : ""}> เฉพาะฉัน</label><select aria-label="ประเภทเกม" data-kind><option value="all"${filter.kind === "all" ? " selected" : ""}>ทุกเกม</option><option value="match"${filter.kind === "match" ? " selected" : ""}>เกมจริง</option><option value="training"${filter.kind === "training" ? " selected" : ""}>TRAINING</option></select></div><p class="mh-loading">กำลังโหลด…</p>`;
+      <div class="mh-filter"><input type="search" placeholder="ค้นชื่อผู้เล่น หรือวางรหัสเกม" aria-label="ค้นชื่อผู้เล่น หรือวางรหัสเกม" value="${esc(filter.q)}"><label><input type="checkbox" ${filter.mine ? "checked" : ""}> เฉพาะฉัน</label><select aria-label="ประเภทเกม" data-kind><option value="all"${filter.kind === "all" ? " selected" : ""}>ทุกเกม</option><option value="match"${filter.kind === "match" ? " selected" : ""}>เกมจริง</option><option value="training"${filter.kind === "training" ? " selected" : ""}>TRAINING</option></select></div><div class="mh-actions"><button type="button" data-mh="time">⏱ เวลาคิด + ซ้อมอ่านกระดาน</button></div><p class="mh-loading">กำลังโหลด…</p>`;
     bindClose();
+    dialog.querySelector('[data-mh="time"]').onclick = () => { dialog.close(); track("time_open"); globalThis.GA_PRACTICE?.open(); };
     if (isOwner()) dialog.querySelector(".mh-filter").before(requestsBox());
     const list = await api("/api/history");
     if (Array.isArray(list)) lastList = list;
@@ -429,7 +430,7 @@
     const legacy = g.result || {};
     dialog.innerHTML = `<header><button type="button" data-mh="back">‹ ประวัติ</button><h2>${esc(g.saved)} · ${esc(MODES[g.mode] || g.mode)}${g.training ? " · TRAINING" : ""} · ${esc(g.scenarioName || legacy.map || "")}</h2><span class="mh-head-actions">${g.replay ? `<button type="button" class="action-btn" data-replay>▶ REPLAY</button>` : (g.log||[]).length ? `<button type="button" class="action-btn" data-replay>▶ LOG REPLAY</button>` : ""}</span><button type="button" data-mh="close" aria-label="ปิด">×</button></header>
       ${g.usage?.total ? `<p class="mh-usage">AI: ${esc(g.model || "")} · ${esc(usageText(g.usage.total, g.usage.cost))} · ${g.usage.calls || 0} calls (input ${fmtTok(g.usage.input || 0)}, cache ${fmtTok((g.usage.cacheRead || 0) + (g.usage.cacheWrite || 0))}, output ${fmtTok(g.usage.output || 0)})</p>` : ""}
-      <section class="mh-analysis-box">${analysisHtml(g.analysis)}</section>
+      <section class="mh-analysis-box">${analysisHtml(g.analysis)}</section><section class="mh-time"></section>
       ${full ? `<div class="mh-actions"><button type="button" class="primary-btn" data-mh="rematch">${g.mode === "cc" ? "REMATCH สู้ซ้ำ (เลือกด่าน + ทีมจาก pool ใหม่)" : "REMATCH สู้ซ้ำ (ทีมเดิม แผนที่เดิม)"}</button><a class="action-btn" href="/api/history/${esc(g.id)}" target="_blank" rel="noopener">JSON</a>${copyIdBtn(g.id)}</div>
         <div class="mh-sides">${side("fed")}${side("zeon")}</div>`
         : `<p>เกมเก่า (เก็บก่อนมีระบบนี้): คุณ ${esc(legacy.humanSquad)} ${legacy.humanVP} VP · AI ${esc(legacy.claudeSquad)} ${legacy.claudeVP} VP</p>`}
@@ -440,6 +441,7 @@
     dialog.querySelector("[data-replay]")?.addEventListener("click", () => { dialog.close(); globalThis.GA_REPLAY_OPEN?.(g.replay, g.log); });
     dialog.querySelector('[data-mh="rematch"]')?.addEventListener("click", () => rematch(g));
     bindAnalysis(g.id);
+    if (meta.mine && !g.training && g.replay) globalThis.GA_PRACTICE?.gameSection(g.id, dialog.querySelector(".mh-time"));
     dialog.querySelectorAll("[data-copy]").forEach(b => b.onclick = () => copySquad(g.sides[b.dataset.copy], Number(b.previousElementSibling.value), b.nextElementSibling));
     // tap a card to enlarge it (user 2026-12-24); swipe walks the cards of that row
     dialog.querySelectorAll(".mh-cards").forEach(row => row.onclick = e => {

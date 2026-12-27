@@ -306,6 +306,8 @@ func (s *Server) routeAPI(w http.ResponseWriter, r *http.Request, user access.Se
 		writeJSON(w, map[string]any{"ok": true}, 200)
 	case path == "/api/room" || strings.HasPrefix(path, "/api/room/"):
 		s.roomAPI(w, r, user, path)
+	case path == "/api/turns" || strings.HasPrefix(path, "/api/turns/"):
+		s.turnsAPI(w, r, user, path)
 	case path == "/api/history" && r.Method == http.MethodGet:
 		writeJSON(w, s.History.Listing(200, user.ID), 200)
 	case strings.HasPrefix(path, "/api/history/") && r.Method == http.MethodGet:
