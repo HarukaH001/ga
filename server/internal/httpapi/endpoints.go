@@ -382,6 +382,9 @@ func (s *Server) googleAuth(w http.ResponseWriter, r *http.Request, user *access
 func (s *Server) serveStatic(w http.ResponseWriter, r *http.Request, path string) {
 	if path == "/" || path == "/index.html" {
 		w.Header().Set("cache-control", "no-store")
+	} else if strings.HasPrefix(path, "/assets/dice3d/rapier-") || strings.HasPrefix(path, "/assets/dice3d/three-") {
+		// 2.7 MB of libraries with the version in the name: download them once, not on every page load
+		w.Header().Set("cache-control", "private, max-age=31536000, immutable")
 	} else {
 		w.Header().Set("cache-control", "no-cache")
 	}

@@ -346,6 +346,16 @@ func TestStaticServing(t *testing.T) {
 	if got := hdr.Get("content-type"); got != "text/javascript; charset=utf-8" {
 		t.Fatalf("content-type on a script: %q", got)
 	}
+	// the 3D dice libraries carry their version in the name: the browser keeps them
+	if err := os.MkdirAll(filepath.Join(f.srv.StaticDir, "assets/dice3d"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(f.srv.StaticDir, "assets/dice3d/three-1.js"), nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, hdr, _ = f.do(http.MethodGet, "/assets/dice3d/three-1.js", nil, nil); hdr.Get("cache-control") != "private, max-age=31536000, immutable" {
+		t.Fatalf("cache-control on a 3D library: %q", hdr.Get("cache-control"))
+	}
 	// an <img> refuses SVG served as octet-stream — the team covers need the real type
 	code, hdr, _ = f.do(http.MethodGet, "/icon.svg", nil, nil)
 	if code != 200 || hdr.Get("content-type") != "image/svg+xml" {
