@@ -111,6 +111,7 @@ func TestOllamaKeylessStillChained(t *testing.T) {
 	files := testFiles(t)
 	pa := &stubProvider{res: CallResult{Text: `{"move": [1, 2]}`}}
 	c := NewChain(files, map[string]Provider{"anthropic": pa}, Ollama{URL: "http://10.0.4.7:11434", Model: "qwen3.5:9b"}, "", "")
+	c.OllamaUpFn = func() bool { return true } // never the real Mac: asleep, it failed the deploy (2026-12-31)
 	_ = c.SaveToken("anthropic", "k-ant-0000000000000000")
 
 	if !c.Enabled("ollama") {
