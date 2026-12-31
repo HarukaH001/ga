@@ -6906,7 +6906,7 @@
 
   function showResult() {
     const modal=ensureModal();modal.dataset.local="1";const title=`${teamName(state.winner)} WINS`;
-    modal.innerHTML=`<div class="modal-card"><span class="eyebrow">MISSION COMPLETE</span><h2>${title}</h2><div class="result-grid"><div>${teamMeta("fed").icon?`<img class="custom-score-icon" src="${teamMeta("fed").icon}" alt="" onerror="this.onerror=null;this.src='assets/icons/custom-team.svg'">`:""}${teamMeta("fed").short}<b>${state.vp.fed}</b>VP</div><div>${teamMeta("zeon").icon?`<img class="custom-score-icon" src="${teamMeta("zeon").icon}" alt="" onerror="this.onerror=null;this.src='assets/icons/custom-team.svg'">`:""}${teamMeta("zeon").short}<b>${state.vp.zeon}</b>VP</div></div><button class="primary-btn" id="play-again">กลับหน้า Title</button></div>`;modal.classList.add("show");lockResolutionModal(modal,"#play-again");modal.querySelector("#play-again").addEventListener("click",returnToTitle);
+    modal.innerHTML=`<div class="modal-card"><span class="eyebrow">MISSION COMPLETE</span><h2>${title}</h2><div class="result-grid"><div>${teamMeta("fed").icon?`<img class="custom-score-icon" src="${teamMeta("fed").icon}" alt="" onerror="this.onerror=null;this.src='assets/icons/custom-team.svg'">`:""}${teamMeta("fed").short}<b>${state.vp.fed}</b>VP</div><div>${teamMeta("zeon").icon?`<img class="custom-score-icon" src="${teamMeta("zeon").icon}" alt="" onerror="this.onerror=null;this.src='assets/icons/custom-team.svg'">`:""}${teamMeta("zeon").short}<b>${state.vp.zeon}</b>VP</div></div><button class="primary-btn" id="play-again">กลับหน้า Title</button>${trainingOver()&&undoStack.length?`<button class="action-btn" id="result-undo" type="button" data-no-localize>↶ UNDO ย้อนกลับไปเล่นต่อ</button>`:""}</div>`;modal.querySelector("#result-undo")?.addEventListener("click",trainingUndo);modal.classList.add("show");lockResolutionModal(modal,"#play-again");modal.querySelector("#play-again").addEventListener("click",returnToTitle);
   }
 
   function renderSoundButton() {
@@ -7171,6 +7171,8 @@
   }
   // UNDO also works while the AI thinks: its question is dropped and the human is back at their last own position.
   const trainingAiThinks=()=>!!state?.training&&state.status==="playing"&&claudeWaiting;
+  // UNDO also takes back the last activation of the game, once the final score is shown (user 2026-12-31).
+  const trainingOver=()=>!!state?.training&&state.status==="finished"&&!transitionBusy&&!replayMode;
   function idleCheckpoint() {
     if(!trainingIdle())return;
     const key=positionKey();
@@ -7189,7 +7191,7 @@
     if(!on)return;
     const cur=undoStack.at(-1),key=idle&&cur?positionKey():null;  // after an action, the top entry may not be the current position yet
     const back=undoStack.length-(key===cur?.key?1:0);
-    if($("#undo-btn"))$("#undo-btn").disabled=!(idle||trainingAiThinks())||back<1;
+    if($("#undo-btn"))$("#undo-btn").disabled=!(idle||trainingAiThinks()||trainingOver())||back<1;
     if($("#snap-btn"))$("#snap-btn").disabled=!idle;
     if($("#rollback-btn")){$("#rollback-btn").disabled=!idle||!pins.length;$("#rollback-btn").textContent=`⟲ ROLLBACK${pins.length?` (${pins.length})`:""}`;}
     clearTimeout(idleTimer);
@@ -7247,10 +7249,11 @@
   }
   function trainingUndo() {
     const stop=trainingAiThinks();
-    if(!stop&&!trainingIdle())return;
+    if(!stop&&!trainingIdle()&&!trainingOver())return;
     const key=positionKey();
     while(!stop&&undoStack.length&&undoStack.at(-1).key===key)undoStack.pop();  // the position on screen now
     const to=undoStack.at(-1);if(!to)return renderTraining();
+    if(replayBuf.at(-1)?.final)replayBuf.pop();  // the game goes on: its end frame is no longer the end
     restoreGame(to.body,{idle:true});checkpoint(true);  // CONTINUE resumes from here, not from the undone future
     addLog(`TRAINING · UNDO${stop?" (หยุด AI)":""} → ${to.label}`);renderAll();
   }

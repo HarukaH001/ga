@@ -119,6 +119,7 @@
       // whose .mode/.scenario/.winner are undefined -> the guard below silently drops every game.
       // Mark the state transition first so the next 700ms tick cannot save the same game twice.
       lastState = st; lastStatus = st.status || "";
+      lastRecord = null; // the result buttons wait for this game's record, never show the one before
       try {
         const rec = await buildRecord(st);
         if (rec.mode && rec.scenario && rec.winner) { // never post an empty shell
